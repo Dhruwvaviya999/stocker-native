@@ -1,0 +1,25 @@
+{
+  "name": "stocker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stocker — inventory management platform (Expo mobile app + NestJS API).",
+  "packageManager": "pnpm@11.21.0",
+  "engines": {
+    "node": ">=20.19.0",
+    "pnpm": ">=10"
+  },
+  "scripts": {
+    "mobile": "pnpm --filter @stocker/mobile",
+    "api": "pnpm --filter @stocker/api",
+    "dev:mobile": "pnpm --filter @stocker/mobile start",
+    "dev:api": "pnpm --filter @stocker/api start:dev",
+    "build": "pnpm -r build",
+    "typecheck": "pnpm -r typecheck",
+    "lint": "pnpm -r lint",
+    "format": "prettier --write \"apps/*/**/*.{ts,tsx,js,json,md}\" \"*.{json,md,yaml}\"",
+    "format:check": "prettier --check \"apps/*/**/*.{ts,tsx,js,json,md}\" \"*.{json,md,yaml}\""
+  },
+  "devDependencies": {
+    "prettier": "^3.9.6"
+  }
+}

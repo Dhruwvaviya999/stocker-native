@@ -1,0 +1,31 @@
+# Optional local MongoDB for development.
+#
+# The API only needs a reachable MongoDB — this file is one convenient way to
+# get one. A local MongoDB install or a free MongoDB Atlas cluster work equally
+# well; set MONGODB_URI in apps/api/.env to whichever you use.
+#
+#   docker compose up -d      # start
+#   docker compose down       # stop (keeps data)
+#   docker compose down -v    # stop and delete data
+#
+# With this running, use:
+#   MONGODB_URI=mongodb://127.0.0.1:27017/stocker
+
+services:
+  mongo:
+    image: mongo:8
+    container_name: stocker-mongo
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  mongo-data:

@@ -1,0 +1,19 @@
+# Normalise line endings so the repo is identical on Windows, macOS and Linux.
+# .editorconfig already asks editors for LF; this makes git agree.
+* text=auto eol=lf
+
+# Binary assets must never be converted.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.keystore binary
+*.jks binary
+
+# Generated — collapsed in review UIs, but still diffable locally.
+pnpm-lock.yaml linguist-generated=true

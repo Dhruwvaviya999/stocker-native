@@ -1,0 +1,94 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * Semantic design tokens.
+ *
+ * Values are space-separated RGB channels so Tailwind can apply opacity
+ * modifiers (e.g. `bg-primary/10`). Every contrast pair below is checked
+ * against WCAG 2.1 AA by `scripts/check-contrast.mjs`.
+ *
+ * These rules deliberately sit outside `@layer base`: Tailwind prunes layered
+ * rules whose selector references a class it cannot find in `content`, which
+ * silently drops the entire `.dark:root` block. Unlayered rules are emitted
+ * verbatim.
+ *
+ * Switching themes swaps these variables at the root, so components only ever
+ * need the semantic class (`bg-surface`) and never a `dark:` variant.
+ */
+:root {
+  /* Surfaces */
+  --color-background: 247 248 250;
+  --color-surface: 255 255 255;
+  --color-surface-secondary: 241 243 246;
+
+  /* Text */
+  --color-foreground: 20 24 31;
+  --color-muted: 92 102 114;
+  --color-subtle: 100 109 123;
+
+  /* Lines */
+  --color-border: 228 231 236;
+  --color-border-strong: 138 147 161;
+
+  /* Overlay scrim. Deliberately dark in BOTH themes: a scrim must always dim
+     what is behind it, so it cannot be derived from `foreground`, which
+     inverts. Used with an opacity modifier, e.g. `bg-scrim/40`. */
+  --color-scrim: 12 15 20;
+
+  /* Accent */
+  --color-primary: 58 79 203;
+  --color-primary-foreground: 255 255 255;
+  --color-primary-subtle: 238 241 254;
+  --color-primary-pressed: 47 63 168;
+
+  /* Status */
+  --color-success: 18 122 69;
+  --color-success-foreground: 255 255 255;
+  --color-success-subtle: 232 246 238;
+
+  --color-warning: 154 91 6;
+  --color-warning-foreground: 255 255 255;
+  --color-warning-subtle: 253 243 228;
+
+  --color-destructive: 194 50 31;
+  --color-destructive-foreground: 255 255 255;
+  --color-destructive-subtle: 253 237 234;
+  --color-destructive-pressed: 158 40 25;
+}
+
+.dark:root {
+  --color-background: 12 15 20;
+  --color-surface: 20 24 31;
+  --color-surface-secondary: 28 34 43;
+
+  --color-foreground: 242 244 247;
+  --color-muted: 155 165 180;
+  --color-subtle: 131 141 155;
+
+  --color-border: 38 45 56;
+  --color-border-strong: 90 101 117;
+
+  /* Pure black in dark mode: the surfaces behind are already dark, so the
+     scrim needs to go further to read as a separate layer. */
+  --color-scrim: 0 0 0;
+
+  --color-primary: 123 138 240;
+  --color-primary-foreground: 12 15 20;
+  --color-primary-subtle: 26 32 54;
+  --color-primary-pressed: 150 162 245;
+
+  --color-success: 61 187 116;
+  --color-success-foreground: 8 19 13;
+  --color-success-subtle: 18 37 26;
+
+  --color-warning: 224 160 58;
+  --color-warning-foreground: 24 15 2;
+  --color-warning-subtle: 42 31 12;
+
+  --color-destructive: 240 115 96;
+  --color-destructive-foreground: 26 9 6;
+  --color-destructive-subtle: 44 21 18;
+  --color-destructive-pressed: 245 145 130;
+}

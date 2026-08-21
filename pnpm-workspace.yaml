@@ -1,0 +1,17 @@
+packages:
+  - 'apps/*'
+
+# React Native's Metro bundler cannot resolve pnpm's default isolated
+# (symlinked) node_modules layout — `nativewind` re-exports a JSX runtime from
+# its own transitive dependency, which Metro can only find when hoisted.
+# A hoisted linker is Expo's documented setup for pnpm monorepos.
+nodeLinker: hoisted
+
+strictPeerDependencies: false
+autoInstallPeers: true
+
+# pnpm requires postinstall/build scripts to be explicitly approved.
+# `unrs-resolver` is a native resolver pulled in by the ESLint toolchain and
+# needs its install script to place the correct platform binary.
+allowBuilds:
+  unrs-resolver: true

@@ -1,0 +1,169 @@
+# @stocker/mobile
+
+The Stocker inventory app — Expo / React Native client, built with expo-router and NativeWind.
+
+**This is Phase 1: foundation only.** What exists is the shell and the design system — theming,
+navigation scaffolding, the shared component library, and tooling. There is deliberately no
+product functionality yet.
+
+Explicitly **not** in this phase:
+
+- No authentication, sessions, or user accounts
+- No products, stock, orders, or any other business feature
+- No offline support, local persistence, or background sync
+- No tests (no test runner is configured)
+
+Do not treat a folder listed below as proof that a feature exists. The layout is the convention
+this phase establishes; several directories are created as the work that belongs in them lands.
+
+## Stack
+
+| Concern      | Choice                                         |
+| ------------ | ---------------------------------------------- |
+| Runtime      | Expo SDK 57, React Native 0.86, React 19.2     |
+| Navigation   | expo-router 57 (file-based, typed routes on)   |
+| Styling      | NativeWind 4 + Tailwind 3, `darkMode: 'class'` |
+| Server state | TanStack Query v5                              |
+| Client state | Zustand v5                                     |
+| Forms        | react-hook-form + zod v4                       |
+| HTTP         | axios                                          |
+| Icons        | `@expo/vector-icons` → `Ionicons`              |
+| Language     | TypeScript 6, strict                           |
+
+The React Compiler is **enabled** (`app.json` → `experiments.reactCompiler`). Do not add
+`useCallback`, `useMemo`, or `React.memo` without a measured reason — the compiler handles
+memoisation, and hand-written wrappers mostly add noise.
+
+## Running it
+
+Dependencies are installed once from the **repo root** (this is a pnpm workspace — do not run
+`npm install` inside this folder):
+
+```bash
+pnpm install
+```
+
+Then start the dev server:
+
+```bash
+pnpm --filter @stocker/mobile start   # or, from the root: pnpm dev:mobile
+```
+
+Press `a` for an Android emulator, `i` for an iOS simulator, `w` for web, or scan the QR code
+with Expo Go on a physical device.
+
+Other scripts (run with `pnpm --filter @stocker/mobile <script>`):
+
+| Script      | Does                                  |
+| ----------- | ------------------------------------- |
+| `start`     | Start the Metro dev server            |
+| `android`   | Start and open on an Android emulator |
+| `ios`       | Start and open on an iOS simulator    |
+| `web`       | Start and open in a browser           |
+| `typecheck` | `tsc --noEmit`                        |
+| `lint`      | ESLint over the package               |
+| `build`     | Export the web build to `dist/`       |
+
+Formatting is repo-wide and runs from the root: `pnpm format` (or `pnpm format:check`).
+
+## Environment
+
+```bash
+cp .env.example .env
+```
+
+`.env.example` documents every variable. The one you must set is `EXPO_PUBLIC_API_URL`, and its
+correct value depends on where the app runs — `localhost` for an iOS simulator or web,
+`10.0.2.2` for an Android emulator, your machine's LAN IP for a physical device. The file
+explains why; read it before filing a "can't reach the API" bug.
+
+Two things to remember:
+
+- **`EXPO_PUBLIC_*` values are baked into the shipped bundle and are readable by anyone.** They
+  are configuration, never secrets. Keys and tokens live server-side.
+- Env values are inlined at bundle time, so **restart the dev server** after editing `.env`.
+
+`.env` is ignored by the repo-root `.gitignore` (`.env` and `.env.*.local`), so it is never
+committed; `.env.example` is the tracked template and must stay free of real values.
+
+## Directory layout
+
+```
+app/          expo-router routes. File-based, so this tree IS the navigation graph.
+              Route files default-export their screen component (the only place
+              default exports are allowed). Keep screens thin: compose from
+              features/ and components/, do not put business logic here.
+
+components/   Shared, presentational, feature-agnostic UI. Split by role:
+                ui/        Text, Button, IconButton, Card, Badge, Divider, Avatar
+                form/      Field, TextInput, SearchInput, FormField
+                layout/    Screen, Header
+                feedback/  EmptyState, LoadingState, ErrorState, SuccessState, Skeleton
+                overlay/   Modal, BottomSheet
+              Each folder has a barrel `index.ts` re-exporting its components and
+              their prop types. Nothing here may know about a domain entity.
+
+features/     Vertical slices, one folder per domain area. A slice owns its own
+              components, hooks, and API calls, and exposes them through a barrel.
+              Slices depend on components/ and lib/ — never on each other.
+
+lib/          Cross-cutting infrastructure: the `cn` class merger, theming, env
+              parsing, the HTTP client, the query client, and the zod validation
+              primitives. No UI, no domain rules.
+
+store/        Zustand stores for client state — state the server does not own
+              (UI preferences, transient selections). Anything the server owns
+              belongs in TanStack Query, not here.
+
+constants/    Design tokens: colours and the spacing/radius/typography scales.
+              The single source of truth for the visual language.
+
+types/        Shared TypeScript types used across more than one slice.
+```
+
+## Design system rules
+
+The visual target is restrained business software — Linear or a Stripe dashboard, not a
+colourful admin template. Borders and spacing carry the hierarchy; shadows barely feature, and
+there are no gradients, decorative icons, or emoji in the UI.
+
+Contributors must follow these:
+
+1. **Semantic tokens only — never a raw hex value in a component.** Use `bg-surface`,
+   `text-muted`, `border-border`, and so on. These map to CSS variables and swap for dark mode
+   automatically; a hardcoded colour silently breaks theming. When a native prop needs a real
+   colour value (`ActivityIndicator color`, `placeholderTextColor`, `selectionColor`, StatusBar,
+   navigation themes), take it from `useThemeColors()` in `@/lib/theme` — never inline it.
+2. **Use the 4pt spacing scale.** Tailwind's default scale is already 4pt-based. The standard
+   screen gutter is 16px (`p-gutter`, `px-gutter`); `p-gutter-lg` is 20px. Do not invent
+   arbitrary offsets.
+3. **44px minimum touch target** on anything interactive — `min-h-touch-min`, an explicit
+   height, or a `hitSlop` that gets it there. This is an accessibility floor, not a suggestion.
+4. **Every interactive element needs an accessibility role and label**: `accessibilityRole`,
+   plus an `accessibilityLabel` or readable text children, plus `accessibilityState` for
+   disabled / busy / selected / checked. An icon-only control without a label is unusable with
+   a screen reader.
+5. **Pressed state must be visible.** Use `Pressable` and either NativeWind's `active:` variants
+   or the `pressed` argument of the `className`/`style` callback.
+6. **Compose classes with `cn`** from `@/lib/cn`: `cn(base, variantClass, className)`. Note that
+   appending `className` last does **not** guarantee it wins — NativeWind resolves conflicting
+   utilities by stylesheet order, not string order. So don't emit a utility callers are likely
+   to override; expose a `variant`/`size` prop instead, and keep `className` for properties the
+   base doesn't set (spacing, width, alignment).
+7. **Use the accent colour sparingly** — primary actions, active states, links. Everything else
+   stays neutral.
+8. **React 19 conventions**: pass `ref` as an ordinary prop; do not use `React.forwardRef`.
+9. **No `any`, no `@ts-ignore`.** `strict` is on, together with `noUncheckedIndexedAccess` and
+   `noImplicitOverride`, so indexed access yields `T | undefined` — handle it rather than
+   asserting it away.
+10. Keep files small and single-purpose, use named exports (route files excepted), and give
+    every exported component a typed props interface.
+
+## Tooling
+
+- **ESLint** — flat config in `eslint.config.js`, based on `eslint-config-expo/flat` with
+  `eslint-config-prettier` last so formatting rules never conflict. Unused variables are an
+  error unless prefixed `_`; `console.log` warns while `console.warn`/`console.error` are fine.
+- **Prettier** — `.prettierrc`: single quotes, semicolons, 100-column width, trailing commas.
+  `prettier-plugin-tailwindcss` sorts class strings into canonical Tailwind order, including
+  those passed to `cn(...)`, so class ordering is never a review topic.

@@ -1,0 +1,19 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Set here rather than in the base config on purpose. `rootDir` must contain
+    // every file in the program, so declaring it alongside the base config's
+    // `include: ["test/**/*"]` would fail the whole typecheck with TS6059.
+    // The build program excludes `test/`, so `src` is a valid root here — and it
+    // is what makes the emit land at `dist/main.js` (see the `start:prod` script).
+    "rootDir": "./src",
+
+    // Overrides the base `incremental: true`, which is unsafe for this build.
+    // nest-cli sets `deleteOutDir`, so every build wipes dist/ — but the cached
+    // .tsbuildinfo still claims those outputs exist, so tsc skips the emit and
+    // `nest build` exits 0 having produced NOTHING. Incremental state is kept for
+    // the editor and `pnpm typecheck`; the build is always a full, clean emit.
+    "incremental": false
+  },
+  "exclude": ["node_modules", "test", "dist", "**/*.spec.ts", "**/*.e2e-spec.ts"]
+}

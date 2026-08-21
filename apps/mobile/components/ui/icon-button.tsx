@@ -1,0 +1,86 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { ActivityIndicator, Pressable } from 'react-native';
+
+import type { ColorToken } from '@/constants/colors';
+import { cn } from '@/lib/cn';
+import { useThemeColors } from '@/lib/theme';
+
+import type { IoniconName } from './button';
+
+export type IconButtonVariant = 'ghost' | 'outline' | 'solid' | 'destructive';
+export type IconButtonSize = 'sm' | 'md' | 'lg';
+
+type VariantSpec = { container: string; ink: ColorToken };
+
+const VARIANT: Record<IconButtonVariant, VariantSpec> = {
+  ghost: { container: 'bg-transparent active:bg-surface-secondary', ink: 'foreground' },
+  outline: {
+    container: 'border border-border-strong bg-transparent active:bg-surface-secondary',
+    ink: 'foreground',
+  },
+  solid: { container: 'bg-primary active:bg-primary-pressed', ink: 'primaryForeground' },
+  // Destructive icon buttons stay transparent — the red ink alone carries the warning,
+  // so a row of them never turns into a wall of colour.
+  destructive: { container: 'bg-transparent active:bg-destructive-subtle', ink: 'destructive' },
+};
+
+type SizeSpec = { container: string; icon: number; hitSlop: number };
+
+const SIZE: Record<IconButtonSize, SizeSpec> = {
+  // 36px box + 4px slop on every edge reaches the 44px minimum touch target.
+  sm: { container: 'h-9 w-9 rounded-sm', icon: 18, hitSlop: 4 },
+  md: { container: 'h-11 w-11 rounded-md', icon: 20, hitSlop: 0 },
+  lg: { container: 'h-[52px] w-[52px] rounded-lg', icon: 22, hitSlop: 0 },
+};
+
+export interface IconButtonProps {
+  icon: IoniconName;
+  accessibilityLabel: string;
+  variant?: IconButtonVariant;
+  size?: IconButtonSize;
+  loading?: boolean;
+  disabled?: boolean;
+  onPress?: () => void;
+  className?: string;
+}
+
+export function IconButton({
+  icon,
+  accessibilityLabel,
+  variant = 'ghost',
+  size = 'md',
+  loading = false,
+  disabled = false,
+  onPress,
+  className,
+}: IconButtonProps) {
+  const colors = useThemeColors();
+  const spec = VARIANT[variant];
+  const dimensions = SIZE[size];
+  const ink = colors[spec.ink];
+  const blocked = disabled || loading;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={blocked}
+      hitSlop={dimensions.hitSlop}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: blocked, busy: loading }}
+      className={cn(
+        'items-center justify-center',
+        dimensions.container,
+        spec.container,
+        disabled && 'opacity-50',
+        className,
+      )}
+    >
+      {loading ? (
+        <ActivityIndicator size="small" color={ink} />
+      ) : (
+        <Ionicons name={icon} size={dimensions.icon} color={ink} />
+      )}
+    </Pressable>
+  );
+}

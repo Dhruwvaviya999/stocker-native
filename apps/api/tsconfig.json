@@ -1,0 +1,46 @@
+{
+  // Editor + `pnpm typecheck` config: covers src AND test.
+  // `rootDir` deliberately lives in tsconfig.build.json instead — see the note there.
+  "compilerOptions": {
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "target": "ES2023",
+
+    // Both are REQUIRED: Nest's DI and class-validator read the design-time
+    // type metadata these emit. Turning either off breaks the container.
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+
+    "outDir": "./dist",
+    "sourceMap": true,
+    "declaration": false,
+    "removeComments": true,
+    "incremental": true,
+
+    "baseUrl": "./",
+    // Keeps deep imports readable: `@/common/...` instead of `../../common/...`.
+    // `tsconfig-paths` is installed, and `nest start` / `nest build` honour it.
+    "paths": {
+      "@/*": ["src/*"]
+    },
+
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+
+    "strict": true,
+    "noImplicitAny": true,
+    "strictNullChecks": true,
+    "strictBindCallApply": true,
+    // Must stay false: DTO and env-validation classes declare properties that
+    // class-transformer populates at runtime, so the compiler cannot see them
+    // being assigned. With this on, every such field is a compile error.
+    "strictPropertyInitialization": false,
+    "noFallthroughCasesInSwitch": true,
+    "noImplicitOverride": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src/**/*", "test/**/*"],
+  "exclude": ["node_modules", "dist"]
+}
