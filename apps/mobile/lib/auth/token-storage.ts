@@ -15,6 +15,17 @@ import { Platform } from 'react-native';
 const ACCESS_TOKEN_KEY = 'stocker.accessToken';
 const REFRESH_TOKEN_KEY = 'stocker.refreshToken';
 
+/**
+ * Which company the user last had open.
+ *
+ * NOT a secret, and not a credential — it is a remembered preference, and it
+ * grants nothing: the server verifies membership on every request, so a device
+ * with a tampered value simply gets refused. It lives here because SecureStore
+ * is the only persistence this app has (no AsyncStorage dependency), and
+ * keeping one storage module is better than adding a second for one string.
+ */
+const ACTIVE_COMPANY_KEY = 'stocker.activeCompanyId';
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -114,11 +125,54 @@ export async function loadTokens(): Promise<AuthTokens | null> {
   }
 }
 
+/**
+ * Clears the whole persisted session, the remembered company included.
+ *
+ * Leaving the company behind would mean the next person to sign in on this
+ * device starts pointed at a tenant they may have nothing to do with.
+ */
 export async function clearTokens(): Promise<void> {
   try {
-    await Promise.all([deleteItem(ACCESS_TOKEN_KEY), deleteItem(REFRESH_TOKEN_KEY)]);
+    await Promise.all([
+      deleteItem(ACCESS_TOKEN_KEY),
+      deleteItem(REFRESH_TOKEN_KEY),
+      deleteItem(ACTIVE_COMPANY_KEY),
+    ]);
   } catch (error) {
     console.error(`[auth] failed to clear tokens: ${describeFailure(error)}`);
+  }
+}
+
+/**
+ * Remembers the selected company across launches, so a single-company user and
+ * a returning multi-company user both land straight in the app.
+ *
+ * Best effort in both directions: a failure here costs the user one extra tap
+ * at the company selector, which is not worth an error state.
+ */
+export async function saveActiveCompanyId(companyId: string): Promise<void> {
+  try {
+    await setItem(ACTIVE_COMPANY_KEY, companyId);
+  } catch (error) {
+    console.error(`[auth] failed to store the active company: ${describeFailure(error)}`);
+  }
+}
+
+export async function getActiveCompanyId(): Promise<string | null> {
+  try {
+    const value = await getItem(ACTIVE_COMPANY_KEY);
+    return value ? value : null;
+  } catch (error) {
+    console.error(`[auth] failed to read the active company: ${describeFailure(error)}`);
+    return null;
+  }
+}
+
+export async function clearActiveCompanyId(): Promise<void> {
+  try {
+    await deleteItem(ACTIVE_COMPANY_KEY);
+  } catch (error) {
+    console.error(`[auth] failed to clear the active company: ${describeFailure(error)}`);
   }
 }
 

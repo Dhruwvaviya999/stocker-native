@@ -43,7 +43,7 @@ const AUTH_RESPONSE: AuthResponse = {
     id: 'user-1',
     name: 'Ada Lovelace',
     email: 'ada@example.com',
-    role: 'STAFF',
+    globalRole: 'MEMBER',
     isActive: true,
   },
   accessToken: 'access-1',

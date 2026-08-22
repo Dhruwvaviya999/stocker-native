@@ -4,6 +4,7 @@ import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { PassportModule } from '@nestjs/passport';
 
+import { CompaniesModule } from '@/modules/companies/companies.module';
 import { UsersModule } from '@/modules/users/users.module';
 
 import { AuthController } from './auth.controller';
@@ -17,6 +18,10 @@ import { TokenService } from './token.service';
 @Module({
   imports: [
     UsersModule,
+    // `/auth/me` reports which companies the caller may enter. The dependency
+    // runs one way only — CompaniesModule knows nothing about auth — so there
+    // is no cycle.
+    CompaniesModule,
     PassportModule,
     // Deliberately empty: TokenService passes the access or refresh secret with
     // every sign and verify call. A secret configured here would become the

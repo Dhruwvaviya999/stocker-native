@@ -3,8 +3,12 @@ import { randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 
 import { AppException, ErrorCode } from '@/common';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import type { Permission } from '@/modules/authz/permissions';
+import { CompaniesService } from '@/modules/companies/companies.service';
+import type { CurrentUserView } from '@/modules/companies/dto/company-response.dto';
 import { type AuthUser, toAuthUser } from '@/modules/users/dto/auth-user.dto';
-import { DEFAULT_PUBLIC_ROLE } from '@/modules/users/enums/user-role.enum';
+import { DEFAULT_GLOBAL_ROLE } from '@/modules/users/enums/global-role.enum';
 import type { UserDocument } from '@/modules/users/schemas/user.schema';
 import { UsersService } from '@/modules/users/users.service';
 
@@ -71,6 +75,7 @@ export class AuthService {
     private readonly usersService: UsersService,
     private readonly passwordService: PasswordService,
     private readonly tokenService: TokenService,
+    private readonly companiesService: CompaniesService,
   ) {
     this.dummyPasswordHash = this.passwordService.hash(
       randomBytes(DUMMY_PASSWORD_BYTES).toString('hex'),
@@ -160,16 +165,52 @@ export class AuthService {
     return toAuthUser(user);
   }
 
+  /**
+   * Builds the `/auth/me` payload.
+   *
+   * The user and permissions were both resolved by the guards on this request,
+   * so the only work here is the company list — deliberately assembled rather
+   * than dumped, and filtered to companies the caller can actually enter.
+   *
+   * `activeCompany` is matched out of that same list rather than projected from
+   * the request context, which means a context the user can no longer use
+   * cannot appear as active.
+   */
+  async getCurrentUserView(
+    user: AuthUser,
+    company: CompanyContext | undefined,
+    permissions: ReadonlySet<Permission>,
+  ): Promise<CurrentUserView> {
+    const companies = await this.companiesService.listForUser(user.id);
+    const activeCompany =
+      company === undefined
+        ? null
+        : (companies.find((entry) => entry.company.id === company.id) ?? null);
+
+    return {
+      user,
+      companies,
+      activeCompany,
+      // Sorted so the payload is stable between identical requests, which keeps
+      // the client's cache from seeing a change that is only key ordering.
+      permissions: [...permissions].sort(),
+    };
+  }
+
   private async createUser(dto: RegisterDto, passwordHash: string): Promise<UserDocument> {
     try {
       return await this.usersService.create({
         name: dto.name,
         email: dto.email,
         passwordHash,
-        // The role is a server decision, taken from the constant and never from
-        // the request. RegisterDto has no `role` property precisely so that a
-        // client sending one is rejected rather than obeyed.
-        role: DEFAULT_PUBLIC_ROLE,
+        // The global role is a server decision, taken from the constant and
+        // never from the request. RegisterDto has no `globalRole` property
+        // precisely so that a client sending one is rejected rather than obeyed.
+        //
+        // Company authority is a separate axis entirely and is NOT granted here:
+        // a freshly registered account belongs to no company until somebody with
+        // `company:manage_users` adds it to one.
+        globalRole: DEFAULT_GLOBAL_ROLE,
       });
     } catch (error: unknown) {
       // The unique index is the authority: two simultaneous registrations for

@@ -1,4 +1,4 @@
-import type { UserRole } from '../enums/user-role.enum';
+import type { GlobalRole } from '../enums/global-role.enum';
 import type { UserDocument } from '../schemas/user.schema';
 
 /**
@@ -9,12 +9,17 @@ import type { UserDocument } from '../schemas/user.schema';
  * and the mobile client mirrors these five fields verbatim. Adding a field here
  * publishes it — `passwordHash`, refresh-token material and internal timestamps
  * are absent on purpose.
+ *
+ * Note what is NOT here: the user's company role. That is a property of a
+ * membership, not of the person, so it travels on the membership shapes in
+ * `modules/companies/dto` instead.
  */
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
-  role: UserRole;
+  /** Platform authority only. Company authority lives on the membership. */
+  globalRole: GlobalRole;
   isActive: boolean;
 }
 
@@ -30,7 +35,7 @@ export function toAuthUser(user: UserDocument): AuthUser {
     id: user._id.toString(),
     name: user.name,
     email: user.email,
-    role: user.role,
+    globalRole: user.globalRole,
     isActive: user.isActive,
   };
 }

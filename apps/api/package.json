@@ -13,7 +13,10 @@
     "lint": "eslint \"src/**/*.ts\"",
     "lint:fix": "eslint \"src/**/*.ts\" --fix",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "migrate:phase3": "ts-node -r tsconfig-paths/register src/scripts/migrate-phase3.ts",
+    "grant:super-admin": "ts-node -r tsconfig-paths/register src/scripts/grant-super-admin.ts",
+    "seed:dev-company": "ts-node -r tsconfig-paths/register src/scripts/seed-dev-company.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.1",

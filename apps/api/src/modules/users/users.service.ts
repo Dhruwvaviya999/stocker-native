@@ -2,15 +2,20 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
-import type { UserRole } from './enums/user-role.enum';
+import type { GlobalRole } from './enums/global-role.enum';
 import { User, type UserDocument } from './schemas/user.schema';
 
-/** Fields a caller must supply to create a user. The role is decided by the caller's policy, never by request input. */
+/**
+ * Fields a caller must supply to create a user. The global role is decided by
+ * the caller's policy, never by request input — and note there is no company
+ * role here at all: company authority is granted by creating a membership, not
+ * by creating a user.
+ */
 export interface CreateUserInput {
   name: string;
   email: string;
   passwordHash: string;
-  role: UserRole;
+  globalRole: GlobalRole;
 }
 
 /**
@@ -56,6 +61,34 @@ export class UsersService {
   async existsByEmail(email: string): Promise<boolean> {
     const match = await this.userModel.exists({ email: normalizeEmail(email) }).exec();
     return match !== null;
+  }
+
+  /**
+   * Looks a user up by email WITHOUT the password hash.
+   *
+   * The counterpart to `findByEmailWithPassword`, for the callers that need to
+   * identify a person rather than verify them — adding a member to a company,
+   * seeding a company's first administrator. Because it does not opt into
+   * `select: '+passwordHash'`, the returned document is safe to project.
+   */
+  async findByEmail(email: string): Promise<UserDocument | null> {
+    return this.userModel.findOne({ email: normalizeEmail(email) }).exec();
+  }
+
+  /**
+   * Loads several users at once, for rendering a list that references them.
+   *
+   * One query rather than a `populate` per row: a company member list is a
+   * handful of memberships, and resolving their users individually would be a
+   * query per member for no benefit. Invalid ids are dropped rather than
+   * throwing — they can only come from data that is already inconsistent.
+   */
+  async findManyByIds(ids: readonly string[]): Promise<UserDocument[]> {
+    const valid = ids.filter((id) => Types.ObjectId.isValid(id));
+    if (valid.length === 0) {
+      return [];
+    }
+    return this.userModel.find({ _id: { $in: valid.map((id) => new Types.ObjectId(id)) } }).exec();
   }
 
   /**

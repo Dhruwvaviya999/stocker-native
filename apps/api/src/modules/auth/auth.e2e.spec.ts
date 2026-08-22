@@ -7,7 +7,7 @@ import type { Server } from 'node:http';
 import request from 'supertest';
 
 import { ErrorCode } from '@/common';
-import { DEFAULT_PUBLIC_ROLE, UserRole } from '@/modules/users/enums/user-role.enum';
+import { DEFAULT_GLOBAL_ROLE, GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 
 /**
@@ -75,7 +75,8 @@ interface AuthUserBody {
   id: string;
   name: string;
   email: string;
-  role: string;
+  /** Phase 3 renamed this from `role`; company authority lives on memberships. */
+  globalRole: string;
   isActive: boolean;
 }
 
@@ -157,7 +158,7 @@ function asAuthUser(data: unknown): AuthUserBody {
     typeof data['id'] !== 'string' ||
     typeof data['name'] !== 'string' ||
     typeof data['email'] !== 'string' ||
-    typeof data['role'] !== 'string' ||
+    typeof data['globalRole'] !== 'string' ||
     typeof data['isActive'] !== 'boolean'
   ) {
     throw new Error(`not an AuthUser: ${describeValue(data)}`);
@@ -166,8 +167,37 @@ function asAuthUser(data: unknown): AuthUserBody {
     id: data['id'],
     name: data['name'],
     email: data['email'],
-    role: data['role'],
+    globalRole: data['globalRole'],
     isActive: data['isActive'],
+  };
+}
+
+/**
+ * `/auth/me` returns the caller PLUS their company context (Phase 3), so its
+ * payload is no longer a bare AuthUser. Narrowing it here keeps the shape a
+ * tested contract rather than an assumption.
+ */
+interface CurrentUserBody {
+  user: AuthUserBody;
+  companies: unknown[];
+  activeCompany: unknown;
+  permissions: string[];
+}
+
+function asCurrentUser(data: unknown): CurrentUserBody {
+  if (
+    !isRecord(data) ||
+    !Array.isArray(data['companies']) ||
+    !('activeCompany' in data) ||
+    !Array.isArray(data['permissions'])
+  ) {
+    throw new Error(`not a CurrentUserView: ${describeValue(data)}`);
+  }
+  return {
+    user: asAuthUser(data['user']),
+    companies: data['companies'],
+    activeCompany: data['activeCompany'],
+    permissions: data['permissions'].filter((entry): entry is string => typeof entry === 'string'),
   };
 }
 
@@ -339,32 +369,43 @@ describe('Authentication (e2e)', () => {
       await expect(bcrypt.compare('not-the-password', stored.passwordHash)).resolves.toBe(false);
     });
 
-    it('assigns the default public role, which is STAFF', async () => {
+    it('assigns the default global role, which is MEMBER, and no company', async () => {
       const data = await registerFixture();
 
-      expect(DEFAULT_PUBLIC_ROLE).toBe('STAFF');
-      expect(data.user.role).toBe('STAFF');
-      expect((await findStoredUser(VALID_USER.email)).role).toBe('STAFF');
+      expect(DEFAULT_GLOBAL_ROLE).toBe(GlobalRole.MEMBER);
+      expect(data.user.globalRole).toBe(GlobalRole.MEMBER);
+      expect((await findStoredUser(VALID_USER.email)).globalRole).toBe(GlobalRole.MEMBER);
+
+      // Registration grants NO company authority whatsoever. A new account
+      // belongs nowhere until an administrator adds it to a company.
+      const current = asCurrentUser(successData((await me(data.accessToken)).body));
+      expect(current.companies).toEqual([]);
+      expect(current.activeCompany).toBeNull();
+      expect(current.permissions).toEqual([]);
     });
 
-    it('rejects an attempt to self-assign a privileged role', async () => {
-      const response = await register({ ...VALID_USER, role: 'SUPER_ADMIN' });
+    it.each(['role', 'globalRole'])(
+      'rejects an attempt to self-assign a privileged %s',
+      async (field) => {
+        const response = await register({ ...VALID_USER, [field]: 'SUPER_ADMIN' });
 
-      // `forbidNonWhitelisted` is the defence: `role` is not on RegisterDto, so
-      // the request is refused outright rather than silently stripped.
-      expect(response.status).toBe(400);
+        // `forbidNonWhitelisted` is the defence: neither field is on
+        // RegisterDto, so the request is refused outright rather than silently
+        // stripped.
+        expect(response.status).toBe(400);
 
-      const error = errorBody(response.body);
-      expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
-      expect(error.details.map((detail) => detail.field)).toContain('role');
+        const error = errorBody(response.body);
+        expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
+        expect(error.details.map((detail) => detail.field)).toContain(field);
 
-      // The escalation must leave nothing behind — not an elevated account, and
-      // not a downgraded one created as a side effect.
-      await expect(userModel.countDocuments({}).exec()).resolves.toBe(0);
-      await expect(
-        userModel.countDocuments({ role: { $ne: UserRole.STAFF } }).exec(),
-      ).resolves.toBe(0);
-    });
+        // The escalation must leave nothing behind — not an elevated account,
+        // and not a downgraded one created as a side effect.
+        await expect(userModel.countDocuments({}).exec()).resolves.toBe(0);
+        await expect(
+          userModel.countDocuments({ globalRole: { $ne: GlobalRole.MEMBER } }).exec(),
+        ).resolves.toBe(0);
+      },
+    );
 
     it('rejects a duplicate email with AUTH_EMAIL_EXISTS', async () => {
       await registerFixture();
@@ -532,10 +573,12 @@ describe('Authentication (e2e)', () => {
 
       expect(response.status).toBe(200);
 
-      const user = asAuthUser(successData(response.body));
-      expect(user).toEqual(session.user);
+      const current = asCurrentUser(successData(response.body));
+      expect(current.user).toEqual(session.user);
       expect(response.text).not.toContain('passwordHash');
       expect(response.text).not.toContain(VALID_USER.password);
+      // Company context is reported, but no refresh-token material rides along.
+      expect(response.text).not.toContain('refreshToken');
     });
 
     it('stops accepting a still-valid token once the user is deactivated', async () => {

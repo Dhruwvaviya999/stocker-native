@@ -1,15 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
+import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Header, Screen } from '@/components/layout';
 import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
 import { useLogout, type AuthUser } from '@/features/auth';
+import { COMPANY_ROLE_LABEL, type CompanyMembership } from '@/features/companies';
 import { cn } from '@/lib/cn';
 import { env } from '@/lib/env';
 import { useTheme, useThemeColors, type ThemeMode } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
+import { useActiveCompany, useCompanies, useHasPermission } from '@/store/company-store';
 
 const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: string }[] = [
   { mode: 'light', label: 'Light', description: 'Always use the light palette' },
@@ -17,13 +20,11 @@ const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: str
   { mode: 'system', label: 'System', description: 'Follow the device appearance setting' },
 ];
 
-/** Wire values are SCREAMING_CASE; nothing user-facing should read that way. */
-const ROLE_LABEL: Record<AuthUser['role'], string> = {
-  SUPER_ADMIN: 'Super admin',
-  ADMIN: 'Admin',
-  MANAGER: 'Manager',
-  STAFF: 'Staff',
-};
+/** Server-side permission names. These gate what is OFFERED, never what is allowed. */
+const UPDATE_COMPANY = 'company:update';
+const MANAGE_MEMBERS = 'company:manage_users';
+
+const CHEVRON_SIZE = 18;
 
 interface SectionProps {
   title: string;
@@ -108,6 +109,43 @@ function InfoRow({ label, value, divided }: InfoRowProps) {
   );
 }
 
+interface NavRowProps {
+  label: string;
+  description: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  divided: boolean;
+  onPress: () => void;
+}
+
+function NavRow({ label, description, icon, divided, onPress }: NavRowProps) {
+  const colors = useThemeColors();
+
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityHint={description}
+      className={cn(
+        'min-h-touch-min flex-row items-center gap-3 px-4 py-3',
+        'active:bg-surface-secondary',
+        divided && 'border-t border-border',
+      )}
+    >
+      <Ionicons name={icon} size={20} color={colors.subtle} />
+      <View className="flex-1 gap-0.5">
+        <Text variant="body" weight="medium">
+          {label}
+        </Text>
+        <Text variant="caption" tone="subtle">
+          {description}
+        </Text>
+      </View>
+      <Ionicons name="chevron-forward" size={CHEVRON_SIZE} color={colors.subtle} />
+    </Pressable>
+  );
+}
+
 interface AccountCardProps {
   user: AuthUser;
 }
@@ -125,27 +163,114 @@ function AccountCard({ user }: AccountCardProps) {
             {user.email}
           </Text>
         </View>
-        <Badge label={ROLE_LABEL[user.role]} tone="primary" />
+        {/* Platform authority is worth surfacing; ordinary membership is not —
+            a member's role belongs to the company card below. */}
+        {user.globalRole === 'SUPER_ADMIN' ? <Badge label="Platform" tone="primary" /> : null}
       </View>
     </Card>
   );
 }
 
+interface CompanyCardProps {
+  membership: CompanyMembership;
+}
+
+function CompanyCard({ membership }: CompanyCardProps) {
+  return (
+    <View className="min-h-touch-min flex-row items-center gap-3 px-4 py-3">
+      <Avatar name={membership.company.name} size="md" />
+      <View className="flex-1 gap-0.5">
+        <Text variant="body" weight="semibold" numberOfLines={1}>
+          {membership.company.name}
+        </Text>
+        <Text variant="bodySm" tone="muted" numberOfLines={1}>
+          {membership.company.slug}
+        </Text>
+      </View>
+      <Badge label={COMPANY_ROLE_LABEL[membership.role]} tone="primary" />
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
+  const router = useRouter();
   const { mode, setMode } = useTheme();
   const user = useCurrentUser();
   const logout = useLogout();
+
+  const activeCompany = useActiveCompany();
+  const companies = useCompanies();
+  const canUpdateCompany = useHasPermission(UPDATE_COMPANY);
+  const canManageMembers = useHasPermission(MANAGE_MEMBERS);
 
   // `expoConfig` is null in a few runtimes (bare builds, some web targets), so
   // both reads are optional rather than assumed.
   const appName = Constants.expoConfig?.name ?? 'Stocker';
   const appVersion = Constants.expoConfig?.version ?? 'unknown';
 
+  const adminRows = [
+    canUpdateCompany
+      ? {
+          key: 'profile',
+          label: 'Company profile',
+          description: 'Name and identifier',
+          icon: 'business-outline' as const,
+          href: '/company-profile' as const,
+        }
+      : null,
+    canManageMembers
+      ? {
+          key: 'members',
+          label: 'Members',
+          description: 'Add people and manage their roles',
+          icon: 'people-outline' as const,
+          href: '/company-members' as const,
+        }
+      : null,
+  ].filter((row): row is NonNullable<typeof row> => row !== null);
+
   return (
     <Screen scroll padded>
-      <Header large title="Settings" subtitle="Account, appearance and build information" />
+      <Header large title="Settings" subtitle="Company, account and appearance" />
 
       <View className="gap-6 pb-6">
+        {activeCompany ? (
+          <Section
+            title="Company"
+            footnote={
+              companies.length > 1
+                ? 'You belong to more than one company. Switching changes what every screen shows.'
+                : undefined
+            }
+          >
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              <CompanyCard membership={activeCompany} />
+
+              {adminRows.map((row, index) => (
+                <NavRow
+                  key={row.key}
+                  label={row.label}
+                  description={row.description}
+                  icon={row.icon}
+                  divided={index === 0 ? true : true}
+                  onPress={() => router.push(row.href)}
+                />
+              ))}
+            </Card>
+
+            {companies.length > 1 ? (
+              <Button
+                label="Switch company"
+                variant="outline"
+                fullWidth
+                leftIcon="swap-horizontal-outline"
+                onPress={() => router.push('/select-company')}
+                accessibilityHint="Opens the company picker"
+              />
+            ) : null}
+          </Section>
+        ) : null}
+
         <Section title="Account" footnote="Signing out clears the saved session on this device.">
           {user ? <AccountCard user={user} /> : null}
 

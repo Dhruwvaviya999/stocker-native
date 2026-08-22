@@ -1,0 +1,211 @@
+/**
+ * The single source of truth for "who may do what".
+ *
+ * Every authorisation decision in the application resolves to a permission
+ * lookup in this file. Controllers declare what they need with
+ * `@RequirePermissions(...)`; nothing anywhere checks a role by hand. Changing
+ * what a MANAGER may do is a one-line edit to the matrix below, not a search
+ * through controllers.
+ *
+ * Two independent sources grant permissions, and they must not be confused:
+ *
+ *   GLOBAL_ROLE_PERMISSIONS   from User.globalRole — platform authority
+ *   COMPANY_ROLE_PERMISSIONS  from CompanyMembership.role — authority in ONE company
+ *
+ * See `resolvePermissions` for how they combine.
+ */
+
+import { CompanyRole } from '@/modules/companies/enums/company-role.enum';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
+
+/**
+ * Every permission the application recognises.
+ *
+ * The product/inventory/purchase/sale/report entries describe modules that do
+ * not exist yet. They are declared now on purpose: the matrix below is the
+ * thing future phases must not have to redesign, and writing the rows out in
+ * full is what makes a later module a matter of adding endpoints rather than
+ * re-deciding the authorisation model.
+ *
+ * Values are a wire contract of sorts — they appear in `/auth/me` so the mobile
+ * client can hide actions it cannot perform. Never rename; only add.
+ */
+export const PERMISSIONS = [
+  // --- Platform scope. Granted by globalRole, never by a membership. --------
+  /** Create a company and seed its first administrator. */
+  'platform:company_create',
+  /** Enumerate every company on the platform, membership or not. */
+  'platform:company_list',
+
+  // --- Company scope. Granted by a membership in THAT company. -------------
+  'company:read',
+  'company:update',
+  'company:manage_users',
+
+  'user:read',
+  'user:create',
+  'user:update',
+  'user:deactivate',
+
+  // --- Declared for future phases. No endpoint serves these yet. -----------
+  'product:read',
+  'product:create',
+  'product:update',
+  'product:delete',
+
+  'inventory:read',
+  'inventory:update',
+
+  'purchase:read',
+  'purchase:create',
+  'purchase:update',
+
+  'sale:read',
+  'sale:create',
+  'sale:update',
+
+  'report:read',
+] as const;
+
+export type Permission = (typeof PERMISSIONS)[number];
+
+/** Builds a readonly set, keeping the matrix below readable as plain lists. */
+function permissionSet(...permissions: readonly Permission[]): ReadonlySet<Permission> {
+  return new Set(permissions);
+}
+
+/**
+ * STAFF — daily operational work, no administration.
+ *
+ * Can see the company they belong to and record sales and stock movements.
+ * Cannot see the member list, cannot change prices or catalogue structure, and
+ * cannot read reports (a commercial summary of the whole company).
+ */
+const STAFF_PERMISSIONS = permissionSet(
+  'company:read',
+  'product:read',
+  'inventory:read',
+  'inventory:update',
+  'purchase:read',
+  'sale:read',
+  'sale:create',
+);
+
+/**
+ * MANAGER — runs operations, does not administer the company.
+ *
+ * Everything STAFF has, plus catalogue and purchasing authority, reports, and
+ * visibility of who is in the company. Deliberately NOT `company:update` or
+ * `company:manage_users`: a manager who could edit memberships could promote
+ * themselves to ADMIN, which would make the distinction meaningless.
+ */
+const MANAGER_PERMISSIONS = permissionSet(
+  ...STAFF_PERMISSIONS,
+  'user:read',
+  'product:create',
+  'product:update',
+  'purchase:create',
+  'purchase:update',
+  'sale:update',
+  'report:read',
+);
+
+/**
+ * ADMIN — full authority inside one company.
+ *
+ * Everything MANAGER has, plus company settings, member administration and
+ * destructive catalogue operations. Still scoped to this company only: an
+ * ADMIN of company A has no standing whatsoever in company B.
+ */
+const ADMIN_PERMISSIONS = permissionSet(
+  ...MANAGER_PERMISSIONS,
+  'company:update',
+  'company:manage_users',
+  'user:create',
+  'user:update',
+  'user:deactivate',
+  'product:delete',
+);
+
+/** Company-scoped grants. Reached only through an active membership. */
+export const COMPANY_ROLE_PERMISSIONS: Readonly<Record<CompanyRole, ReadonlySet<Permission>>> = {
+  [CompanyRole.STAFF]: STAFF_PERMISSIONS,
+  [CompanyRole.MANAGER]: MANAGER_PERMISSIONS,
+  [CompanyRole.ADMIN]: ADMIN_PERMISSIONS,
+};
+
+/**
+ * Platform-scoped grants, from the user's global role.
+ *
+ * MEMBER holds nothing at all — an ordinary account's entire authority comes
+ * from its memberships, so a user with no membership can do nothing beyond
+ * reading their own profile.
+ */
+export const GLOBAL_ROLE_PERMISSIONS: Readonly<Record<GlobalRole, ReadonlySet<Permission>>> = {
+  [GlobalRole.SUPER_ADMIN]: permissionSet('platform:company_create', 'platform:company_list'),
+  [GlobalRole.MEMBER]: permissionSet(),
+};
+
+/**
+ * What a SUPER_ADMIN may do inside a company they are NOT a member of.
+ *
+ * This is the one deliberate crossing of the tenant boundary in the system, so
+ * it is written as an explicit list rather than a bypass, and kept as small as
+ * the platform's two real obligations require:
+ *
+ *   company:read         support needs to confirm a company exists and its state
+ *   company:manage_users a company that has lost its last administrator would
+ *                        otherwise be permanently unadministrable
+ *
+ * Everything else is absent by design. A SUPER_ADMIN cannot edit a company's
+ * details, and when the inventory modules arrive they will NOT be readable this
+ * way — a platform operator has no business reading a tenant's commercial data.
+ * To do more, they must be given a real membership, which is visible to that
+ * company's administrators in the member list.
+ */
+export const SUPER_ADMIN_COMPANY_PERMISSIONS: ReadonlySet<Permission> = permissionSet(
+  'company:read',
+  'company:manage_users',
+);
+
+export interface PermissionSources {
+  globalRole: GlobalRole;
+  /** The role from an ACTIVE membership in the company being acted on, if any. */
+  companyRole?: CompanyRole | undefined;
+  /** True when a company context was resolved for this request. */
+  hasCompanyContext: boolean;
+}
+
+/**
+ * Resolves the effective permission set for one request.
+ *
+ * Computed per request from the database rather than read from the token: a
+ * revoked membership or a demoted role must take effect on the very next call,
+ * and permissions in a JWT would stay valid until it expired.
+ */
+export function resolvePermissions(sources: PermissionSources): ReadonlySet<Permission> {
+  const granted = new Set<Permission>(GLOBAL_ROLE_PERMISSIONS[sources.globalRole]);
+
+  if (sources.companyRole !== undefined) {
+    for (const permission of COMPANY_ROLE_PERMISSIONS[sources.companyRole]) {
+      granted.add(permission);
+    }
+  }
+
+  // Applies only when a company is actually in scope, so a SUPER_ADMIN making a
+  // context-free request does not appear to hold company permissions.
+  if (sources.hasCompanyContext && sources.globalRole === GlobalRole.SUPER_ADMIN) {
+    for (const permission of SUPER_ADMIN_COMPANY_PERMISSIONS) {
+      granted.add(permission);
+    }
+  }
+
+  return granted;
+}
+
+export function hasAllPermissions(
+  granted: ReadonlySet<Permission>,
+  required: readonly Permission[],
+): boolean {
+  return required.every((permission) => granted.has(permission));
+}

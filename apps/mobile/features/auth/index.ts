@@ -9,14 +9,16 @@
 export type { AuthTokens } from '@/lib/auth';
 
 export { loginSchema, registerSchema, type LoginValues, type RegisterValues } from './schemas';
-export { installAuthInterceptors } from './session';
+export { installAuthInterceptors, selectCompany, syncCompanyContext } from './session';
 export {
   authResponseSchema,
   authUserSchema,
-  userRoleSchema,
+  currentUserSchema,
+  globalRoleSchema,
   type AuthResponse,
   type AuthUser,
-  type UserRole,
+  type CurrentUser,
+  type GlobalRole,
 } from './types';
 export {
   useAuthBootstrap,
