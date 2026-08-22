@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 
+import { Public } from '../auth/decorators/public.decorator';
 import type { HealthResponseDto } from './dto/health-response.dto';
 import { HealthService } from './health.service';
 
@@ -19,6 +20,9 @@ export class HealthController {
    * Returns the raw payload only — the global ResponseInterceptor adds the
    * `{ success, data, timestamp, path }` envelope around it.
    */
+  // A liveness probe must never require credentials — it has to answer even
+  // when the auth layer or the token issuer is exactly what is broken.
+  @Public()
   @Get()
   getHealth(): HealthResponseDto {
     return this.healthService.getHealth();

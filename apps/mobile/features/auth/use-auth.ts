@@ -1,0 +1,104 @@
+/**
+ * React bindings for the auth slice.
+ *
+ * Navigation is not driven from here: it follows the store's `AuthStatus`, so a
+ * session created by a sign-in, restored at launch or dropped by the axios layer
+ * all move the user for exactly the same reason.
+ */
+
+import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
+import { useEffect } from 'react';
+
+import { getUserMessage, normalizeError } from '@/lib/api';
+import { getRefreshToken } from '@/lib/auth';
+import { useAuthStatus, type AuthStatus } from '@/store/auth-store';
+
+import { login, logoutRequest, register } from './api';
+import { type LoginValues, type RegisterValues } from './schemas';
+import { endSession, installAuthInterceptors, restoreSession, startSession } from './session';
+import { type AuthResponse } from './types';
+
+/**
+ * A mutation result plus a ready-to-render `errorMessage`, so a screen never has
+ * to reach for the error funnel itself. `null` when there is nothing to report.
+ */
+export type AuthMutationResult<TVariables, TData> = UseMutationResult<TData, Error, TVariables> & {
+  readonly errorMessage: string | null;
+};
+
+function toErrorMessage(error: Error | null): string | null {
+  return error === null ? null : getUserMessage(normalizeError(error));
+}
+
+export function useLogin(): AuthMutationResult<LoginValues, AuthResponse> {
+  const mutation = useMutation<AuthResponse, Error, LoginValues>({
+    mutationFn: login,
+    // Returning the promise keeps the mutation pending until the tokens are
+    // stored, so nothing can observe "signed in" before the session exists.
+    onSuccess: startSession,
+  });
+
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
+}
+
+export function useRegister(): AuthMutationResult<RegisterValues, AuthResponse> {
+  const mutation = useMutation<AuthResponse, Error, RegisterValues>({
+    mutationFn: register,
+    onSuccess: startSession,
+  });
+
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
+}
+
+export function useLogout(): AuthMutationResult<void, void> {
+  const queryClient = useQueryClient();
+
+  const mutation = useMutation<void, Error, void>({
+    mutationFn: async () => {
+      const refreshToken = await getRefreshToken();
+
+      if (refreshToken) {
+        try {
+          await logoutRequest(refreshToken);
+        } catch {
+          // Revoking server-side is best effort: signing out has to work
+          // offline and with an already-dead session. The local credentials go
+          // either way, which is what actually ends the session on this device.
+        }
+      }
+
+      await endSession();
+
+      // Security, not tidiness: every cached response belongs to the account
+      // that just signed out. Left in place, the next person to sign in on this
+      // device would see the previous user's data rendered from cache before
+      // their own first request resolves.
+      queryClient.clear();
+    },
+  });
+
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
+}
+
+/**
+ * Module-scoped rather than a ref: React 19 StrictMode mounts effects twice, so
+ * the guard has to outlive the component instance to hold.
+ */
+let bootstrapStarted = false;
+
+/**
+ * Installs the axios seams and restores any stored session — once per app
+ * launch, from the composition root. Returns the status the layouts navigate on.
+ */
+export function useAuthBootstrap(): AuthStatus {
+  useEffect(() => {
+    if (bootstrapStarted) return;
+    bootstrapStarted = true;
+
+    installAuthInterceptors();
+    // `restoreSession` resolves the status itself and never rejects.
+    void restoreSession();
+  }, []);
+
+  return useAuthStatus();
+}

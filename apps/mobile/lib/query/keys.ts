@@ -20,6 +20,13 @@
  * back to `any`.
  */
 
+const authRoot = ['auth'] as const;
+
+export const authKeys = {
+  all: authRoot,
+  me: () => [...authRoot, 'me'] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -28,8 +35,12 @@ export const healthKeys = {
 } as const;
 
 export const queryKeys = {
+  auth: authKeys,
   health: healthKeys,
 } as const;
+
+export type AuthKeys = typeof authKeys;
+export type AuthMeKey = ReturnType<typeof authKeys.me>;
 
 export type HealthKeys = typeof healthKeys;
 export type HealthStatusKey = ReturnType<typeof healthKeys.status>;

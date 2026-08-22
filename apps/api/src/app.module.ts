@@ -4,7 +4,9 @@ import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { AllExceptionsFilter, ResponseInterceptor, validationPipeOptions } from './common';
 import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
+import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 
 @Module({
   imports: [
@@ -18,6 +20,10 @@ import { HealthModule } from './modules/health/health.module';
     }),
     DatabaseModule,
     HealthModule,
+    UsersModule,
+    // Registers the JwtAuthGuard as a global APP_GUARD, so every route is
+    // protected unless it opts out with @Public().
+    AuthModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can
