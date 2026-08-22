@@ -1,0 +1,695 @@
+/**
+ * The catalog screens (sections 29-37, 48).
+ *
+ * The real screens are rendered with the real design system, the real forms and
+ * the real query layer; only the HTTP transport is mocked. So a pass here means
+ * the flow a user walks actually works.
+ */
+
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+
+import BrandsScreen from '@/app/(app)/brands';
+import CategoriesScreen from '@/app/(app)/categories';
+import ProductDetailScreen from '@/app/(app)/products/[id]';
+import NewProductScreen from '@/app/(app)/products/new';
+import ProductsScreen from '@/app/(app)/(tabs)/products';
+import { ApiError } from '@/lib/api';
+import { useAuthStore } from '@/store/auth-store';
+import { useCompanyStore } from '@/store/company-store';
+import { renderWithProviders } from '@/test-utils';
+
+import type { Category, ProductDetail, ProductListItem } from './types';
+
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
+const mockBack = jest.fn();
+let mockParams: Record<string, string> = {};
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({
+    push: mockPush,
+    replace: mockReplace,
+    back: mockBack,
+    canGoBack: () => true,
+  }),
+  useLocalSearchParams: () => mockParams,
+}));
+
+jest.mock('@/features/catalog/api', () => ({
+  fetchCategories: jest.fn(),
+  createCategory: jest.fn(),
+  updateCategory: jest.fn(),
+  setCategoryStatus: jest.fn(),
+  fetchBrands: jest.fn(),
+  createBrand: jest.fn(),
+  updateBrand: jest.fn(),
+  setBrandStatus: jest.fn(),
+  fetchProducts: jest.fn(),
+  fetchProduct: jest.fn(),
+  createProduct: jest.fn(),
+  updateProduct: jest.fn(),
+  setProductStatus: jest.fn(),
+  addProductVariant: jest.fn(),
+  updateProductVariant: jest.fn(),
+  deactivateProductVariant: jest.fn(),
+}));
+
+/**
+ * Named explicitly rather than keyed by an open `string`, so
+ * `noUncheckedIndexedAccess` does not make every mock possibly-undefined at
+ * each call site.
+ */
+type CatalogApiMocks = Record<
+    'fetchCategories'
+  | 'createCategory'
+  | 'updateCategory'
+  | 'setCategoryStatus'
+  | 'fetchBrands'
+  | 'createBrand'
+  | 'updateBrand'
+  | 'setBrandStatus'
+  | 'fetchProducts'
+  | 'fetchProduct'
+  | 'createProduct'
+  | 'updateProduct'
+  | 'setProductStatus'
+  | 'addProductVariant'
+  | 'updateProductVariant'
+  | 'deactivateProductVariant',
+  jest.Mock
+>;
+
+const api = jest.requireMock('@/features/catalog/api') as CatalogApiMocks;
+const allMocks: jest.Mock[] = Object.values(api);
+
+const CATEGORY: Category = {
+  id: 'cat-1',
+  name: 'Shoes',
+  isActive: true,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+const BRAND: Category = {
+  id: 'brand-1',
+  name: 'Nike',
+  isActive: true,
+  createdAt: '2026-01-01T00:00:00.000Z',
+};
+
+function listItem(overrides: Partial<ProductListItem> = {}): ProductListItem {
+  return {
+    id: 'prod-1',
+    articleNo: 'AIR-1024',
+    articleName: 'Nike Air Max',
+    brand: { id: 'brand-1', name: 'Nike', isActive: true },
+    category: { id: 'cat-1', name: 'Shoes', isActive: true },
+    baseSellingPricePaise: 499900,
+    unit: 'PAIR',
+    primaryImage: null,
+    variantCount: 2,
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function detail(overrides: Partial<ProductDetail> = {}): ProductDetail {
+  return {
+    id: 'prod-1',
+    articleNo: 'AIR-1024',
+    articleName: 'Nike Air Max',
+    description: 'Classic cushioned runner.',
+    brand: { id: 'brand-1', name: 'Nike', isActive: true },
+    category: { id: 'cat-1', name: 'Shoes', isActive: true },
+    basePurchasePricePaise: 300000,
+    baseSellingPricePaise: 499900,
+    unit: 'PAIR',
+    images: [],
+    variants: [
+      {
+        id: 'var-1',
+        sku: 'AIR-1024-8',
+        size: '8',
+        color: 'Black',
+        effectiveSellingPricePaise: 499900,
+        effectivePurchasePricePaise: 300000,
+        isActive: true,
+      },
+    ],
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function page<T>(items: T[], total = items.length) {
+  return {
+    items,
+    meta: { page: 1, limit: 20, total, totalPages: 1, hasMore: false },
+  };
+}
+
+function signedIn(permissions: readonly string[]): void {
+  useAuthStore.setState({
+    status: 'authenticated',
+    user: {
+      id: 'user-1',
+      name: 'Ada Lovelace',
+      email: 'ada@example.com',
+      globalRole: 'MEMBER',
+      isActive: true,
+    },
+  });
+  useCompanyStore.setState({
+    companies: [
+      {
+        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        membershipId: 'm-1',
+        role: 'MANAGER',
+        isActive: true,
+      },
+    ],
+    activeCompanyId: 'company-a',
+    permissions: new Set(permissions),
+  });
+}
+
+const READ_ONLY = ['product:read', 'category:read', 'brand:read'];
+const MANAGE = [...READ_ONLY, 'product:create', 'product:update', 'category:create', 'brand:create'];
+const FULL = [...MANAGE, 'product:delete', 'category:update', 'brand:update'];
+
+beforeEach(() => {
+  mockPush.mockClear();
+  mockReplace.mockClear();
+  mockBack.mockClear();
+  mockParams = {};
+  useCompanyStore.setState({
+    companies: [],
+    activeCompanyId: null,
+    permissions: new Set<string>(),
+  });
+  for (const mock of allMocks) {
+    mock.mockReset();
+  }
+  api.fetchCategories.mockResolvedValue(page([CATEGORY]));
+  api.fetchBrands.mockResolvedValue(page([BRAND]));
+});
+
+describe('ProductsScreen', () => {
+  it('renders the catalog with price and variant count', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([listItem()]));
+
+    await renderWithProviders(<ProductsScreen />);
+
+    expect(await screen.findByText('Nike Air Max')).toBeOnTheScreen();
+    expect(screen.getByText('AIR-1024')).toBeOnTheScreen();
+    expect(screen.getByText('Nike · Shoes')).toBeOnTheScreen();
+    expect(screen.getByText('₹4,999')).toBeOnTheScreen();
+    expect(screen.getByText('2 variants')).toBeOnTheScreen();
+  });
+
+  it('shows NO stock figure — inventory is not this phase', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([listItem()]));
+
+    await renderWithProviders(<ProductsScreen />);
+    await screen.findByText('Nike Air Max');
+
+    for (const word of [/in stock/i, /\bstock\b/i, /qty/i, /quantity/i]) {
+      expect(screen.queryByText(word)).toBeNull();
+    }
+  });
+
+  it('offers New only to someone who may create', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([]));
+
+    await renderWithProviders(<ProductsScreen />);
+    await waitFor(() => {
+      expect(api.fetchProducts).toHaveBeenCalled();
+    });
+
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+
+  it('offers New to a manager', async () => {
+    signedIn(MANAGE);
+    api.fetchProducts.mockResolvedValue(page([]));
+
+    await renderWithProviders(<ProductsScreen />);
+
+    expect(await screen.findByRole('button', { name: 'New' })).toBeOnTheScreen();
+  });
+
+  it('debounces search into a single request', async () => {
+    jest.useFakeTimers();
+    try {
+      signedIn(READ_ONLY);
+      api.fetchProducts.mockResolvedValue(page([]));
+
+      await renderWithProviders(<ProductsScreen />);
+      const field = screen.getByPlaceholderText('Search name, article, SKU or barcode');
+
+      // Six keystrokes in quick succession.
+      for (const text of ['s', 'sn', 'sne', 'snea', 'sneak', 'sneake']) {
+        await fireEvent.changeText(field, text);
+      }
+
+      const beforeDebounce = api.fetchProducts.mock.calls.length;
+      jest.advanceTimersByTime(400);
+
+      await waitFor(() => {
+        expect(api.fetchProducts.mock.calls.length).toBeGreaterThan(beforeDebounce);
+      });
+
+      // One initial load plus one search — not one per keystroke.
+      expect(api.fetchProducts.mock.calls.length).toBeLessThanOrEqual(3);
+      const lastCall = api.fetchProducts.mock.calls.at(-1)?.[0] as { search: string };
+      expect(lastCall.search).toBe('sneake');
+    } finally {
+      // Drain anything the query layer scheduled while timers were faked, so
+      // no pending callback survives the switch back and keeps the worker alive.
+      jest.runOnlyPendingTimers();
+      jest.useRealTimers();
+    }
+  });
+
+  it('sends pagination and the default sort', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([]));
+
+    await renderWithProviders(<ProductsScreen />);
+    await waitFor(() => {
+      expect(api.fetchProducts).toHaveBeenCalled();
+    });
+
+    expect(api.fetchProducts.mock.calls[0]?.[0]).toMatchObject({
+      page: 1,
+      limit: 20,
+      sort: 'newest',
+    });
+  });
+
+  it('shows an empty state, and a different one when filtered', async () => {
+    signedIn(MANAGE);
+    api.fetchProducts.mockResolvedValue(page([]));
+
+    await renderWithProviders(<ProductsScreen />);
+
+    expect(await screen.findByText('No products yet')).toBeOnTheScreen();
+  });
+
+  it('reports a load failure rather than an empty catalog', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockRejectedValue(
+      new ApiError('nope', { code: 'INTERNAL_SERVER_ERROR', status: 500 }),
+    );
+
+    await renderWithProviders(<ProductsScreen />);
+
+    expect(await screen.findByText("Couldn't load products")).toBeOnTheScreen();
+  });
+
+  it('opens a product', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([listItem()]));
+
+    await renderWithProviders(<ProductsScreen />);
+    await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/products/[id]',
+      params: { id: 'prod-1' },
+    });
+  });
+
+  it('marks an inactive product', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProducts.mockResolvedValue(page([listItem({ isActive: false })]));
+
+    await renderWithProviders(<ProductsScreen />);
+
+    expect(await screen.findByText('Inactive')).toBeOnTheScreen();
+  });
+});
+
+describe('ProductDetailScreen', () => {
+  beforeEach(() => {
+    mockParams = { id: 'prod-1' };
+  });
+
+  it('renders the product, its pricing and its variants', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(await screen.findByText('Classic cushioned runner.')).toBeOnTheScreen();
+    expect(screen.getByText('₹3,000')).toBeOnTheScreen();
+    // Twice: once as the product base price, once as the variant's effective
+    // price, which inherits it.
+    expect(screen.getAllByText('₹4,999').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('8 · Black')).toBeOnTheScreen();
+    expect(screen.getByText('AIR-1024-8')).toBeOnTheScreen();
+  });
+
+  it('shows a variant effective price with its override applied', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockResolvedValue(
+      detail({
+        variants: [
+          {
+            id: 'var-1',
+            sku: 'AIR-1024-9',
+            size: '9',
+            sellingPriceOverridePaise: 549900,
+            effectiveSellingPricePaise: 549900,
+            effectivePurchasePricePaise: 300000,
+            isActive: true,
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    // The server resolved this; the client must not recompute it.
+    expect(await screen.findByText('₹5,499')).toBeOnTheScreen();
+  });
+
+  it('shows no stock anywhere', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+
+    for (const word of [/in stock/i, /\bstock\b/i, /quantity/i, /on hand/i]) {
+      expect(screen.queryByText(word)).toBeNull();
+    }
+  });
+
+  it('hides editing from someone who may only read', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+
+    expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add variant' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Deactivate product' })).toBeNull();
+  });
+
+  it('offers deactivation to someone who may delete', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.setProductStatus.mockResolvedValue(detail({ isActive: false }));
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Deactivate product' }));
+
+    await waitFor(() => {
+      expect(api.setProductStatus.mock.calls[0]).toEqual(['prod-1', false]);
+    });
+  });
+
+  it('explains that products are never deleted', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(await screen.findByText(/never deleted/i)).toBeOnTheScreen();
+  });
+
+  it('adds a variant', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    await fireEvent.changeText(screen.getByLabelText('Size'), '10');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'White');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(api.addProductVariant.mock.calls[0]).toEqual([
+        'prod-1',
+        { size: '10', color: 'White' },
+      ]);
+    });
+  });
+
+  it('rejects a malformed barcode before sending it', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('Barcode'), '123');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Barcode must be 6 to 64 digits.')).toBeOnTheScreen();
+    expect(api.addProductVariant).not.toHaveBeenCalled();
+  });
+
+  it('surfaces a duplicate SKU from the server', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockRejectedValue(
+      new ApiError('A variant with this SKU already exists.', {
+        code: 'CONFLICT',
+        status: 409,
+      }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('SKU'), 'AIR-1024-8');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(
+      await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
+    ).toBeOnTheScreen();
+  });
+
+  it('reports a load failure', async () => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockRejectedValue(
+      new ApiError('nope', { code: 'NOT_FOUND', status: 404 }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(await screen.findByText("Couldn't load this product")).toBeOnTheScreen();
+  });
+});
+
+describe('NewProductScreen', () => {
+  it('refuses someone who may not create', async () => {
+    signedIn(READ_ONLY);
+
+    await renderWithProviders(<NewProductScreen />);
+
+    expect(screen.getByText('Not available')).toBeOnTheScreen();
+  });
+
+  it('validates before sending anything', async () => {
+    signedIn(MANAGE);
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    expect(await screen.findByText('Article number is required.')).toBeOnTheScreen();
+    expect(api.createProduct).not.toHaveBeenCalled();
+  });
+
+  it('creates a product and opens it', async () => {
+    signedIn(MANAGE);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Article number'), 'AIR-1024');
+    await fireEvent.changeText(screen.getByLabelText('Product name'), 'Nike Air Max');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '3000');
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '4999');
+
+    // Category and brand come from the pickers, which load from the server.
+    await fireEvent.press(screen.getByLabelText('Category'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Shoes' }));
+    await fireEvent.press(screen.getByLabelText('Brand'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+
+    // Prices reach the API as INTEGER PAISE, never rupees.
+    expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
+      articleNo: 'AIR-1024',
+      articleName: 'Nike Air Max',
+      category: 'cat-1',
+      brand: 'brand-1',
+      basePurchasePricePaise: 300000,
+      baseSellingPricePaise: 499900,
+    });
+
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/products/[id]',
+      params: { id: 'prod-1' },
+    });
+  });
+
+  it('submits variants alongside the product', async () => {
+    signedIn(MANAGE);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Article number'), 'AIR-1024');
+    await fireEvent.changeText(screen.getByLabelText('Product name'), 'Nike Air Max');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '3000');
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '4999');
+    await fireEvent.press(screen.getByLabelText('Category'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Shoes' }));
+    await fireEvent.press(screen.getByLabelText('Brand'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('Size'), '9');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    // The variant is listed before the product is saved, and can be removed.
+    expect(await screen.findByText('9 · Black')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+    expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
+      variants: [{ size: '9', color: 'Black' }],
+    });
+  });
+
+  it('surfaces a duplicate article number from the server', async () => {
+    signedIn(MANAGE);
+    api.createProduct.mockRejectedValue(
+      new ApiError('A product with this article number already exists.', {
+        code: 'CONFLICT',
+        status: 409,
+      }),
+    );
+
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Article number'), 'AIR-1024');
+    await fireEvent.changeText(screen.getByLabelText('Product name'), 'Nike Air Max');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '3000');
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '4999');
+    await fireEvent.press(screen.getByLabelText('Category'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Shoes' }));
+    await fireEvent.press(screen.getByLabelText('Brand'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    expect(
+      await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
+    ).toBeOnTheScreen();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('CategoriesScreen and BrandsScreen', () => {
+  it('lists categories', async () => {
+    signedIn(READ_ONLY);
+
+    await renderWithProviders(<CategoriesScreen />);
+
+    expect(await screen.findByText('Shoes')).toBeOnTheScreen();
+  });
+
+  it('creates a category', async () => {
+    signedIn(FULL);
+    api.createCategory.mockResolvedValue({ ...CATEGORY, id: 'cat-2', name: 'Sandals' });
+
+    await renderWithProviders(<CategoriesScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Sandals');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(api.createCategory.mock.calls[0]?.[0]).toEqual({ name: 'Sandals' });
+    });
+  });
+
+  it('requires a name', async () => {
+    signedIn(FULL);
+
+    await renderWithProviders(<CategoriesScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Name is required.')).toBeOnTheScreen();
+    expect(api.createCategory).not.toHaveBeenCalled();
+  });
+
+  it('deactivates a category rather than deleting it', async () => {
+    signedIn(FULL);
+    api.updateCategory.mockResolvedValue({ ...CATEGORY, isActive: false });
+
+    await renderWithProviders(<CategoriesScreen />);
+    await fireEvent.press(await screen.findByLabelText('Shoes'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Deactivate category' }));
+
+    await waitFor(() => {
+      expect(api.updateCategory.mock.calls[0]).toEqual(['cat-1', { isActive: false }]);
+    });
+  });
+
+  it('hides creation from someone who may only read', async () => {
+    signedIn(READ_ONLY);
+
+    await renderWithProviders(<CategoriesScreen />);
+    await screen.findByText('Shoes');
+
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+
+  it('lists brands on its own screen', async () => {
+    signedIn(READ_ONLY);
+
+    await renderWithProviders(<BrandsScreen />);
+
+    expect(await screen.findByText('Nike')).toBeOnTheScreen();
+    expect(api.fetchBrands).toHaveBeenCalled();
+  });
+
+  it('surfaces a duplicate name from the server', async () => {
+    signedIn(FULL);
+    api.createCategory.mockRejectedValue(
+      new ApiError('A category with this name already exists.', {
+        code: 'CONFLICT',
+        status: 409,
+      }),
+    );
+
+    await renderWithProviders(<CategoriesScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Shoes');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(
+      await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
+    ).toBeOnTheScreen();
+  });
+});

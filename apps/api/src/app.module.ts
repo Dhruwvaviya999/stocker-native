@@ -6,6 +6,7 @@ import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthzModule } from './modules/authz/authz.module';
+import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { UsersModule } from './modules/users/users.module';
@@ -35,6 +36,10 @@ import { UsersModule } from './modules/users/users.module';
     // would run before anyone is authenticated and find no user.
     AuthModule,
     AuthzModule,
+    // Imported after AuthzModule so the guard chain is already registered.
+    // Order does not matter for a module that registers no APP_GUARD of its
+    // own, but keeping the catalog last states the dependency direction.
+    CatalogModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

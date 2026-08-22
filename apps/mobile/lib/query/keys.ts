@@ -41,6 +41,36 @@ export const companyKeys = {
   members: (companyId: string) => [...companyRoot, companyId, 'members'] as const,
 } as const;
 
+const catalogRoot = ['catalog'] as const;
+
+/**
+ * Catalog keys, all scoped by company id.
+ *
+ * The company is part of every key for the same reason it is part of every
+ * server-side filter: switching company must read a different cache entry, not
+ * briefly render the previous tenant's products under the new company's name.
+ * `useSelectCompany` also clears the cache, so this is belt and braces — but a
+ * key that cannot collide is the cheaper of the two guarantees.
+ *
+ * The `products.list` key carries the filter object, so changing a filter is a
+ * new entry rather than a refetch of the old one, and going back to a previous
+ * filter is instant.
+ */
+export const catalogKeys = {
+  all: catalogRoot,
+  categories: (companyId: string) => [...catalogRoot, companyId, 'categories'] as const,
+  categoryList: (companyId: string, search: string) =>
+    [...catalogRoot, companyId, 'categories', { search }] as const,
+  brands: (companyId: string) => [...catalogRoot, companyId, 'brands'] as const,
+  brandList: (companyId: string, search: string) =>
+    [...catalogRoot, companyId, 'brands', { search }] as const,
+  products: (companyId: string) => [...catalogRoot, companyId, 'products'] as const,
+  productList: (companyId: string, filters: unknown) =>
+    [...catalogRoot, companyId, 'products', 'list', filters] as const,
+  productDetail: (companyId: string, productId: string) =>
+    [...catalogRoot, companyId, 'products', 'detail', productId] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -51,11 +81,14 @@ export const healthKeys = {
 export const queryKeys = {
   auth: authKeys,
   companies: companyKeys,
+  catalog: catalogKeys,
   health: healthKeys,
 } as const;
 
 export type AuthKeys = typeof authKeys;
 export type AuthMeKey = ReturnType<typeof authKeys.me>;
+
+export type CatalogKeys = typeof catalogKeys;
 
 export type CompanyKeys = typeof companyKeys;
 export type CompanyMembersKey = ReturnType<typeof companyKeys.members>;

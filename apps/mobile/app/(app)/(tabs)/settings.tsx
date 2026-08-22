@@ -23,6 +23,7 @@ const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: str
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const UPDATE_COMPANY = 'company:update';
 const MANAGE_MEMBERS = 'company:manage_users';
+const READ_CATEGORIES = 'category:read';
 
 const CHEVRON_SIZE = 18;
 
@@ -202,11 +203,35 @@ export default function SettingsScreen() {
   const companies = useCompanies();
   const canUpdateCompany = useHasPermission(UPDATE_COMPANY);
   const canManageMembers = useHasPermission(MANAGE_MEMBERS);
+  const canReadCatalog = useHasPermission(READ_CATEGORIES);
 
   // `expoConfig` is null in a few runtimes (bare builds, some web targets), so
   // both reads are optional rather than assumed.
   const appName = Constants.expoConfig?.name ?? 'Stocker';
   const appVersion = Constants.expoConfig?.version ?? 'unknown';
+
+  // The catalog taxonomies are reachable from here rather than from a tab of
+  // their own: they are set up once and edited rarely, unlike products.
+  const catalogRows = [
+    canReadCatalog
+      ? {
+          key: 'categories',
+          label: 'Categories',
+          description: 'How products are grouped',
+          icon: 'pricetags-outline' as const,
+          href: '/categories' as const,
+        }
+      : null,
+    canReadCatalog
+      ? {
+          key: 'brands',
+          label: 'Brands',
+          description: 'Manufacturers and labels',
+          icon: 'ribbon-outline' as const,
+          href: '/brands' as const,
+        }
+      : null,
+  ].filter((row): row is NonNullable<typeof row> => row !== null);
 
   const adminRows = [
     canUpdateCompany
@@ -268,6 +293,23 @@ export default function SettingsScreen() {
                 accessibilityHint="Opens the company picker"
               />
             ) : null}
+          </Section>
+        ) : null}
+
+        {catalogRows.length > 0 ? (
+          <Section title="Catalog" footnote="Products themselves live on the Products tab.">
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              {catalogRows.map((row, index) => (
+                <NavRow
+                  key={row.key}
+                  label={row.label}
+                  description={row.description}
+                  icon={row.icon}
+                  divided={index > 0}
+                  onPress={() => router.push(row.href)}
+                />
+              ))}
+            </Card>
           </Section>
         ) : null}
 

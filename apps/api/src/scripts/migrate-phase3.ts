@@ -35,7 +35,10 @@ async function main(): Promise<void> {
   const logger = new Logger('MigratePhase3');
   const app = await NestFactory.createApplicationContext(AppModule, {
     abortOnError: false,
-    logger: ['warn', 'error'],
+    // 'log' included: these scripts report what they changed, and that
+    // report IS the output. Without it they run silently and you cannot tell
+    // a successful migration from a no-op.
+    logger: ['log', 'warn', 'error'],
   });
 
   try {

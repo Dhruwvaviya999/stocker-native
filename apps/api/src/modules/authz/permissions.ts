@@ -47,12 +47,23 @@ export const PERMISSIONS = [
   'user:update',
   'user:deactivate',
 
-  // --- Declared for future phases. No endpoint serves these yet. -----------
+  // --- Catalog (Phase 4). Served by the categories/brands/products modules.
+  'category:read',
+  'category:create',
+  'category:update',
+  'category:delete',
+
+  'brand:read',
+  'brand:create',
+  'brand:update',
+  'brand:delete',
+
   'product:read',
   'product:create',
   'product:update',
   'product:delete',
 
+  // --- Declared for future phases. No endpoint serves these yet. -----------
   'inventory:read',
   'inventory:update',
 
@@ -83,6 +94,10 @@ function permissionSet(...permissions: readonly Permission[]): ReadonlySet<Permi
  */
 const STAFF_PERMISSIONS = permissionSet(
   'company:read',
+  // Reads the catalog to do the job — sells from it, counts against it — but
+  // does not shape it.
+  'category:read',
+  'brand:read',
   'product:read',
   'inventory:read',
   'inventory:update',
@@ -102,6 +117,13 @@ const STAFF_PERMISSIONS = permissionSet(
 const MANAGER_PERMISSIONS = permissionSet(
   ...STAFF_PERMISSIONS,
   'user:read',
+  // Owns the catalog day to day: adds products, corrects prices, files them
+  // under categories and brands. Cannot delete — removing a catalog entity is
+  // the one catalog action that can orphan history, so it stays with ADMIN.
+  'category:create',
+  'category:update',
+  'brand:create',
+  'brand:update',
   'product:create',
   'product:update',
   'purchase:create',
@@ -124,6 +146,8 @@ const ADMIN_PERMISSIONS = permissionSet(
   'user:create',
   'user:update',
   'user:deactivate',
+  'category:delete',
+  'brand:delete',
   'product:delete',
 );
 
