@@ -6,6 +6,10 @@
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true,
+    // Jest globals (describe/it/expect) for the *.spec files. Listed
+    // explicitly because the hoisted pnpm layout puts @types/jest at the
+    // workspace root, which TypeScript does not pick up automatically here.
+    "types": ["jest"],
     "paths": {
       "@/*": ["./*"]
     }
