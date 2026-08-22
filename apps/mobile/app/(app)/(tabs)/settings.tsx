@@ -4,16 +4,26 @@ import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Header, Screen } from '@/components/layout';
-import { Card, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
+import { useLogout, type AuthUser } from '@/features/auth';
 import { cn } from '@/lib/cn';
 import { env } from '@/lib/env';
 import { useTheme, useThemeColors, type ThemeMode } from '@/lib/theme';
+import { useCurrentUser } from '@/store/auth-store';
 
 const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: string }[] = [
   { mode: 'light', label: 'Light', description: 'Always use the light palette' },
   { mode: 'dark', label: 'Dark', description: 'Always use the dark palette' },
   { mode: 'system', label: 'System', description: 'Follow the device appearance setting' },
 ];
+
+/** Wire values are SCREAMING_CASE; nothing user-facing should read that way. */
+const ROLE_LABEL: Record<AuthUser['role'], string> = {
+  SUPER_ADMIN: 'Super admin',
+  ADMIN: 'Admin',
+  MANAGER: 'Manager',
+  STAFF: 'Staff',
+};
 
 interface SectionProps {
   title: string;
@@ -98,8 +108,33 @@ function InfoRow({ label, value, divided }: InfoRowProps) {
   );
 }
 
+interface AccountCardProps {
+  user: AuthUser;
+}
+
+function AccountCard({ user }: AccountCardProps) {
+  return (
+    <Card variant="outlined" padding="none" className="overflow-hidden">
+      <View className="min-h-touch-min flex-row items-center gap-3 px-4 py-3">
+        <Avatar name={user.name} size="md" />
+        <View className="flex-1 gap-0.5">
+          <Text variant="body" weight="semibold" numberOfLines={1}>
+            {user.name}
+          </Text>
+          <Text variant="bodySm" tone="muted" numberOfLines={1} selectable>
+            {user.email}
+          </Text>
+        </View>
+        <Badge label={ROLE_LABEL[user.role]} tone="primary" />
+      </View>
+    </Card>
+  );
+}
+
 export default function SettingsScreen() {
   const { mode, setMode } = useTheme();
+  const user = useCurrentUser();
+  const logout = useLogout();
 
   // `expoConfig` is null in a few runtimes (bare builds, some web targets), so
   // both reads are optional rather than assumed.
@@ -108,9 +143,28 @@ export default function SettingsScreen() {
 
   return (
     <Screen scroll padded>
-      <Header large title="Settings" subtitle="Appearance and build information" />
+      <Header large title="Settings" subtitle="Account, appearance and build information" />
 
       <View className="gap-6 pb-6">
+        <Section title="Account" footnote="Signing out clears the saved session on this device.">
+          {user ? <AccountCard user={user} /> : null}
+
+          <Button
+            label="Sign out"
+            variant="destructive"
+            fullWidth
+            leftIcon="log-out-outline"
+            loading={logout.isPending}
+            onPress={() => {
+              // Clearing the session flips `(app)/_layout` into a redirect, so
+              // navigation happens on its own. Calling `router.replace` here as
+              // well would race that redirect.
+              logout.mutate();
+            }}
+            accessibilityHint="Signs out and returns to the sign in screen"
+          />
+        </Section>
+
         <Section
           title="Appearance"
           footnote="System follows the device setting and updates without a restart."

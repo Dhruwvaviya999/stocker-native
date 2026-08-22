@@ -8,6 +8,7 @@ import {
   Matches,
   Max,
   Min,
+  MinLength,
   ValidationError,
   validateSync,
 } from 'class-validator';
@@ -43,10 +44,35 @@ export const ENV_DEFAULTS = {
   CORS_ORIGINS: '*',
   API_PREFIX: 'api/v1',
   LOG_LEVEL: LogLevel.Log,
+  JWT_ACCESS_TTL: '15m',
+  JWT_REFRESH_TTL: '30d',
+  BCRYPT_ROUNDS: 12,
 } as const;
 
 export const MIN_PORT = 1;
 export const MAX_PORT = 65535;
+
+/**
+ * A JWT signing key shorter than this is brute-forceable offline. 32 bytes is
+ * the floor for HS256; the .env.example generates 48.
+ */
+export const MIN_JWT_SECRET_LENGTH = 32;
+
+/**
+ * bcrypt cost. 10 is the library default and too cheap for a password store in
+ * 2026; above ~14 the login latency becomes user-visible on modest hardware.
+ */
+export const MIN_BCRYPT_ROUNDS = 10;
+export const MAX_BCRYPT_ROUNDS = 15;
+
+/**
+ * `15m`, `2h`, `7d`, `3600s`, or a bare number of seconds.
+ *
+ * Deliberately narrower than jsonwebtoken's own grammar: it must match the
+ * suffixes `TokenService` can parse, or a value like `1y` would pass validation
+ * here and then throw when the service is constructed.
+ */
+const JWT_TTL_PATTERN = /^\d+[smhdw]?$/;
 
 /**
  * A wrong connection string is the most common misconfiguration, and Mongoose
@@ -90,6 +116,55 @@ export class EnvironmentVariables {
     message: `LOG_LEVEL must be one of: ${Object.values(LogLevel).join(', ')}`,
   })
   LOG_LEVEL: LogLevel = ENV_DEFAULTS.LOG_LEVEL;
+
+  @IsString()
+  @MinLength(MIN_JWT_SECRET_LENGTH, {
+    message: `JWT_ACCESS_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`,
+  })
+  JWT_ACCESS_SECRET!: string;
+
+  @IsString()
+  @MinLength(MIN_JWT_SECRET_LENGTH, {
+    message: `JWT_REFRESH_SECRET must be at least ${MIN_JWT_SECRET_LENGTH} characters`,
+  })
+  JWT_REFRESH_SECRET!: string;
+
+  @IsString()
+  @Matches(JWT_TTL_PATTERN, {
+    message: 'JWT_ACCESS_TTL must be a duration like "15m", "3600s" or a number of seconds',
+  })
+  JWT_ACCESS_TTL: string = ENV_DEFAULTS.JWT_ACCESS_TTL;
+
+  @IsString()
+  @Matches(JWT_TTL_PATTERN, {
+    message: 'JWT_REFRESH_TTL must be a duration like "30d", "720h" or a number of seconds',
+  })
+  JWT_REFRESH_TTL: string = ENV_DEFAULTS.JWT_REFRESH_TTL;
+
+  @Type(() => Number)
+  @IsInt({ message: 'BCRYPT_ROUNDS must be an integer' })
+  @Min(MIN_BCRYPT_ROUNDS, {
+    message: `BCRYPT_ROUNDS must be at least ${MIN_BCRYPT_ROUNDS} to be a safe cost factor`,
+  })
+  @Max(MAX_BCRYPT_ROUNDS, {
+    message: `BCRYPT_ROUNDS above ${MAX_BCRYPT_ROUNDS} makes login unacceptably slow`,
+  })
+  BCRYPT_ROUNDS: number = ENV_DEFAULTS.BCRYPT_ROUNDS;
+}
+
+/**
+ * Reusing one key for both token types means a refresh token would verify as an
+ * access token, so a stolen refresh token could be replayed straight at a
+ * protected endpoint. Checked separately from the class validators because it
+ * is a relationship between two fields, not a property constraint.
+ */
+function assertDistinctJwtSecrets(env: EnvironmentVariables): void {
+  if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+    throw new Error(
+      'Environment validation failed — JWT_ACCESS_SECRET and JWT_REFRESH_SECRET must differ.\n' +
+        'Using one key for both means a refresh token also validates as an access token.',
+    );
+  }
 }
 
 /**
@@ -143,6 +218,8 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
       ].join('\n'),
     );
   }
+
+  assertDistinctJwtSecrets(validated);
 
   return validated;
 }

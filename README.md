@@ -48,7 +48,22 @@ cp apps/api/.env.example    apps/api/.env
 cp apps/mobile/.env.example apps/mobile/.env
 ```
 
-Then edit both `.env` files. The only value you must supply is `MONGODB_URI` in `apps/api/.env`.
+Then edit `apps/api/.env`. Three values have no usable default:
+
+| Variable             | Notes                                                     |
+| -------------------- | --------------------------------------------------------- |
+| `MONGODB_URI`        | any reachable MongoDB                                      |
+| `JWT_ACCESS_SECRET`  | ≥ 32 chars                                                 |
+| `JWT_REFRESH_SECRET` | ≥ 32 chars, and **different** from the access secret       |
+
+Generate each secret with:
+
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
+```
+
+The API refuses to boot if a secret is missing, too short, or reused across both — using one
+key for both would let a refresh token authenticate as an access token.
 
 **Need a MongoDB?** Any one of these works:
 

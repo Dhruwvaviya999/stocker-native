@@ -15,6 +15,20 @@ export enum ErrorCode {
   RATE_LIMITED = 'RATE_LIMITED',
   INTERNAL_SERVER_ERROR = 'INTERNAL_SERVER_ERROR',
   SERVICE_UNAVAILABLE = 'SERVICE_UNAVAILABLE',
+
+  /**
+   * Authentication. These are deliberately more specific than the HTTP status
+   * so a client can react differently — `AUTH_TOKEN_EXPIRED` means "refresh and
+   * retry", while `AUTH_UNAUTHORIZED` means "sign in again" — even though both
+   * are 401. They are only ever set explicitly by the auth layer; the generic
+   * status mapping below never produces them.
+   */
+  AUTH_INVALID_CREDENTIALS = 'AUTH_INVALID_CREDENTIALS',
+  AUTH_UNAUTHORIZED = 'AUTH_UNAUTHORIZED',
+  AUTH_TOKEN_EXPIRED = 'AUTH_TOKEN_EXPIRED',
+  AUTH_REFRESH_INVALID = 'AUTH_REFRESH_INVALID',
+  AUTH_ACCOUNT_DISABLED = 'AUTH_ACCOUNT_DISABLED',
+  AUTH_EMAIL_EXISTS = 'AUTH_EMAIL_EXISTS',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([

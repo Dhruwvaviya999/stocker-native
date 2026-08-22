@@ -1,4 +1,12 @@
-import { ENV_DEFAULTS, Environment, LogLevel, MAX_PORT, MIN_PORT } from './env.validation';
+import {
+  ENV_DEFAULTS,
+  Environment,
+  LogLevel,
+  MAX_BCRYPT_ROUNDS,
+  MAX_PORT,
+  MIN_BCRYPT_ROUNDS,
+  MIN_PORT,
+} from './env.validation';
 
 /** Sentinel meaning "reflect any origin". Parsed here so no other file re-checks it. */
 export const ALLOW_ALL_ORIGINS = '*';
@@ -17,6 +25,18 @@ export interface DatabaseConfig {
   readonly name?: string;
 }
 
+export interface AuthConfig {
+  /** HS256 signing key for short-lived access tokens. */
+  readonly accessSecret: string;
+  /** A separate key, so a refresh token can never verify as an access token. */
+  readonly refreshSecret: string;
+  /** jsonwebtoken duration string, e.g. `15m`. */
+  readonly accessTtl: string;
+  /** jsonwebtoken duration string, e.g. `30d`. */
+  readonly refreshTtl: string;
+  readonly bcryptRounds: number;
+}
+
 export interface AppConfig {
   readonly nodeEnv: Environment;
   readonly isProduction: boolean;
@@ -29,6 +49,7 @@ export interface AppConfig {
   readonly corsOrigins: string[];
   readonly logLevel: LogLevel;
   readonly database: DatabaseConfig;
+  readonly auth: AuthConfig;
 }
 
 /** Narrows a raw string to one of `allowed`, without an unchecked cast. */
@@ -44,6 +65,13 @@ function toEnum<TValue extends string>(
 function toPort(raw: string | undefined, fallback: number): number {
   const parsed = Number(raw?.trim());
   const isUsable = Number.isInteger(parsed) && parsed >= MIN_PORT && parsed <= MAX_PORT;
+  return isUsable ? parsed : fallback;
+}
+
+function toBcryptRounds(raw: string | undefined, fallback: number): number {
+  const parsed = Number(raw?.trim());
+  const isUsable =
+    Number.isInteger(parsed) && parsed >= MIN_BCRYPT_ROUNDS && parsed <= MAX_BCRYPT_ROUNDS;
   return isUsable ? parsed : fallback;
 }
 
@@ -87,6 +115,15 @@ export const configuration = (): AppConfig => {
     database: {
       uri: env.MONGODB_URI ?? '',
       name: env.MONGODB_DB_NAME?.trim() || undefined,
+    },
+    auth: {
+      // validateEnv has already rejected a missing or too-short secret, so the
+      // empty fallbacks here are unreachable in a running app.
+      accessSecret: env.JWT_ACCESS_SECRET ?? '',
+      refreshSecret: env.JWT_REFRESH_SECRET ?? '',
+      accessTtl: env.JWT_ACCESS_TTL?.trim() || ENV_DEFAULTS.JWT_ACCESS_TTL,
+      refreshTtl: env.JWT_REFRESH_TTL?.trim() || ENV_DEFAULTS.JWT_REFRESH_TTL,
+      bcryptRounds: toBcryptRounds(env.BCRYPT_ROUNDS, ENV_DEFAULTS.BCRYPT_ROUNDS),
     },
   };
 };
