@@ -14,9 +14,11 @@ import {
   apiClient,
   apiGet,
   clearAuthTokenProvider,
+  clearCompanyProvider,
   clearTokenRefresher,
   clearUnauthorizedHandler,
   setAuthTokenProvider,
+  setCompanyProvider,
   setTokenRefresher,
   setUnauthorizedHandler,
 } from './client';
@@ -85,6 +87,7 @@ beforeEach(() => {
 afterEach(() => {
   apiClient.defaults.adapter = originalAdapter;
   clearAuthTokenProvider();
+  clearCompanyProvider();
   clearTokenRefresher();
   clearUnauthorizedHandler();
 });
@@ -106,6 +109,67 @@ describe('request interceptor', () => {
     await apiGet('/api/v1/health');
 
     expect(requests[0]?.headers.get('Authorization')).toBeFalsy();
+  });
+
+  it('attaches the active company centrally, so no screen has to', async () => {
+    setCompanyProvider(() => 'company-a');
+    replies = [{ status: 200, body: envelope({ ok: true }) }];
+
+    await apiGet('/api/v1/products');
+
+    expect(requests[0]?.headers.get('X-Company-Id')).toBe('company-a');
+  });
+
+  it('omits the company header when none is selected', async () => {
+    setCompanyProvider(() => null);
+    replies = [{ status: 200, body: envelope({ ok: true }) }];
+
+    await apiGet('/api/v1/auth/me');
+
+    expect(requests[0]?.headers.get('X-Company-Id')).toBeFalsy();
+  });
+
+  it('reads the company per request, so a switch needs no re-wiring', async () => {
+    let active = 'company-a';
+    setCompanyProvider(() => active);
+    replies = [
+      { status: 200, body: envelope({ ok: true }) },
+      { status: 200, body: envelope({ ok: true }) },
+    ];
+
+    await apiGet('/api/v1/products');
+    active = 'company-b';
+    await apiGet('/api/v1/products');
+
+    expect(requests[0]?.headers.get('X-Company-Id')).toBe('company-a');
+    expect(requests[1]?.headers.get('X-Company-Id')).toBe('company-b');
+  });
+
+  it('does not override a company a caller set explicitly', async () => {
+    setCompanyProvider(() => 'company-a');
+    replies = [{ status: 200, body: envelope({ ok: true }) }];
+
+    await apiClient.get('/api/v1/products', { headers: { 'X-Company-Id': 'company-b' } });
+
+    expect(requests[0]?.headers.get('X-Company-Id')).toBe('company-b');
+  });
+
+  it('carries the company through a refresh and onto the replayed request', async () => {
+    setAuthTokenProvider(() => 'token');
+    setCompanyProvider(() => 'company-a');
+    setTokenRefresher(async () => true);
+
+    replies = [
+      { status: 401, body: failure('UNAUTHORIZED', 'expired') },
+      { status: 200, body: envelope({ ok: true }) },
+    ];
+
+    await apiGet('/api/v1/products');
+
+    // The retry must stay scoped to the same tenant, or it would run against
+    // whatever the client had selected by the time the refresh finished.
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.headers.get('X-Company-Id')).toBe('company-a');
   });
 });
 

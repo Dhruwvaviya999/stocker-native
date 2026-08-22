@@ -5,6 +5,8 @@ import { AllExceptionsFilter, ResponseInterceptor, validationPipeOptions } from 
 import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
+import { AuthzModule } from './modules/authz/authz.module';
+import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -21,9 +23,18 @@ import { UsersModule } from './modules/users/users.module';
     DatabaseModule,
     HealthModule,
     UsersModule,
-    // Registers the JwtAuthGuard as a global APP_GUARD, so every route is
-    // protected unless it opts out with @Public().
+    CompaniesModule,
+    // GUARD ORDER. Nest runs global guards in the order their APP_GUARD
+    // providers are registered, which follows this import order:
+    //
+    //   AuthModule  -> JwtAuthGuard        who is calling
+    //   AuthzModule -> CompanyContextGuard which company, and what may they do
+    //               -> PermissionsGuard    is that enough for this route
+    //
+    // Swapping these two imports breaks the chain silently: the company guard
+    // would run before anyone is authenticated and find no user.
     AuthModule,
+    AuthzModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

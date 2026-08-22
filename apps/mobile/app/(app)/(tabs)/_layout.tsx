@@ -1,16 +1,36 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Tabs } from 'expo-router';
+import { Redirect, Tabs } from 'expo-router';
 import { StyleSheet } from 'react-native';
 
 import { typography } from '@/constants/theme';
 import { useThemeColors } from '@/lib/theme';
+import { useActiveCompanyId } from '@/store/company-store';
 
 const TAB_ICON_SIZE = 22;
 
+/**
+ * The tabs are the company-scoped half of the app, so this layout is also the
+ * company gate.
+ *
+ * It only ever pushes in one direction — a user with no active company out to
+ * the selector — and `select-company` never redirects back, so the two cannot
+ * loop. Direct navigation to a tab route hits this same guard, which is why
+ * there is no way to skip selection by deep link.
+ *
+ * `(app)/_layout` has already established that the user is authenticated and
+ * that the session is no longer loading, so a null company here means "not
+ * chosen", never "not known yet".
+ */
 export default function TabsLayout() {
+  const activeCompanyId = useActiveCompanyId();
+
   // The tab bar is a native surface, so it takes raw colour values rather than
   // classes — this is the sanctioned escape hatch from the semantic classes.
   const colors = useThemeColors();
+
+  if (activeCompanyId === null) {
+    return <Redirect href="/select-company" />;
+  }
 
   return (
     <Tabs

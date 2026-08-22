@@ -1,7 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { HydratedDocument } from 'mongoose';
 
-import { DEFAULT_PUBLIC_ROLE, UserRole } from '../enums/user-role.enum';
+import { DEFAULT_GLOBAL_ROLE, GlobalRole } from '../enums/global-role.enum';
 
 /** Generous but bounded, so a name can never be used as unbounded storage. */
 export const USER_NAME_MAX_LENGTH = 120;
@@ -50,13 +50,29 @@ export class User {
   @Prop({ type: String, required: true, select: false })
   passwordHash: string;
 
-  @Prop({ type: String, enum: Object.values(UserRole), default: DEFAULT_PUBLIC_ROLE })
-  role: UserRole;
+  /**
+   * PLATFORM authority only — see {@link GlobalRole}.
+   *
+   * Phase 2 stored a single `role` here carrying ADMIN/MANAGER/STAFF as well.
+   * Phase 3 moved those to `CompanyMembership.role`, because a user who belongs
+   * to two companies has no single role. This field now answers one narrower
+   * question: is this account a platform operator?
+   *
+   * MIGRATION: existing Phase 2 documents have `role`, not `globalRole`. The
+   * default below means they read back as MEMBER, which is the correct and safe
+   * outcome — nobody is silently promoted. `pnpm migrate:phase3` removes the
+   * dead `role` field; see `scripts/migrate-phase3.ts`.
+   */
+  @Prop({ type: String, enum: Object.values(GlobalRole), default: DEFAULT_GLOBAL_ROLE })
+  globalRole: GlobalRole;
 
   /**
    * Checked on every authenticated request (the JWT strategy reloads the user
    * from MongoDB), so disabling an account takes effect immediately rather than
    * at access-token expiry.
+   *
+   * Distinct from `CompanyMembership.isActive`: this disables the account
+   * everywhere, that one revokes access to a single company.
    */
   @Prop({ type: Boolean, default: true })
   isActive: boolean;

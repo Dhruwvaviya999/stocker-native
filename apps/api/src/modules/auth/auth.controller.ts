@@ -1,5 +1,12 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import {
+  CurrentCompanyOptional,
+  CurrentPermissions,
+} from '@/modules/authz/decorators/current-company.decorator';
+import type { Permission } from '@/modules/authz/permissions';
+import type { CurrentUserView } from '@/modules/companies/dto/company-response.dto';
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import { AuthService } from './auth.service';
@@ -55,11 +62,22 @@ export class AuthController {
   }
 
   /**
-   * The guard has already loaded and validated this user from the database on
-   * this very request, so returning it costs no second lookup.
+   * The caller, the companies they may enter, and what they may do right now.
+   *
+   * The user itself costs no lookup — the guard already loaded and validated it
+   * on this very request. The company list is one additional indexed query, and
+   * this is the ONE place it happens: the mobile client calls `/auth/me` once at
+   * launch and caches the result, rather than every screen asking who it is.
+   *
+   * `permissions` reflects this request's company context, so calling `/auth/me`
+   * with an `X-Company-Id` header answers "what may I do in that company?".
    */
   @Get('me')
-  me(@CurrentUser() user: AuthUser): AuthUser {
-    return user;
+  me(
+    @CurrentUser() user: AuthUser,
+    @CurrentCompanyOptional() company: CompanyContext | undefined,
+    @CurrentPermissions() permissions: ReadonlySet<Permission>,
+  ): Promise<CurrentUserView> {
+    return this.authService.getCurrentUserView(user, company, permissions);
   }
 }

@@ -10,7 +10,12 @@
 import { apiGet, apiPost } from '@/lib/api';
 
 import { type LoginValues, type RegisterValues } from './schemas';
-import { authResponseSchema, authUserSchema, type AuthResponse, type AuthUser } from './types';
+import {
+  authResponseSchema,
+  currentUserSchema,
+  type AuthResponse,
+  type CurrentUser,
+} from './types';
 
 const AUTH_BASE = '/api/v1/auth';
 
@@ -45,7 +50,14 @@ export async function logoutRequest(refreshToken: string): Promise<void> {
   await apiPost(`${AUTH_BASE}/logout`, { refreshToken });
 }
 
-export async function fetchMe(): Promise<AuthUser> {
+/**
+ * The caller, their companies, and their permissions in whichever company the
+ * Axios layer put on the request.
+ *
+ * The single source of session truth: one call at launch, one after a sign-in,
+ * and one per company switch. No screen calls this — they read the stores.
+ */
+export async function fetchMe(): Promise<CurrentUser> {
   const payload: unknown = await apiGet(`${AUTH_BASE}/me`);
-  return authUserSchema.parse(payload);
+  return currentUserSchema.parse(payload);
 }

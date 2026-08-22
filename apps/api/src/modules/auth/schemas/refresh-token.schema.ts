@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { type HydratedDocument, Types } from 'mongoose';
+import { type HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 /** Mongo removes a document the moment `expiresAt` is in the past. */
 const TTL_EXPIRE_AFTER_SECONDS = 0;
@@ -14,7 +14,18 @@ const TTL_EXPIRE_AFTER_SECONDS = 0;
  */
 @Schema({ timestamps: true, collection: 'refresh_tokens' })
 export class RefreshToken {
-  @Prop({ type: Types.ObjectId, ref: 'User', required: true, index: true })
+  /**
+   * `SchemaTypes.ObjectId`, NOT `Types.ObjectId` — see the note on
+   * CompanyMembership.user. The latter is the BSON value constructor, which
+   * Mongoose does not accept as a schema type and silently downgrades to
+   * `Mixed`, disabling casting on every query against this path.
+   *
+   * Phase 2 shipped with the wrong one. It never misbehaved because every
+   * caller here passes an already-constructed ObjectId, so nothing needed
+   * casting — but the path was unvalidated, and a string id would have matched
+   * nothing.
+   */
+  @Prop({ type: SchemaTypes.ObjectId, ref: 'User', required: true, index: true })
   user: Types.ObjectId;
 
   /**

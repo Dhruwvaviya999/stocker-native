@@ -29,6 +29,27 @@ export enum ErrorCode {
   AUTH_REFRESH_INVALID = 'AUTH_REFRESH_INVALID',
   AUTH_ACCOUNT_DISABLED = 'AUTH_ACCOUNT_DISABLED',
   AUTH_EMAIL_EXISTS = 'AUTH_EMAIL_EXISTS',
+
+  /**
+   * Tenancy and authorisation.
+   *
+   * Note what is deliberately MISSING: there is no "company not found" for a
+   * company the caller cannot see. An unknown id, a company that exists but the
+   * caller does not belong to, and a company whose membership was revoked all
+   * answer COMPANY_ACCESS_DENIED, because distinguishing them would turn the
+   * company id into an oracle for probing which tenants exist.
+   *
+   * COMPANY_NOT_FOUND is reserved for platform operations, where a SUPER_ADMIN
+   * is already entitled to know whether a company exists.
+   */
+  COMPANY_NOT_FOUND = 'COMPANY_NOT_FOUND',
+  COMPANY_INACTIVE = 'COMPANY_INACTIVE',
+  COMPANY_ACCESS_DENIED = 'COMPANY_ACCESS_DENIED',
+  COMPANY_SLUG_EXISTS = 'COMPANY_SLUG_EXISTS',
+  MEMBERSHIP_NOT_FOUND = 'MEMBERSHIP_NOT_FOUND',
+  MEMBERSHIP_INACTIVE = 'MEMBERSHIP_INACTIVE',
+  MEMBERSHIP_ALREADY_EXISTS = 'MEMBERSHIP_ALREADY_EXISTS',
+  PERMISSION_DENIED = 'PERMISSION_DENIED',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([

@@ -15,11 +15,14 @@ const PASSWORD_MESSAGE =
 /**
  * Registration payload.
  *
- * There is deliberately NO `role` property. The global ValidationPipe runs with
- * `forbidNonWhitelisted: true`, so a request that carries `role` is rejected with
- * a 400 before it reaches a service — and even if it were stripped instead,
- * AuthService takes the role from `DEFAULT_PUBLIC_ROLE` and never from this DTO.
- * Adding a `role` field here would open privilege escalation on a public route.
+ * There is deliberately NO role property of any kind. The global ValidationPipe
+ * runs with `forbidNonWhitelisted: true`, so a request carrying `role`,
+ * `globalRole` or `companyId` is rejected with a 400 before it reaches a
+ * service — and even if such a field were stripped instead, AuthService takes
+ * the global role from `DEFAULT_GLOBAL_ROLE` and never from this DTO.
+ *
+ * Company authority is not reachable from here at all: it requires a membership,
+ * which only a caller holding `company:manage_users` in that company can create.
  */
 export class RegisterDto {
   @Transform(({ value }: TransformFnParams): unknown =>

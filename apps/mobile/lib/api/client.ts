@@ -38,9 +38,16 @@ export type UnauthorizedHandler = (error: ApiError) => void | Promise<void>;
  */
 export type TokenRefresher = () => Promise<boolean>;
 
+/**
+ * Supplies the company every company-scoped request acts on. Wired once by the
+ * session layer, so no screen ever sets the header itself.
+ */
+export type CompanyProvider = () => string | null;
+
 let tokenProvider: TokenProvider | null = null;
 let unauthorizedHandler: UnauthorizedHandler | null = null;
 let tokenRefresher: TokenRefresher | null = null;
+let companyProvider: CompanyProvider | null = null;
 
 export function setAuthTokenProvider(provider: TokenProvider): void {
   tokenProvider = provider;
@@ -48,6 +55,14 @@ export function setAuthTokenProvider(provider: TokenProvider): void {
 
 export function clearAuthTokenProvider(): void {
   tokenProvider = null;
+}
+
+export function setCompanyProvider(provider: CompanyProvider): void {
+  companyProvider = provider;
+}
+
+export function clearCompanyProvider(): void {
+  companyProvider = null;
 }
 
 export function setUnauthorizedHandler(handler: UnauthorizedHandler): void {
@@ -101,6 +116,9 @@ export const apiClient: AxiosInstance = axios.create({
   },
 });
 
+/** Header the API reads to decide which tenant a request acts on. */
+const COMPANY_HEADER = 'X-Company-Id';
+
 apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
   if (tokenProvider) {
     try {
@@ -114,6 +132,24 @@ apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) =>
       console.error('[api] auth token provider threw', providerError);
     }
   }
+
+  // Attached centrally so no screen has to remember it, and so switching
+  // company is a single state change rather than an audit of every call site.
+  //
+  // Only a HINT: the server verifies the caller's membership before honouring
+  // it, so a stale or tampered value is refused rather than obeyed. Routes that
+  // name their company in the path ignore this header entirely.
+  if (companyProvider && !config.headers.has(COMPANY_HEADER)) {
+    try {
+      const companyId = companyProvider();
+      if (companyId) {
+        config.headers.set(COMPANY_HEADER, companyId);
+      }
+    } catch (providerError) {
+      console.error('[api] company provider threw', providerError);
+    }
+  }
+
   return config;
 });
 

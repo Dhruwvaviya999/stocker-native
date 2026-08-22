@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { companyMembershipSchema } from '@/features/companies/types';
+
 /**
  * Wire shapes for `/api/v1/auth/*`, as they arrive after the response envelope
  * has been unwrapped.
@@ -9,7 +11,12 @@ import { z } from 'zod';
  * app has never heard of must fail loudly here, not silently unlock a screen.
  */
 
-export const userRoleSchema = z.enum(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'STAFF']);
+/**
+ * PLATFORM authority. Phase 3 split Phase 2's single `role` in two: this
+ * answers "what are you on the platform?", while company authority lives on
+ * each membership (see `companyRoleSchema`).
+ */
+export const globalRoleSchema = z.enum(['SUPER_ADMIN', 'MEMBER']);
 
 export const authUserSchema = z.object({
   id: z.string().min(1),
@@ -17,7 +24,7 @@ export const authUserSchema = z.object({
   // Validated as a plain string, not as an email: this is a server-controlled
   // value being read, not user input being checked.
   email: z.string(),
-  role: userRoleSchema,
+  globalRole: globalRoleSchema,
   isActive: z.boolean(),
 });
 
@@ -29,6 +36,23 @@ export const authResponseSchema = z.object({
   expiresIn: z.number().int().positive(),
 });
 
-export type UserRole = z.infer<typeof userRoleSchema>;
+/**
+ * `/auth/me` — who the caller is, which companies they may enter, and what they
+ * may do in the one currently in context.
+ *
+ * `permissions` is parsed as plain strings rather than a closed enum on purpose.
+ * The server owns that vocabulary and future phases will add to it; narrowing
+ * here would make an older build reject a newer server over a permission it was
+ * only going to ignore.
+ */
+export const currentUserSchema = z.object({
+  user: authUserSchema,
+  companies: z.array(companyMembershipSchema),
+  activeCompany: companyMembershipSchema.nullable(),
+  permissions: z.array(z.string()),
+});
+
+export type GlobalRole = z.infer<typeof globalRoleSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;
+export type CurrentUser = z.infer<typeof currentUserSchema>;
