@@ -1,0 +1,302 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+
+import type { PaginatedResult } from '@/common';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import { CurrentCompany } from '@/modules/authz/decorators/current-company.decorator';
+import { RequirePermissions } from '@/modules/authz/decorators/require-permissions.decorator';
+
+import { BrandsService } from './brands.service';
+import { CategoriesService } from './categories.service';
+import {
+  CatalogTaxonomyQueryDto,
+  CreateBrandDto,
+  CreateCategoryDto,
+  CreateProductDto,
+  CreateVariantDto,
+  ProductQueryDto,
+  SetStatusDto,
+  UpdateBrandDto,
+  UpdateCategoryDto,
+  UpdateProductDto,
+  UpdateVariantDto,
+} from './dto/catalog-request.dto';
+import {
+  toBrandView,
+  toCategoryView,
+  type BrandView,
+  type CategoryView,
+  type ProductDetailView,
+  type ProductListItemView,
+} from './dto/catalog-response.dto';
+import { ProductsService } from './products.service';
+
+/**
+ * Catalog routes, served under the `api/v1` prefix.
+ *
+ * COMPANY SCOPE comes from the `X-Company-Id` header, which is the default
+ * source for CompanyContextGuard — there is no company in these paths. The
+ * guard verifies the caller's membership before any handler here runs, so every
+ * method receives a `CompanyContext` already proven to belong to them, and none
+ * of them accepts a company id as an argument.
+ *
+ * DELETE MEANS DEACTIVATE throughout. A catalog record that has ever been sold
+ * or counted must keep resolving for the records that point at it, so nothing
+ * here removes a row. `DELETE /:id` and `PATCH /:id/status { isActive: false }`
+ * do the same thing; the first exists because clients expect the verb, the
+ * second because reactivating needs a way to say so. See `docs/catalog.md`.
+ */
+@Controller('categories')
+export class CategoriesController {
+  constructor(private readonly categoriesService: CategoriesService) {}
+
+  @RequirePermissions('category:create')
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(
+    @CurrentCompany() company: CompanyContext,
+    @Body() dto: CreateCategoryDto,
+  ): Promise<CategoryView> {
+    return toCategoryView(await this.categoriesService.create(company, dto));
+  }
+
+  @RequirePermissions('category:read')
+  @Get()
+  async list(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: CatalogTaxonomyQueryDto,
+  ): Promise<PaginatedResult<CategoryView>> {
+    const page = await this.categoriesService.list(company, query);
+    return { items: page.items.map(toCategoryView), meta: page.meta };
+  }
+
+  @RequirePermissions('category:read')
+  @Get(':id')
+  async get(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<CategoryView> {
+    return toCategoryView(await this.categoriesService.findByIdOrThrow(company, id));
+  }
+
+  @RequirePermissions('category:update')
+  @Patch(':id')
+  async update(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: UpdateCategoryDto,
+  ): Promise<CategoryView> {
+    return toCategoryView(await this.categoriesService.update(company, id, dto));
+  }
+
+  @RequirePermissions('category:update')
+  @Patch(':id/status')
+  async setStatus(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: SetStatusDto,
+  ): Promise<CategoryView> {
+    return toCategoryView(await this.categoriesService.setStatus(company, id, dto.isActive));
+  }
+
+  /** Deactivates. Nothing is removed — see the class comment. */
+  @RequirePermissions('category:delete')
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async deactivate(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<CategoryView> {
+    return toCategoryView(await this.categoriesService.setStatus(company, id, false));
+  }
+}
+
+@Controller('brands')
+export class BrandsController {
+  constructor(private readonly brandsService: BrandsService) {}
+
+  @RequirePermissions('brand:create')
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  async create(
+    @CurrentCompany() company: CompanyContext,
+    @Body() dto: CreateBrandDto,
+  ): Promise<BrandView> {
+    return toBrandView(await this.brandsService.create(company, dto));
+  }
+
+  @RequirePermissions('brand:read')
+  @Get()
+  async list(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: CatalogTaxonomyQueryDto,
+  ): Promise<PaginatedResult<BrandView>> {
+    const page = await this.brandsService.list(company, query);
+    return { items: page.items.map(toBrandView), meta: page.meta };
+  }
+
+  @RequirePermissions('brand:read')
+  @Get(':id')
+  async get(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<BrandView> {
+    return toBrandView(await this.brandsService.findByIdOrThrow(company, id));
+  }
+
+  @RequirePermissions('brand:update')
+  @Patch(':id')
+  async update(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: UpdateBrandDto,
+  ): Promise<BrandView> {
+    return toBrandView(await this.brandsService.update(company, id, dto));
+  }
+
+  @RequirePermissions('brand:update')
+  @Patch(':id/status')
+  async setStatus(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: SetStatusDto,
+  ): Promise<BrandView> {
+    return toBrandView(await this.brandsService.setStatus(company, id, dto.isActive));
+  }
+
+  /** Deactivates. Nothing is removed — see the CategoriesController comment. */
+  @RequirePermissions('brand:delete')
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  async deactivate(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<BrandView> {
+    return toBrandView(await this.brandsService.setStatus(company, id, false));
+  }
+}
+
+@Controller('products')
+export class ProductsController {
+  constructor(private readonly productsService: ProductsService) {}
+
+  @RequirePermissions('product:create')
+  @Post()
+  @HttpCode(HttpStatus.CREATED)
+  create(
+    @CurrentCompany() company: CompanyContext,
+    @Body() dto: CreateProductDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.create(company, dto);
+  }
+
+  @RequirePermissions('product:read')
+  @Get()
+  list(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: ProductQueryDto,
+  ): Promise<PaginatedResult<ProductListItemView>> {
+    return this.productsService.list(company, query);
+  }
+
+  @RequirePermissions('product:read')
+  @Get(':id')
+  get(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<ProductDetailView> {
+    return this.productsService.findDetail(company, id);
+  }
+
+  @RequirePermissions('product:update')
+  @Patch(':id')
+  update(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: UpdateProductDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.update(company, id, dto);
+  }
+
+  @RequirePermissions('product:update')
+  @Patch(':id/status')
+  setStatus(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: SetStatusDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.setStatus(company, id, dto.isActive);
+  }
+
+  /** Deactivates. A sold product must keep resolving — see the class comment. */
+  @RequirePermissions('product:delete')
+  @Delete(':id')
+  @HttpCode(HttpStatus.OK)
+  deactivate(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<ProductDetailView> {
+    return this.productsService.setStatus(company, id, false);
+  }
+
+  /* --- Variants ------------------------------------------------------------
+   * Nested under their product because a variant has no meaning without one,
+   * and because the nesting is what scopes the lookup: a variant id from
+   * another product simply is not found here.
+   */
+
+  @RequirePermissions('product:update')
+  @Post(':id/variants')
+  @HttpCode(HttpStatus.CREATED)
+  addVariant(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: CreateVariantDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.addVariant(company, id, dto);
+  }
+
+  @RequirePermissions('product:update')
+  @Patch(':id/variants/:variantId')
+  updateVariant(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Param('variantId') variantId: string,
+    @Body() dto: UpdateVariantDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.updateVariant(company, id, variantId, dto);
+  }
+
+  @RequirePermissions('product:update')
+  @Patch(':id/variants/:variantId/status')
+  setVariantStatus(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Param('variantId') variantId: string,
+    @Body() dto: SetStatusDto,
+  ): Promise<ProductDetailView> {
+    return this.productsService.setVariantStatus(company, id, variantId, dto.isActive);
+  }
+
+  /** Deactivates the variant. Its id is what Phase 5 will reference. */
+  @RequirePermissions('product:delete')
+  @Delete(':id/variants/:variantId')
+  @HttpCode(HttpStatus.OK)
+  deactivateVariant(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Param('variantId') variantId: string,
+  ): Promise<ProductDetailView> {
+    return this.productsService.setVariantStatus(company, id, variantId, false);
+  }
+}

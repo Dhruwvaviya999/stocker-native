@@ -1,0 +1,689 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types, type QueryFilter } from 'mongoose';
+
+import {
+  AppException,
+  containsIgnoreCase,
+  ErrorCode,
+  paginate,
+  type PaginatedResult,
+} from '@/common';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+
+import { BrandsService } from './brands.service';
+import { CategoriesService } from './categories.service';
+import {
+  ProductSort,
+  type CreateProductDto,
+  type CreateVariantDto,
+  type ProductQueryDto,
+  type UpdateProductDto,
+  type UpdateVariantDto,
+  type VariantInputDto,
+} from './dto/catalog-request.dto';
+import {
+  toProductDetailView,
+  toProductListItemView,
+  type ProductDetailView,
+  type ProductListItemView,
+} from './dto/catalog-response.dto';
+import { Brand, type BrandDocument } from './schemas/brand.schema';
+import { Category, type CategoryDocument } from './schemas/category.schema';
+import {
+  ProductVariant,
+  type ProductVariantDocument,
+} from './schemas/product-variant.schema';
+import { Product, type ProductDocument } from './schemas/product.schema';
+
+const DUPLICATE_KEY_ERROR_CODE = 11000;
+
+const PRODUCT_NOT_FOUND_MESSAGE = 'Product not found.';
+const VARIANT_NOT_FOUND_MESSAGE = 'Variant not found on this product.';
+const ARTICLE_NO_EXISTS_MESSAGE = 'A product with this article number already exists.';
+const SKU_EXISTS_MESSAGE = 'A variant with this SKU already exists.';
+const BARCODE_EXISTS_MESSAGE = 'A variant with this barcode already exists.';
+const PRICE_RANGE_MESSAGE = 'The minimum price cannot be greater than the maximum price.';
+
+/**
+ * Sort options, resolved through this map rather than interpolated.
+ *
+ * `_id` is the tiebreaker on every one of them. Without it, two products with
+ * the same name or the same price can come back in a different order on each
+ * request, and a paginated list will then show one of them twice and skip the
+ * other. Deterministic ordering is a correctness requirement for pagination,
+ * not a nicety.
+ */
+const SORT_SPECS: Readonly<Record<ProductSort, Record<string, 1 | -1>>> = {
+  [ProductSort.NEWEST]: { createdAt: -1, _id: -1 },
+  [ProductSort.OLDEST]: { createdAt: 1, _id: 1 },
+  [ProductSort.NAME_ASC]: { articleName: 1, _id: 1 },
+  [ProductSort.NAME_DESC]: { articleName: -1, _id: -1 },
+  [ProductSort.PRICE_ASC]: { baseSellingPricePaise: 1, _id: 1 },
+  [ProductSort.PRICE_DESC]: { baseSellingPricePaise: -1, _id: -1 },
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isDuplicateKeyError(value: unknown): boolean {
+  return isRecord(value) && value['code'] === DUPLICATE_KEY_ERROR_CODE;
+}
+
+/** Which unique index a duplicate-key error came from, so the message can say. */
+function duplicateKeyFields(error: unknown): string[] {
+  if (!isRecord(error)) return [];
+  const pattern = error['keyPattern'];
+  return isRecord(pattern) ? Object.keys(pattern) : [];
+}
+
+function productNotFound(): AppException {
+  return new AppException(
+    ErrorCode.PRODUCT_NOT_FOUND,
+    PRODUCT_NOT_FOUND_MESSAGE,
+    HttpStatus.NOT_FOUND,
+  );
+}
+
+function variantNotFound(): AppException {
+  return new AppException(
+    ErrorCode.VARIANT_NOT_FOUND,
+    VARIANT_NOT_FOUND_MESSAGE,
+    HttpStatus.NOT_FOUND,
+  );
+}
+
+/**
+ * Normalises free text into an SKU fragment: `"Dark Blue"` -> `"DARK-BLUE"`.
+ * Empty once stripped means the fragment is skipped entirely.
+ */
+function skuFragment(value: string | undefined): string {
+  if (value === undefined) return '';
+  return value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/**
+ * The catalog: products and their variants, scoped to one company.
+ *
+ * EVERY method takes a verified {@link CompanyContext} and filters on it. There
+ * is no method that accepts a bare company id, so a caller cannot reach another
+ * tenant's catalog even by mistake — the only way to obtain a context is to
+ * pass CompanyContextGuard. See `docs/tenancy.md`.
+ */
+@Injectable()
+export class ProductsService {
+  constructor(
+    @InjectModel(Product.name)
+    private readonly productModel: Model<ProductDocument>,
+    @InjectModel(ProductVariant.name)
+    private readonly variantModel: Model<ProductVariantDocument>,
+    @InjectModel(Brand.name)
+    private readonly brandModel: Model<BrandDocument>,
+    @InjectModel(Category.name)
+    private readonly categoryModel: Model<CategoryDocument>,
+    private readonly categoriesService: CategoriesService,
+    private readonly brandsService: BrandsService,
+  ) {}
+
+  /* ---------------------------------------------------------------------- */
+  /* Create                                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Creates a product and its variants.
+   *
+   * NOT TRANSACTIONAL — a standalone mongod has none, and requiring a replica
+   * set to add a product would be a heavy dependency. Instead the variants are
+   * validated for collisions BEFORE anything is written, and if a write still
+   * fails (a concurrent request took the SKU in between) everything created so
+   * far is removed again. The compensating delete is safe precisely because
+   * nothing else can reference these documents yet.
+   */
+  async create(context: CompanyContext, dto: CreateProductDto): Promise<ProductDetailView> {
+    // Both references are re-read scoped to the caller's company. This is what
+    // stops a product in company A pointing at company B's brand: the id is
+    // simply not found in this tenant, whatever the client claimed.
+    const [category, brand] = await Promise.all([
+      this.categoriesService.findActiveOrThrow(context, dto.category),
+      this.brandsService.findActiveOrThrow(context, dto.brand),
+    ]);
+
+    const company = new Types.ObjectId(context.id);
+    const variantInputs = dto.variants ?? [];
+    const skus = this.assignSkus(dto.articleNo, variantInputs);
+
+    await this.assertVariantIdentifiersFree(company, skus, variantInputs);
+
+    let product: ProductDocument;
+    try {
+      product = await this.productModel.create({
+        company,
+        articleNo: dto.articleNo,
+        articleName: dto.articleName,
+        ...(dto.description === undefined ? {} : { description: dto.description }),
+        brand: brand._id,
+        category: category._id,
+        basePurchasePricePaise: dto.basePurchasePricePaise,
+        baseSellingPricePaise: dto.baseSellingPricePaise,
+        unit: dto.unit,
+        images: dto.images ?? [],
+        isActive: dto.isActive ?? true,
+      });
+    } catch (error: unknown) {
+      throw this.translateProductWriteError(error);
+    }
+
+    let variants: ProductVariantDocument[] = [];
+    try {
+      variants = await this.createVariantDocuments(company, product._id, variantInputs, skus);
+    } catch (error: unknown) {
+      // Undo the product so a failed create leaves nothing behind. Its variants
+      // are removed too, in case some landed before the collision.
+      await this.variantModel.deleteMany({ product: product._id }).exec();
+      await this.productModel.deleteOne({ _id: product._id }).exec();
+      throw this.translateVariantWriteError(error);
+    }
+
+    return toProductDetailView({ product, brand, category, variants });
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Read                                                                   */
+  /* ---------------------------------------------------------------------- */
+
+  async list(
+    context: CompanyContext,
+    query: ProductQueryDto,
+  ): Promise<PaginatedResult<ProductListItemView>> {
+    if (
+      query.minPricePaise !== undefined &&
+      query.maxPricePaise !== undefined &&
+      query.minPricePaise > query.maxPricePaise
+    ) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        PRICE_RANGE_MESSAGE,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const filter = await this.buildProductFilter(context, query);
+    const sort = SORT_SPECS[query.sort ?? ProductSort.NEWEST];
+
+    const [products, total] = await Promise.all([
+      this.productModel.find(filter).sort(sort).skip(query.skip).limit(query.limit).exec(),
+      this.productModel.countDocuments(filter).exec(),
+    ]);
+
+    const items = await this.decorateListItems(products);
+    return paginate(items, total, query);
+  }
+
+  async findDetail(context: CompanyContext, productId: string): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+
+    const [brand, category, variants] = await Promise.all([
+      this.brandModel.findOne({ _id: product.brand, company: product.company }).exec(),
+      this.categoryModel.findOne({ _id: product.category, company: product.company }).exec(),
+      this.variantModel.find({ product: product._id }).sort({ createdAt: 1, _id: 1 }).exec(),
+    ]);
+
+    return toProductDetailView({ product, brand, category, variants });
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Update                                                                 */
+  /* ---------------------------------------------------------------------- */
+
+  async update(
+    context: CompanyContext,
+    productId: string,
+    dto: UpdateProductDto,
+  ): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+
+    // Re-resolved in this company, so an update cannot repoint a product at
+    // another tenant's brand any more than a create can.
+    if (dto.category !== undefined) {
+      const category = await this.categoriesService.findActiveOrThrow(context, dto.category);
+      product.category = category._id;
+    }
+    if (dto.brand !== undefined) {
+      const brand = await this.brandsService.findActiveOrThrow(context, dto.brand);
+      product.brand = brand._id;
+    }
+
+    if (dto.articleNo !== undefined) product.articleNo = dto.articleNo;
+    if (dto.articleName !== undefined) product.articleName = dto.articleName;
+    if (dto.description !== undefined) product.description = dto.description;
+    if (dto.basePurchasePricePaise !== undefined) {
+      product.basePurchasePricePaise = dto.basePurchasePricePaise;
+    }
+    if (dto.baseSellingPricePaise !== undefined) {
+      product.baseSellingPricePaise = dto.baseSellingPricePaise;
+    }
+    if (dto.unit !== undefined) product.unit = dto.unit;
+    if (dto.images !== undefined) product.images = dto.images;
+    if (dto.isActive !== undefined) product.isActive = dto.isActive;
+
+    try {
+      await product.save();
+    } catch (error: unknown) {
+      throw this.translateProductWriteError(error);
+    }
+
+    return this.findDetail(context, productId);
+  }
+
+  async setStatus(
+    context: CompanyContext,
+    productId: string,
+    isActive: boolean,
+  ): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+    product.isActive = isActive;
+    await product.save();
+    return this.findDetail(context, productId);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Variants                                                               */
+  /* ---------------------------------------------------------------------- */
+
+  async addVariant(
+    context: CompanyContext,
+    productId: string,
+    dto: CreateVariantDto,
+  ): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+    const company = new Types.ObjectId(context.id);
+    const [sku] = this.assignSkus(product.articleNo, [dto]);
+
+    try {
+      await this.createVariantDocuments(company, product._id, [dto], [sku!]);
+    } catch (error: unknown) {
+      throw this.translateVariantWriteError(error);
+    }
+
+    return this.findDetail(context, productId);
+  }
+
+  async updateVariant(
+    context: CompanyContext,
+    productId: string,
+    variantId: string,
+    dto: UpdateVariantDto,
+  ): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+    const variant = await this.findVariantOrThrow(product, variantId);
+
+    if (dto.sku !== undefined) variant.sku = dto.sku;
+    if (dto.size !== undefined) variant.size = dto.size;
+    if (dto.color !== undefined) variant.color = dto.color;
+    if (dto.isActive !== undefined) variant.isActive = dto.isActive;
+
+    // `barcode` is cleared by ABSENCE, never by null — the partial unique index
+    // depends on the field not existing rather than holding a null.
+    if (dto.barcode !== undefined) {
+      variant.barcode = dto.barcode;
+    }
+    if (dto.sellingPriceOverridePaise !== undefined) {
+      variant.sellingPriceOverridePaise = dto.sellingPriceOverridePaise;
+    }
+    if (dto.purchasePriceOverridePaise !== undefined) {
+      variant.purchasePriceOverridePaise = dto.purchasePriceOverridePaise;
+    }
+
+    try {
+      await variant.save();
+    } catch (error: unknown) {
+      throw this.translateVariantWriteError(error);
+    }
+
+    return this.findDetail(context, productId);
+  }
+
+  /**
+   * Deactivates a variant rather than deleting it.
+   *
+   * Its `_id` is what Phase 5's stock records will point at, and removing the
+   * row would orphan them. See the delete policy in `docs/catalog.md`.
+   */
+  async setVariantStatus(
+    context: CompanyContext,
+    productId: string,
+    variantId: string,
+    isActive: boolean,
+  ): Promise<ProductDetailView> {
+    const product = await this.findProductOrThrow(context, productId);
+    const variant = await this.findVariantOrThrow(product, variantId);
+
+    variant.isActive = isActive;
+    await variant.save();
+
+    return this.findDetail(context, productId);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Internals                                                              */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Loads a product SCOPED TO THE COMPANY IN CONTEXT.
+   *
+   * A product id from another tenant does not match and reads as "not found",
+   * which is both correct and the answer that leaks least.
+   */
+  private async findProductOrThrow(
+    context: CompanyContext,
+    productId: string,
+  ): Promise<ProductDocument> {
+    if (!Types.ObjectId.isValid(productId)) {
+      throw productNotFound();
+    }
+
+    const product = await this.productModel
+      .findOne({ _id: new Types.ObjectId(productId), company: new Types.ObjectId(context.id) })
+      .exec();
+
+    if (product === null) {
+      throw productNotFound();
+    }
+    return product;
+  }
+
+  /** Scoped to the PRODUCT, so a variant id from another product is not found. */
+  private async findVariantOrThrow(
+    product: ProductDocument,
+    variantId: string,
+  ): Promise<ProductVariantDocument> {
+    if (!Types.ObjectId.isValid(variantId)) {
+      throw variantNotFound();
+    }
+
+    const variant = await this.variantModel
+      .findOne({
+        _id: new Types.ObjectId(variantId),
+        product: product._id,
+        company: product.company,
+      })
+      .exec();
+
+    if (variant === null) {
+      throw variantNotFound();
+    }
+    return variant;
+  }
+
+  /**
+   * Chooses an SKU for every variant that did not bring one.
+   *
+   * Derived from the article number plus size and colour, which is what a
+   * person would have typed anyway. Uniqueness is still the database's job —
+   * this only avoids making the user invent identifiers, and a collision
+   * surfaces as VARIANT_SKU_EXISTS like any other.
+   */
+  private assignSkus(articleNo: string, variants: readonly VariantInputDto[]): string[] {
+    return variants.map((variant, index) => {
+      if (variant.sku !== undefined) {
+        return variant.sku;
+      }
+
+      const parts = [articleNo, skuFragment(variant.size), skuFragment(variant.color)].filter(
+        (part) => part.length > 0,
+      );
+
+      // A variant with neither size nor colour would collide with the product's
+      // bare article number, so it falls back to its position in the request.
+      return parts.length > 1 ? parts.join('-') : `${articleNo}-${String(index + 1)}`;
+    });
+  }
+
+  /**
+   * Rejects collisions before anything is written.
+   *
+   * Covers both directions: duplicates WITHIN the request (which no index can
+   * catch, because the second insert is what fails and the first has already
+   * landed) and clashes with variants already stored. The unique indexes remain
+   * the actual guarantee for the concurrent case.
+   */
+  private async assertVariantIdentifiersFree(
+    company: Types.ObjectId,
+    skus: readonly string[],
+    variants: readonly VariantInputDto[],
+  ): Promise<void> {
+    const seenSkus = new Set<string>();
+    for (const sku of skus) {
+      if (seenSkus.has(sku)) {
+        throw new AppException(ErrorCode.VARIANT_SKU_EXISTS, SKU_EXISTS_MESSAGE, HttpStatus.CONFLICT);
+      }
+      seenSkus.add(sku);
+    }
+
+    const barcodes = variants
+      .map((variant) => variant.barcode)
+      .filter((barcode): barcode is string => barcode !== undefined);
+
+    const seenBarcodes = new Set<string>();
+    for (const barcode of barcodes) {
+      if (seenBarcodes.has(barcode)) {
+        throw new AppException(
+          ErrorCode.VARIANT_BARCODE_EXISTS,
+          BARCODE_EXISTS_MESSAGE,
+          HttpStatus.CONFLICT,
+        );
+      }
+      seenBarcodes.add(barcode);
+    }
+
+    if (skus.length === 0) {
+      return;
+    }
+
+    const [skuClash, barcodeClash] = await Promise.all([
+      this.variantModel.exists({ company, sku: { $in: [...seenSkus] } }).exec(),
+      barcodes.length === 0
+        ? Promise.resolve(null)
+        : this.variantModel.exists({ company, barcode: { $in: [...seenBarcodes] } }).exec(),
+    ]);
+
+    if (skuClash !== null) {
+      throw new AppException(ErrorCode.VARIANT_SKU_EXISTS, SKU_EXISTS_MESSAGE, HttpStatus.CONFLICT);
+    }
+    if (barcodeClash !== null) {
+      throw new AppException(
+        ErrorCode.VARIANT_BARCODE_EXISTS,
+        BARCODE_EXISTS_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  private async createVariantDocuments(
+    company: Types.ObjectId,
+    productId: Types.ObjectId,
+    variants: readonly VariantInputDto[],
+    skus: readonly string[],
+  ): Promise<ProductVariantDocument[]> {
+    if (variants.length === 0) {
+      return [];
+    }
+
+    const documents = variants.map((variant, index) => ({
+      company,
+      product: productId,
+      sku: skus[index]!,
+      // Spread conditionally so an unset optional is ABSENT rather than null —
+      // the partial unique index on `barcode` depends on that distinction.
+      ...(variant.barcode === undefined ? {} : { barcode: variant.barcode }),
+      ...(variant.size === undefined ? {} : { size: variant.size }),
+      ...(variant.color === undefined ? {} : { color: variant.color }),
+      ...(variant.sellingPriceOverridePaise === undefined
+        ? {}
+        : { sellingPriceOverridePaise: variant.sellingPriceOverridePaise }),
+      ...(variant.purchasePriceOverridePaise === undefined
+        ? {}
+        : { purchasePriceOverridePaise: variant.purchasePriceOverridePaise }),
+      isActive: variant.isActive ?? true,
+    }));
+
+    return this.variantModel.create(documents);
+  }
+
+  /**
+   * Builds the list filter FIELD BY FIELD from validated DTO properties.
+   *
+   * Never a spread of the request object — see `common/query-safety.ts` for why
+   * that would be a tenant-isolation hole rather than merely untidy.
+   */
+  private async buildProductFilter(
+    context: CompanyContext,
+    query: ProductQueryDto,
+  ): Promise<QueryFilter<ProductDocument>> {
+    const company = new Types.ObjectId(context.id);
+    const filter: Record<string, unknown> = { company };
+
+    if (query.isActive !== undefined) {
+      filter['isActive'] = query.isActive;
+    }
+    if (query.category !== undefined && Types.ObjectId.isValid(query.category)) {
+      filter['category'] = new Types.ObjectId(query.category);
+    }
+    if (query.brand !== undefined && Types.ObjectId.isValid(query.brand)) {
+      filter['brand'] = new Types.ObjectId(query.brand);
+    }
+
+    if (query.minPricePaise !== undefined || query.maxPricePaise !== undefined) {
+      const range: Record<string, number> = {};
+      if (query.minPricePaise !== undefined) range['$gte'] = query.minPricePaise;
+      if (query.maxPricePaise !== undefined) range['$lte'] = query.maxPricePaise;
+      filter['baseSellingPricePaise'] = range;
+    }
+
+    const search = containsIgnoreCase(query.search);
+    if (search !== null) {
+      filter['$or'] = await this.buildSearchClauses(company, search);
+    }
+
+    return filter as QueryFilter<ProductDocument>;
+  }
+
+  /**
+   * Turns one search term into a set of clauses over the product collection.
+   *
+   * Brand and category names, and variant SKUs and barcodes, live in other
+   * collections. Rather than an aggregation `$lookup` — which complicates the
+   * paired count query and cannot use the product indexes as directly — the
+   * term is resolved to ids against those collections first. They are small and
+   * indexed, so this is three cheap queries feeding one indexed product query.
+   *
+   * NOTE: a regex `contains` is deliberate. A MongoDB text index would be
+   * faster on a very large catalog but cannot match the middle of a word, and
+   * search-as-you-type on an article number is exactly that. If a catalog ever
+   * grows past what this handles, a text index alongside is the upgrade.
+   */
+  private async buildSearchClauses(
+    company: Types.ObjectId,
+    search: RegExp,
+  ): Promise<Record<string, unknown>[]> {
+    const [brands, categories, variants] = await Promise.all([
+      this.brandModel.find({ company, name: search }).select('_id').lean().exec(),
+      this.categoryModel.find({ company, name: search }).select('_id').lean().exec(),
+      this.variantModel
+        .find({ company, $or: [{ sku: search }, { barcode: search }] })
+        .select('product')
+        .lean()
+        .exec(),
+    ]);
+
+    const clauses: Record<string, unknown>[] = [
+      { articleNo: search },
+      { articleName: search },
+    ];
+
+    if (brands.length > 0) {
+      clauses.push({ brand: { $in: brands.map((brand) => brand._id) } });
+    }
+    if (categories.length > 0) {
+      clauses.push({ category: { $in: categories.map((category) => category._id) } });
+    }
+    if (variants.length > 0) {
+      clauses.push({ _id: { $in: variants.map((variant) => variant.product) } });
+    }
+
+    return clauses;
+  }
+
+  /**
+   * Attaches brand, category and variant counts to a page of products.
+   *
+   * Three batched queries for the whole page rather than three per row — the
+   * N+1 that would otherwise make a 20-item list 61 round trips.
+   */
+  private async decorateListItems(
+    products: readonly ProductDocument[],
+  ): Promise<ProductListItemView[]> {
+    if (products.length === 0) {
+      return [];
+    }
+
+    const brandIds = [...new Set(products.map((product) => product.brand.toString()))];
+    const categoryIds = [...new Set(products.map((product) => product.category.toString()))];
+    const productIds = products.map((product) => product._id);
+
+    const [brands, categories, counts] = await Promise.all([
+      this.brandModel.find({ _id: { $in: brandIds } }).exec(),
+      this.categoryModel.find({ _id: { $in: categoryIds } }).exec(),
+      this.variantModel.aggregate<{ _id: Types.ObjectId; count: number }>([
+        { $match: { product: { $in: productIds } } },
+        { $group: { _id: '$product', count: { $sum: 1 } } },
+      ]),
+    ]);
+
+    const brandById = new Map(brands.map((brand) => [brand._id.toString(), brand]));
+    const categoryById = new Map(
+      categories.map((category) => [category._id.toString(), category]),
+    );
+    const countByProduct = new Map(counts.map((row) => [row._id.toString(), row.count]));
+
+    return products.map((product) =>
+      toProductListItemView({
+        product,
+        brand: brandById.get(product.brand.toString()) ?? null,
+        category: categoryById.get(product.category.toString()) ?? null,
+        variantCount: countByProduct.get(product._id.toString()) ?? 0,
+      }),
+    );
+  }
+
+  private translateProductWriteError(error: unknown): unknown {
+    if (isDuplicateKeyError(error) && duplicateKeyFields(error).includes('articleNo')) {
+      return new AppException(
+        ErrorCode.PRODUCT_ALREADY_EXISTS,
+        ARTICLE_NO_EXISTS_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+    return error;
+  }
+
+  private translateVariantWriteError(error: unknown): unknown {
+    if (!isDuplicateKeyError(error)) {
+      return error;
+    }
+    const fields = duplicateKeyFields(error);
+
+    if (fields.includes('barcode')) {
+      return new AppException(
+        ErrorCode.VARIANT_BARCODE_EXISTS,
+        BARCODE_EXISTS_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+    return new AppException(ErrorCode.VARIANT_SKU_EXISTS, SKU_EXISTS_MESSAGE, HttpStatus.CONFLICT);
+  }
+}

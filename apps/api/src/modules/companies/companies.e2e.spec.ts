@@ -178,7 +178,9 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
       companyModel.syncIndexes(),
       membershipModel.syncIndexes(),
     ]);
-  });
+    // Generous: five e2e suites boot a Nest app in parallel against one
+    // mongod, and a slow moment here fails every test in the file at once.
+  }, 60_000);
 
   afterAll(async () => {
     await connection.dropDatabase();

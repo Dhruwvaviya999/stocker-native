@@ -50,6 +50,35 @@ export enum ErrorCode {
   MEMBERSHIP_INACTIVE = 'MEMBERSHIP_INACTIVE',
   MEMBERSHIP_ALREADY_EXISTS = 'MEMBERSHIP_ALREADY_EXISTS',
   PERMISSION_DENIED = 'PERMISSION_DENIED',
+
+  /**
+   * Catalog.
+   *
+   * NOT_FOUND covers a record in another company too. Every catalog query is
+   * scoped to the caller's company, so a foreign id simply does not match —
+   * which is both the correct answer and the safe one, since a distinct
+   * "exists but not yours" would leak the other tenant's contents.
+   *
+   * There is deliberately no INVALID_PRODUCT_BRAND / INVALID_PRODUCT_CATEGORY:
+   * a product referencing an unknown or foreign brand fails as
+   * BRAND_NOT_FOUND, and one referencing a deactivated brand as BRAND_INACTIVE.
+   * Those two say strictly more than a generic "invalid" would.
+   */
+  CATEGORY_NOT_FOUND = 'CATEGORY_NOT_FOUND',
+  CATEGORY_ALREADY_EXISTS = 'CATEGORY_ALREADY_EXISTS',
+  CATEGORY_INACTIVE = 'CATEGORY_INACTIVE',
+
+  BRAND_NOT_FOUND = 'BRAND_NOT_FOUND',
+  BRAND_ALREADY_EXISTS = 'BRAND_ALREADY_EXISTS',
+  BRAND_INACTIVE = 'BRAND_INACTIVE',
+
+  PRODUCT_NOT_FOUND = 'PRODUCT_NOT_FOUND',
+  /** An article number already used by another product in the same company. */
+  PRODUCT_ALREADY_EXISTS = 'PRODUCT_ALREADY_EXISTS',
+
+  VARIANT_NOT_FOUND = 'VARIANT_NOT_FOUND',
+  VARIANT_SKU_EXISTS = 'VARIANT_SKU_EXISTS',
+  VARIANT_BARCODE_EXISTS = 'VARIANT_BARCODE_EXISTS',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([
