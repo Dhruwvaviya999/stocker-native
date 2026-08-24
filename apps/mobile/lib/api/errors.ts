@@ -142,6 +142,52 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
   INTERNAL_SERVER_ERROR: 'Something went wrong on our end. Please try again shortly.',
   SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Please try again shortly.',
+  AUTH_INVALID_CREDENTIALS: 'That email or password is incorrect.',
+  AUTH_UNAUTHORIZED: 'Your session has expired. Please sign in again.',
+  AUTH_TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
+  AUTH_REFRESH_INVALID: 'Your session has expired. Please sign in again.',
+  AUTH_ACCOUNT_DISABLED: 'This account has been disabled. Contact your administrator.',
+  AUTH_EMAIL_EXISTS: 'An account with that email already exists.',
+
+  // All three "cannot see this company" cases share one message, because the
+  // server deliberately does not distinguish them — telling them apart would
+  // turn a company id into a way of probing which tenants exist.
+  COMPANY_NOT_FOUND: "We couldn't find that company.",
+  COMPANY_INACTIVE: 'That company is no longer active.',
+  COMPANY_ACCESS_DENIED: "You don't have access to that company.",
+  COMPANY_SLUG_EXISTS: 'That company address is already taken.',
+  MEMBERSHIP_NOT_FOUND: "We couldn't find that member.",
+  MEMBERSHIP_INACTIVE: "That member's access has been removed.",
+  MEMBERSHIP_ALREADY_EXISTS: 'That person is already a member of this company.',
+  PERMISSION_DENIED: "You don't have permission to do that.",
+
+  CATEGORY_NOT_FOUND: "We couldn't find that category.",
+  CATEGORY_ALREADY_EXISTS: 'A category with that name already exists.',
+  CATEGORY_INACTIVE: 'That category is inactive and cannot be used.',
+  BRAND_NOT_FOUND: "We couldn't find that brand.",
+  BRAND_ALREADY_EXISTS: 'A brand with that name already exists.',
+  BRAND_INACTIVE: 'That brand is inactive and cannot be used.',
+  PRODUCT_NOT_FOUND: "We couldn't find that product.",
+  PRODUCT_ALREADY_EXISTS: 'A product with that article number already exists.',
+  VARIANT_NOT_FOUND: "We couldn't find that variant.",
+  VARIANT_SKU_EXISTS: 'That SKU is already used by another variant.',
+  VARIANT_BARCODE_EXISTS: 'That barcode is already used by another variant.',
+
+  INVENTORY_NOT_FOUND: "We couldn't find that stock position.",
+  // Deliberately generic. The specific figure lives in `details`, and
+  // `getStockErrorMessage` in the inventory feature renders the useful version
+  // ("Only 4 available at Shop") — this is the fallback when it is unavailable.
+  INSUFFICIENT_STOCK: 'There is not enough stock at that location.',
+  VARIANT_INACTIVE: 'That variant is inactive, so stock cannot be moved for it.',
+  SAME_LOCATION_TRANSFER: 'Choose two different locations to transfer between.',
+  IDEMPOTENCY_KEY_REUSED:
+    'This looks like a different operation reusing an earlier reference. Start it again.',
+  INVENTORY_CONFLICT: 'The stock level changed while you were working. Refresh and try again.',
+  // Says what it means WITHOUT naming the database: an operator sees a refusal
+  // they can report, not an implementation detail they can act on incorrectly.
+  TRANSACTION_UNAVAILABLE:
+    'Stock changes are temporarily unavailable on the server. Nothing was changed. Contact your administrator.',
+
   NETWORK_ERROR: 'No connection. Check your internet and try again.',
   TIMEOUT: 'That took too long to respond. Please try again.',
   UNKNOWN: 'Something went wrong. Please try again.',

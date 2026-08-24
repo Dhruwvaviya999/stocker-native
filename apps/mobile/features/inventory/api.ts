@@ -1,0 +1,194 @@
+/**
+ * Transport for the inventory endpoints — no state, no storage, no navigation.
+ *
+ * The active company travels on every request as `X-Company-Id`, attached
+ * centrally by the axios interceptor. No function here takes a company id, and
+ * the server verifies membership independently.
+ *
+ * NOTE WHAT IS ABSENT: there is no `updateInventory`, and there must never be.
+ * The server has no route that sets a quantity to a number — every change is a
+ * named operation that records why it happened. A helper here that appeared to
+ * offer one would be a lie about what the system can do.
+ */
+
+import { z } from 'zod';
+
+import { apiGet, apiPost } from '@/lib/api';
+import type { Page } from '@/features/catalog/api';
+
+import {
+  inventoryDetailSchema,
+  inventorySchema,
+  movementSchema,
+  paginationMetaSchema,
+  stockMutationResultSchema,
+  type Inventory,
+  type InventoryDetail,
+  type InventoryFilters,
+  type InventoryLocation,
+  type Movement,
+  type MovementFilters,
+  type StockMutationResult,
+} from './types';
+
+const INVENTORY_BASE = '/api/v1/inventory';
+
+export type { Page };
+
+/** `paginated(inventorySchema)` -> schema for one page of positions. */
+function paginated<TSchema extends z.ZodType>(item: TSchema) {
+  return z.object({ items: z.array(item), meta: paginationMetaSchema });
+}
+
+/**
+ * Builds a query string from defined values only.
+ *
+ * An `undefined` or `null` filter must be ABSENT rather than sent as the string
+ * `"null"`, which the server would reject as a malformed id.
+ */
+function queryString(params: Record<string, string | number | boolean | null | undefined>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      search.set(key, String(value));
+    }
+  }
+  const encoded = search.toString();
+  return encoded === '' ? '' : `?${encoded}`;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reads                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface InventoryPageQuery extends InventoryFilters {
+  page: number;
+  limit: number;
+}
+
+export async function fetchInventory(query: InventoryPageQuery): Promise<Page<Inventory>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}${queryString({
+      page: query.page,
+      limit: query.limit,
+      search: query.search,
+      location: query.location,
+      category: query.categoryId,
+      brand: query.brandId,
+      stockState: query.stockState,
+      sort: query.sort,
+    })}`,
+  );
+  return paginated(inventorySchema).parse(payload);
+}
+
+export interface MovementPageQuery extends MovementFilters {
+  page: number;
+  limit: number;
+}
+
+export async function fetchMovements(query: MovementPageQuery): Promise<Page<Movement>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}/movements${queryString({
+      page: query.page,
+      limit: query.limit,
+      variant: query.variantId,
+      product: query.productId,
+      location: query.location,
+      type: query.type,
+      performedBy: query.performedById,
+      from: query.from,
+      to: query.to,
+      sort: query.sort,
+    })}`,
+  );
+  return paginated(movementSchema).parse(payload);
+}
+
+/**
+ * Every location a variant is held at.
+ *
+ * What the stock-out and transfer forms read before letting somebody enter a
+ * quantity — availability has to come from the server, not from a number the
+ * screen happened to be showing when it was opened.
+ */
+export async function fetchVariantPositions(variantId: string): Promise<Inventory[]> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/variants/${variantId}/positions`);
+  return z.array(inventorySchema).parse(payload);
+}
+
+export async function fetchInventoryDetail(id: string): Promise<InventoryDetail> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/${id}`);
+  return inventoryDetailSchema.parse(payload);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operations                                                                 */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Shared by every operation. `idempotencyKey` is REQUIRED, exactly as the server
+ * requires it — an optional field here would let a caller forget the one thing
+ * that makes a retry safe.
+ */
+export interface StockOperationInput {
+  variant: string;
+  idempotencyKey: string;
+  reason?: string;
+}
+
+export interface StockMoveInput extends StockOperationInput {
+  location: InventoryLocation;
+  quantity: number;
+}
+
+export async function stockIn(input: StockMoveInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/stock-in`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+export async function stockOut(input: StockMoveInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/stock-out`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+export async function stockReturn(input: StockMoveInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/returns`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+/**
+ * A correction to match a physical count.
+ *
+ * TAKES A TARGET, NOT A DELTA — `physicalQuantity` is what was counted on the
+ * shelf, and the server works out the difference from whatever it finds. That is
+ * what stops a sale landing mid-count from turning a correct count into a wrong
+ * adjustment.
+ *
+ * `expectedQuantity` is the figure the screen SHOWED the person counting. The
+ * server refuses if stock has moved since, rather than applying the correction
+ * over somebody else's change.
+ */
+export interface StockAdjustmentInput extends StockOperationInput {
+  location: InventoryLocation;
+  physicalQuantity: number;
+  expectedQuantity?: number;
+  /** Required for an adjustment alone — an audit that cannot ask why is not one. */
+  reason: string;
+}
+
+export async function stockAdjust(input: StockAdjustmentInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/adjustments`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+export interface StockTransferInput extends StockOperationInput {
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  quantity: number;
+}
+
+export async function stockTransfer(input: StockTransferInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/transfers`, input);
+  return stockMutationResultSchema.parse(payload);
+}

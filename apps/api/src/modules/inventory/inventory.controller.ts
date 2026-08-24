@@ -1,0 +1,183 @@
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+
+import type { PaginatedResult } from '@/common';
+import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import { CurrentCompany } from '@/modules/authz/decorators/current-company.decorator';
+import { RequirePermissions } from '@/modules/authz/decorators/require-permissions.decorator';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
+
+import {
+  InventoryQueryDto,
+  MovementQueryDto,
+  StockAdjustmentDto,
+  StockInDto,
+  StockOutDto,
+  StockReturnDto,
+  StockTransferDto,
+} from './dto/inventory-request.dto';
+import type {
+  InventoryDetailView,
+  InventoryMovementView,
+  InventoryView,
+  StockMutationResult,
+} from './dto/inventory-response.dto';
+import { InventoryQueryService } from './inventory-query.service';
+import type { StockOperationOutcome } from './inventory-write.service';
+import { InventoryWriteService } from './inventory-write.service';
+
+/**
+ * The inventory engine's HTTP surface.
+ *
+ * NOT A CRUD CONTROLLER, and the shape of it is the point. There is no
+ * `PATCH /inventory/:id` and no way to set a quantity to a number — every route
+ * that changes stock is a named OPERATION with its own permission, and the
+ * server decides what the resulting quantity is. A client can say "twelve units
+ * arrived"; it cannot say "the quantity is now 500".
+ *
+ * That is section 2's requirement, and it is what makes the ledger trustworthy:
+ * if a quantity could be assigned directly there would be changes with no cause
+ * recorded, and the history would have gaps nobody could explain.
+ *
+ * COMPANY SCOPE comes from the `X-Company-Id` header via CompanyContextGuard,
+ * which verifies membership before any handler here runs. THE ACTOR comes from
+ * the authenticated request. Neither is expressible in a payload.
+ *
+ * Served under the `api/v1` prefix.
+ */
+@Controller('inventory')
+export class InventoryController {
+  constructor(
+    private readonly writes: InventoryWriteService,
+    private readonly queries: InventoryQueryService,
+  ) {}
+
+  /* ---------------------------------------------------------------------- */
+  /* Reads                                                                  */
+  /* ---------------------------------------------------------------------- */
+
+  @RequirePermissions('inventory:read')
+  @Get()
+  list(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: InventoryQueryDto,
+  ): Promise<PaginatedResult<InventoryView>> {
+    return this.queries.list(company, query);
+  }
+
+  /**
+   * Declared BEFORE `:id` so the literal segment is matched first — otherwise
+   * Express would read "movements" as an inventory id.
+   */
+  @RequirePermissions('inventory:history')
+  @Get('movements')
+  listMovements(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: MovementQueryDto,
+  ): Promise<PaginatedResult<InventoryMovementView>> {
+    return this.queries.listMovements(company, query);
+  }
+
+  /**
+   * Every location a variant is held at.
+   *
+   * What the stock-out and transfer forms read before they let somebody enter a
+   * quantity: availability has to come from the server, not from a number the
+   * screen happened to be showing.
+   */
+  @RequirePermissions('inventory:read')
+  @Get('variants/:variantId/positions')
+  positionsForVariant(
+    @CurrentCompany() company: CompanyContext,
+    @Param('variantId') variantId: string,
+  ): Promise<InventoryView[]> {
+    return this.queries.findPositionsForVariant(company, variantId);
+  }
+
+  @RequirePermissions('inventory:read')
+  @Get(':id')
+  detail(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+  ): Promise<InventoryDetailView> {
+    return this.queries.findDetail(company, id);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Operations                                                             */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * 200, not 201.
+   *
+   * A stock operation is not the creation of a resource at a new URL — it is a
+   * change to a position that already conceptually exists, and it may well be a
+   * replay that created nothing at all. `201 Created` would be a claim the
+   * response cannot always honour.
+   */
+  @RequirePermissions('inventory:stock_in')
+  @Post('stock-in')
+  @HttpCode(HttpStatus.OK)
+  async stockIn(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockInDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.receiveStock(company, user, dto));
+  }
+
+  @RequirePermissions('inventory:stock_out')
+  @Post('stock-out')
+  @HttpCode(HttpStatus.OK)
+  async stockOut(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockOutDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.issueStock(company, user, dto));
+  }
+
+  @RequirePermissions('inventory:adjust')
+  @Post('adjustments')
+  @HttpCode(HttpStatus.OK)
+  async adjust(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockAdjustmentDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.adjustStock(company, user, dto));
+  }
+
+  @RequirePermissions('inventory:transfer')
+  @Post('transfers')
+  @HttpCode(HttpStatus.OK)
+  async transfer(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockTransferDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.transferStock(company, user, dto));
+  }
+
+  @RequirePermissions('inventory:return')
+  @Post('returns')
+  @HttpCode(HttpStatus.OK)
+  async returnStock(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockReturnDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.returnStock(company, user, dto));
+  }
+
+  /**
+   * Turns the write service's documents into the wire shape.
+   *
+   * The write service deals in documents on purpose, so Phase 6 and 7 can call
+   * it without going through an HTTP projection. `projectOutcome` lives on the
+   * query service because that is where the catalog and actor loaders are.
+   */
+  private project(outcome: StockOperationOutcome): Promise<StockMutationResult> {
+    return this.queries.projectOutcome(outcome);
+  }
+}

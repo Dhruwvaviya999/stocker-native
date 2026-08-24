@@ -1,0 +1,311 @@
+/**
+ * React bindings for the inventory engine.
+ *
+ * ALL inventory data is React Query state. None of it goes into Zustand — a
+ * stock level duplicated into a global store is a number that disagrees with
+ * the server the moment somebody else moves stock, and this is the one kind of
+ * data where a stale copy leads to a wrong physical action.
+ *
+ * Every hook is keyed by the active company, so a switch reads a different
+ * cache entry rather than briefly showing the previous tenant's stock.
+ */
+
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseInfiniteQueryResult,
+  type UseMutationResult,
+  type UseQueryResult,
+} from '@tanstack/react-query';
+import { useCallback, useMemo, useRef } from 'react';
+
+import { getUserMessage, normalizeError } from '@/lib/api';
+import { inventoryKeys } from '@/lib/query';
+import { useActiveCompanyId } from '@/store/company-store';
+
+import {
+  fetchInventory,
+  fetchInventoryDetail,
+  fetchMovements,
+  fetchVariantPositions,
+  stockAdjust,
+  stockIn,
+  stockOut,
+  stockReturn,
+  stockTransfer,
+  type Page,
+  type StockAdjustmentInput,
+  type StockMoveInput,
+  type StockTransferInput,
+} from './api';
+import { createIdempotencyKey } from './idempotency';
+import type {
+  Inventory,
+  InventoryDetail,
+  InventoryFilters,
+  Movement,
+  MovementFilters,
+  StockMutationResult,
+} from './types';
+
+/** One screenful. Twenty rows fills a phone twice over without over-fetching. */
+const INVENTORY_PAGE_SIZE = 20;
+const MOVEMENT_PAGE_SIZE = 25;
+
+function toErrorMessage(error: Error | null): string | null {
+  return error === null ? null : getUserMessage(normalizeError(error));
+}
+
+export type InventoryMutationResult<TVariables> = UseMutationResult<
+  StockMutationResult,
+  Error,
+  TVariables
+> & {
+  readonly errorMessage: string | null;
+};
+
+function withErrorMessage<TVariables>(
+  mutation: UseMutationResult<StockMutationResult, Error, TVariables>,
+): InventoryMutationResult<TVariables> {
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
+}
+
+/**
+ * What every stock operation invalidates, and nothing more.
+ *
+ * A movement changes:
+ *   - the LISTS, because a quantity moved and the list may be sorted or
+ *     filtered on it
+ *   - THIS variant's positions, because that is what the operation touched
+ *   - the affected position DETAILS, because each shows a quantity and a
+ *     recent-movement feed
+ *   - the movement FEED, because a new entry belongs at the top of it
+ *
+ * It does NOT change the catalog, the other variants' positions, or any other
+ * company's anything. Invalidating `inventoryKeys.all` would be one line
+ * shorter and would refetch every screen the user has visited — including the
+ * positions of variants nothing happened to.
+ */
+async function invalidateAfterMutation(
+  client: QueryClient,
+  companyId: string,
+  result: StockMutationResult,
+  variantId: string,
+): Promise<void> {
+  const affected = new Set<string>([variantId]);
+  for (const movement of result.movements) {
+    if (movement.product !== null) affected.add(movement.product.variantId);
+  }
+
+  await Promise.all([
+    client.invalidateQueries({ queryKey: inventoryKeys.lists(companyId) }),
+    client.invalidateQueries({ queryKey: inventoryKeys.movements(companyId) }),
+    ...[...affected].map((id) =>
+      client.invalidateQueries({ queryKey: inventoryKeys.positions(companyId, id) }),
+    ),
+    // Only the positions this operation actually returned — a transfer touches
+    // two, every other operation exactly one.
+    ...result.inventory.map((position) =>
+      client.invalidateQueries({ queryKey: inventoryKeys.detail(companyId, position.id) }),
+    ),
+  ]);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Idempotency                                                                */
+/* -------------------------------------------------------------------------- */
+
+export interface IdempotencyKeyHandle {
+  /** Stable across every render and every retry of the same user intent. */
+  readonly current: string;
+  /** Call ONLY after a committed operation, to start a genuinely new one. */
+  readonly renew: () => void;
+}
+
+/**
+ * One idempotency key per user intent, held across retries.
+ *
+ * THIS IS THE WHOLE MECHANISM. A key minted inside the mutation function would
+ * be different on every attempt, so the retry after a timeout would book the
+ * stock a second time — precisely what idempotency exists to prevent. Holding it
+ * in a ref means the first attempt and the fifth carry the same key, and the
+ * server replays instead of repeating.
+ *
+ * `renew` is deliberately manual. Rotating automatically on success would be
+ * wrong for a screen that stays open: the user's next tap is a NEW intent only
+ * if they meant it to be, and the form is the only thing that knows.
+ */
+export function useIdempotencyKey(operation: string): IdempotencyKeyHandle {
+  const keyRef = useRef<string>('');
+  if (keyRef.current === '') keyRef.current = createIdempotencyKey(operation);
+
+  const renew = useCallback(() => {
+    keyRef.current = createIdempotencyKey(operation);
+  }, [operation]);
+
+  return { current: keyRef.current, renew };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Reads                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface InventoryListResult {
+  positions: Inventory[];
+  total: number;
+  query: UseInfiniteQueryResult<unknown, Error>;
+}
+
+/**
+ * The inventory list, paginated server-side and appended as the user scrolls.
+ *
+ * The filter object is part of the query key, so changing a filter starts a new
+ * cached list rather than refetching the old one, and going back to a previous
+ * filter is instant.
+ */
+export function useInventoryList(filters: InventoryFilters): InventoryListResult {
+  const companyId = useActiveCompanyId();
+
+  const query = useInfiniteQuery({
+    queryKey: inventoryKeys.list(companyId ?? 'none', filters),
+    queryFn: ({ pageParam }) =>
+      fetchInventory({ ...filters, page: pageParam, limit: INVENTORY_PAGE_SIZE }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: Page<Inventory>) =>
+      lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
+    enabled: companyId !== null,
+  });
+
+  // Flattened once per data change rather than on every render — a few hundred
+  // rows re-concatenated on each keystroke is wasted work and a new array
+  // identity that would re-render the whole list.
+  const positions = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+
+  return {
+    positions,
+    total: query.data?.pages[0]?.meta.total ?? 0,
+    query: query as UseInfiniteQueryResult<unknown, Error>,
+  };
+}
+
+export interface MovementListResult {
+  movements: Movement[];
+  total: number;
+  query: UseInfiniteQueryResult<unknown, Error>;
+}
+
+export function useMovementList(filters: MovementFilters): MovementListResult {
+  const companyId = useActiveCompanyId();
+
+  const query = useInfiniteQuery({
+    queryKey: inventoryKeys.movementList(companyId ?? 'none', filters),
+    queryFn: ({ pageParam }) =>
+      fetchMovements({ ...filters, page: pageParam, limit: MOVEMENT_PAGE_SIZE }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: Page<Movement>) =>
+      lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
+    enabled: companyId !== null,
+  });
+
+  const movements = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+
+  return {
+    movements,
+    total: query.data?.pages[0]?.meta.total ?? 0,
+    query: query as UseInfiniteQueryResult<unknown, Error>,
+  };
+}
+
+export function useInventoryDetail(
+  inventoryId: string | undefined,
+): UseQueryResult<InventoryDetail, Error> {
+  const companyId = useActiveCompanyId();
+
+  return useQuery({
+    queryKey: inventoryKeys.detail(companyId ?? 'none', inventoryId ?? 'none'),
+    queryFn: () => fetchInventoryDetail(inventoryId ?? ''),
+    enabled: companyId !== null && inventoryId !== undefined && inventoryId !== '',
+  });
+}
+
+/**
+ * Every location a variant is held at.
+ *
+ * `staleTime: 0` and a refetch on mount, deliberately. This is what an operation
+ * form shows as "available", and a cached availability figure is how somebody
+ * confidently ships stock that is no longer there. The server is the authority
+ * on this number, and it is cheap to ask.
+ */
+export function useVariantPositions(
+  variantId: string | undefined,
+): UseQueryResult<Inventory[], Error> {
+  const companyId = useActiveCompanyId();
+
+  return useQuery({
+    queryKey: inventoryKeys.positions(companyId ?? 'none', variantId ?? 'none'),
+    queryFn: () => fetchVariantPositions(variantId ?? ''),
+    enabled: companyId !== null && variantId !== undefined && variantId !== '',
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Operations                                                                 */
+/* -------------------------------------------------------------------------- */
+
+function useStockMutation<TVariables extends { variant: string }>(
+  mutationFn: (input: TVariables) => Promise<StockMutationResult>,
+): InventoryMutationResult<TVariables> {
+  const client = useQueryClient();
+  const companyId = useActiveCompanyId() ?? 'none';
+
+  return withErrorMessage(
+    useMutation<StockMutationResult, Error, TVariables>({
+      mutationFn,
+      onSuccess: async (result, variables) => {
+        await invalidateAfterMutation(client, companyId, result, variables.variant);
+      },
+      /**
+       * NO AUTOMATIC RETRY, even though every request carries an idempotency
+       * key that would make one safe.
+       *
+       * The key makes a retry harmless, not free: a silent retry behind a
+       * spinner leaves the person holding the phone unable to tell a slow
+       * network from a refused operation. They retry deliberately, from a
+       * screen that says what went wrong — and because the key is held across
+       * attempts, that retry is the safe one.
+       */
+      retry: false,
+    }),
+  );
+}
+
+export function useStockIn(): InventoryMutationResult<StockMoveInput> {
+  return useStockMutation(stockIn);
+}
+
+export function useStockOut(): InventoryMutationResult<StockMoveInput> {
+  return useStockMutation(stockOut);
+}
+
+export function useStockReturn(): InventoryMutationResult<StockMoveInput> {
+  return useStockMutation(stockReturn);
+}
+
+export function useStockAdjust(): InventoryMutationResult<StockAdjustmentInput> {
+  return useStockMutation(stockAdjust);
+}
+
+export function useStockTransfer(): InventoryMutationResult<StockTransferInput> {
+  return useStockMutation(stockTransfer);
+}

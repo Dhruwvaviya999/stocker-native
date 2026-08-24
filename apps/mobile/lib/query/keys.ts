@@ -71,6 +71,35 @@ export const catalogKeys = {
     [...catalogRoot, companyId, 'products', 'detail', productId] as const,
 } as const;
 
+const inventoryRoot = ['inventory'] as const;
+
+/**
+ * Inventory keys, all scoped by company id for the same reason the catalog's
+ * are: a switch must read a different cache entry, never briefly render the
+ * previous tenant's stock levels under the new company's name.
+ *
+ * `positions` is separate from `lists` on purpose. A stock operation changes
+ * one variant's positions and every list that variant could appear in, but it
+ * leaves the other variants' positions untouched — keeping them apart is what
+ * lets an operation invalidate precisely, instead of refetching the whole
+ * inventory screen because one number moved.
+ */
+export const inventoryKeys = {
+  all: inventoryRoot,
+  company: (companyId: string) => [...inventoryRoot, companyId] as const,
+  lists: (companyId: string) => [...inventoryRoot, companyId, 'list'] as const,
+  list: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'list', filters] as const,
+  detail: (companyId: string, inventoryId: string) =>
+    [...inventoryRoot, companyId, 'detail', inventoryId] as const,
+  details: (companyId: string) => [...inventoryRoot, companyId, 'detail'] as const,
+  positions: (companyId: string, variantId: string) =>
+    [...inventoryRoot, companyId, 'positions', variantId] as const,
+  movements: (companyId: string) => [...inventoryRoot, companyId, 'movements'] as const,
+  movementList: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'movements', filters] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -82,6 +111,7 @@ export const queryKeys = {
   auth: authKeys,
   companies: companyKeys,
   catalog: catalogKeys,
+  inventory: inventoryKeys,
   health: healthKeys,
 } as const;
 
@@ -89,6 +119,8 @@ export type AuthKeys = typeof authKeys;
 export type AuthMeKey = ReturnType<typeof authKeys.me>;
 
 export type CatalogKeys = typeof catalogKeys;
+
+export type InventoryKeys = typeof inventoryKeys;
 
 export type CompanyKeys = typeof companyKeys;
 export type CompanyMembersKey = ReturnType<typeof companyKeys.members>;

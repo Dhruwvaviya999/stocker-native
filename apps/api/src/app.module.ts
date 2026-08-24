@@ -9,6 +9,7 @@ import { AuthzModule } from './modules/authz/authz.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
+import { InventoryModule } from './modules/inventory/inventory.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -40,6 +41,9 @@ import { UsersModule } from './modules/users/users.module';
     // Order does not matter for a module that registers no APP_GUARD of its
     // own, but keeping the catalog last states the dependency direction.
     CatalogModule,
+    // Depends on the catalog and nothing else. Future purchase and sale modules
+    // will depend on THIS one rather than the reverse.
+    InventoryModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

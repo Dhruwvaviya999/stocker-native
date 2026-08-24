@@ -79,6 +79,29 @@ export enum ErrorCode {
   VARIANT_NOT_FOUND = 'VARIANT_NOT_FOUND',
   VARIANT_SKU_EXISTS = 'VARIANT_SKU_EXISTS',
   VARIANT_BARCODE_EXISTS = 'VARIANT_BARCODE_EXISTS',
+
+  /**
+   * Inventory.
+   *
+   * INSUFFICIENT_STOCK is the one clients act on most, and it carries the
+   * available quantity in `details` so a UI can say "only 4 at Shop" rather
+   * than a bare refusal.
+   *
+   * VARIANT_INACTIVE is separate from VARIANT_NOT_FOUND: a retired variant
+   * still exists and its history still resolves, it just cannot take new stock.
+   *
+   * TRANSACTION_UNAVAILABLE reports a DEPLOYMENT limitation, not a caller
+   * mistake — the database cannot guarantee the operation is atomic, so the
+   * operation is refused rather than half-applied. It says nothing about the
+   * database internals beyond that.
+   */
+  INVENTORY_NOT_FOUND = 'INVENTORY_NOT_FOUND',
+  INSUFFICIENT_STOCK = 'INSUFFICIENT_STOCK',
+  VARIANT_INACTIVE = 'VARIANT_INACTIVE',
+  SAME_LOCATION_TRANSFER = 'SAME_LOCATION_TRANSFER',
+  IDEMPOTENCY_KEY_REUSED = 'IDEMPOTENCY_KEY_REUSED',
+  INVENTORY_CONFLICT = 'INVENTORY_CONFLICT',
+  TRANSACTION_UNAVAILABLE = 'TRANSACTION_UNAVAILABLE',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([

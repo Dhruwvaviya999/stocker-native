@@ -63,10 +63,23 @@ export const PERMISSIONS = [
   'product:update',
   'product:delete',
 
-  // --- Declared for future phases. No endpoint serves these yet. -----------
+  // --- Inventory (Phase 5). Served by the inventory module. ----------------
+  /**
+   * Split by OPERATION rather than a single `inventory:write`, because the
+   * operations carry very different authority. Booking goods in and selling
+   * them out is the job; correcting the count to whatever a person says it is,
+   * or moving stock between locations, is a supervisory act — and the two
+   * should not be grantable together by accident.
+   */
   'inventory:read',
-  'inventory:update',
+  'inventory:history',
+  'inventory:stock_in',
+  'inventory:stock_out',
+  'inventory:adjust',
+  'inventory:transfer',
+  'inventory:return',
 
+  // --- Declared for future phases. No endpoint serves these yet. -----------
   'purchase:read',
   'purchase:create',
   'purchase:update',
@@ -99,8 +112,13 @@ const STAFF_PERMISSIONS = permissionSet(
   'category:read',
   'brand:read',
   'product:read',
+  // The shop floor: sees what is in stock, books deliveries in, sells them out.
+  // Cannot correct a count, move stock between locations, or accept a return —
+  // those need somebody accountable for the decision.
   'inventory:read',
-  'inventory:update',
+  'inventory:history',
+  'inventory:stock_in',
+  'inventory:stock_out',
   'purchase:read',
   'sale:read',
   'sale:create',
@@ -126,6 +144,12 @@ const MANAGER_PERMISSIONS = permissionSet(
   'brand:update',
   'product:create',
   'product:update',
+  // The three supervisory inventory acts. An adjustment overwrites the recorded
+  // count with a human's word, and a transfer moves value between locations —
+  // both need somebody answerable, which is why STAFF does not have them.
+  'inventory:adjust',
+  'inventory:transfer',
+  'inventory:return',
   'purchase:create',
   'purchase:update',
   'sale:update',

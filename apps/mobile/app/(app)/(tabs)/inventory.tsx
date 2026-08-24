@@ -1,0 +1,242 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { SearchInput } from '@/components/form';
+import { Header } from '@/components/layout';
+import { Text } from '@/components/ui';
+import {
+  EMPTY_INVENTORY_FILTERS,
+  InventoryCard,
+  LocationChips,
+  STOCK_STATE_LABEL,
+  useInventoryList,
+  type Inventory,
+  type InventoryFilters,
+  type StockState,
+} from '@/features/inventory';
+import { cn } from '@/lib/cn';
+import { useThemeColors } from '@/lib/theme';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useHasPermission } from '@/store/company-store';
+
+const TOOLBAR_ICON_SIZE = 18;
+
+/** Server-side permission names. These gate what is OFFERED, never what is allowed. */
+const VIEW_HISTORY = 'inventory:history';
+
+/**
+ * Current stock, by location.
+ *
+ * A FlatList rather than a ScrollView: virtualisation is what keeps a few
+ * thousand positions scrollable on a mid-range Android phone. Pages arrive from
+ * the server as the user scrolls — the whole inventory is never in memory, and
+ * never fetched to be filtered on the client.
+ *
+ * ROWS ARE POSITIONS, NOT PRODUCTS. One variant held at both locations is two
+ * rows, because "20 in total" is not an answer anybody can act on when they are
+ * standing in one of two buildings.
+ */
+export default function InventoryScreen() {
+  const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
+  const canViewHistory = useHasPermission(VIEW_HISTORY);
+
+  const [searchInput, setSearchInput] = useState('');
+  const [filters, setFilters] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
+
+  // The FIELD updates on every keystroke so typing never feels laggy; the QUERY
+  // follows the debounced value, so "sneaker" is one request rather than seven.
+  const debouncedSearch = useDebouncedValue(searchInput);
+
+  const appliedFilters = useMemo<InventoryFilters>(
+    () => ({ ...filters, search: debouncedSearch }),
+    [filters, debouncedSearch],
+  );
+
+  const { positions, total, query } = useInventoryList(appliedFilters);
+
+  const openPosition = useCallback(
+    (inventoryId: string) =>
+      router.push({ pathname: '/inventory/[id]', params: { id: inventoryId } }),
+    [router],
+  );
+
+  const renderItem = useCallback(
+    ({ item }: { item: Inventory }) => (
+      <InventoryCard position={item} onPress={() => openPosition(item.id)} />
+    ),
+    [openPosition],
+  );
+
+  const keyExtractor = useCallback((item: Inventory) => item.id, []);
+
+  const loadMore = useCallback(() => {
+    if (query.hasNextPage && !query.isFetchingNextPage) {
+      void query.fetchNextPage();
+    }
+  }, [query]);
+
+  const setStockState = useCallback((value: StockState | null) => {
+    setFilters((current) => ({ ...current, stockState: value }));
+  }, []);
+
+  const hasFiltersOrSearch =
+    debouncedSearch !== '' || filters.location !== null || filters.stockState !== null;
+
+  return (
+    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+      <View className="px-gutter">
+        <Header
+          large
+          title="Inventory"
+          subtitle={query.isSuccess ? `${String(total)} stock positions` : undefined}
+          right={
+            canViewHistory ? (
+              <Pressable
+                onPress={() => router.push('/inventory/movements')}
+                accessibilityRole="button"
+                accessibilityLabel="Movement history"
+                accessibilityHint="Opens every recorded stock movement"
+                className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
+              >
+                <Ionicons name="time-outline" size={22} color={colors.foreground} />
+              </Pressable>
+            ) : undefined
+          }
+        />
+
+        <View className="gap-3 pb-3">
+          <SearchInput
+            value={searchInput}
+            onChangeText={setSearchInput}
+            placeholder="Search name, article, SKU or barcode"
+          />
+        </View>
+      </View>
+
+      {/*
+        Outside the gutter padding so the chips can scroll edge to edge — a row
+        that stops short of the screen edge reads as clipped rather than
+        scrollable.
+      */}
+      <View className="gap-2 pb-3">
+        <LocationChips
+          value={filters.location}
+          onChange={(location) => {
+            setFilters((current) => ({ ...current, location }));
+          }}
+        />
+
+        <View className="flex-row items-center gap-2 px-gutter">
+          {(['in_stock', 'out'] as const).map((state) => {
+            const selected = filters.stockState === state;
+            return (
+              <Pressable
+                key={state}
+                onPress={() => {
+                  // Tapping the active chip clears it. A filter you cannot turn
+                  // off without hunting for a "clear" button is a trap.
+                  setStockState(selected ? null : state);
+                }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={STOCK_STATE_LABEL[state]}
+                className={cn(
+                  'h-touch-min flex-row items-center gap-1.5 rounded-md border px-3',
+                  selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
+                  !selected && 'active:bg-surface-secondary',
+                )}
+              >
+                <Ionicons
+                  name={state === 'out' ? 'alert-circle-outline' : 'checkmark-circle-outline'}
+                  size={TOOLBAR_ICON_SIZE}
+                  color={selected ? colors.primary : colors.foreground}
+                />
+                <Text
+                  variant="bodySm"
+                  weight="medium"
+                  tone={selected ? 'primary' : 'default'}
+                >
+                  {STOCK_STATE_LABEL[state]}
+                </Text>
+              </Pressable>
+            );
+          })}
+
+          {hasFiltersOrSearch ? (
+            <Pressable
+              onPress={() => {
+                setFilters(EMPTY_INVENTORY_FILTERS);
+                setSearchInput('');
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Clear filters and search"
+              className="h-touch-min justify-center px-2 active:opacity-60"
+            >
+              <Text variant="bodySm" tone="primary" weight="medium">
+                Clear
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+
+      {query.isPending ? <LoadingState label="Loading stock" /> : null}
+
+      {query.isError ? (
+        <ErrorState
+          title="Couldn't load stock"
+          onRetry={() => {
+            void query.refetch();
+          }}
+        />
+      ) : null}
+
+      {query.isSuccess ? (
+        <FlatList
+          data={positions}
+          renderItem={renderItem}
+          keyExtractor={keyExtractor}
+          onEndReached={loadMore}
+          onEndReachedThreshold={0.5}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={
+            positions.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+          }
+          ListEmptyComponent={
+            <EmptyState
+              icon={hasFiltersOrSearch ? 'search-outline' : 'file-tray-outline'}
+              title={hasFiltersOrSearch ? 'No matching stock' : 'No stock recorded yet'}
+              description={
+                hasFiltersOrSearch
+                  ? 'Try a different search, or clear the filters.'
+                  : 'Stock appears here once something has been booked in. Open a product and use Stock in.'
+              }
+              {...(hasFiltersOrSearch
+                ? {
+                    actionLabel: 'Clear filters',
+                    onAction: () => {
+                      setFilters(EMPTY_INVENTORY_FILTERS);
+                      setSearchInput('');
+                    },
+                  }
+                : {})}
+            />
+          }
+          ListFooterComponent={
+            query.isFetchingNextPage ? (
+              <View className="items-center py-6">
+                <ActivityIndicator />
+              </View>
+            ) : null
+          }
+        />
+      ) : null}
+    </View>
+  );
+}
