@@ -1,6 +1,8 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { type HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
+import { MAX_PRICE_PAISE, MIN_PRICE_PAISE } from '@/common/money';
+
 import { InventoryLocation } from '../enums/inventory-location.enum';
 import { MovementReferenceType, MovementType } from '../enums/movement-type.enum';
 import { MAX_INVENTORY_QUANTITY } from './inventory.schema';
@@ -112,6 +114,32 @@ export class InventoryMovement {
   referenceId?: Types.ObjectId;
 
   /**
+   * What one unit cost, in INTEGER PAISE, at the moment this stock arrived.
+   *
+   * Absent unless the movement had a price attached to it — which today means a
+   * purchase receipt (Phase 6). A manual stock-in has no agreed price, and
+   * inventing one from the catalog's default would put a number in the ledger
+   * that nobody actually agreed to.
+   *
+   * A SNAPSHOT, like `inventoryBefore`/`inventoryAfter`. It records what was
+   * paid for THESE units on THIS day; it is never recomputed, and it is not the
+   * product's current purchase price. Receiving deliberately does not write back
+   * to the catalog — the purchase order stays the commercial source of truth.
+   *
+   * Stored so a future weighted-average or FIFO valuation can be built from what
+   * the ledger already holds — quantity, unit cost, date and reference — rather
+   * than from a reconstruction. No cost accounting is implemented yet, and none
+   * should be inferred from this field's presence.
+   */
+  @Prop({
+    type: Number,
+    min: MIN_PRICE_PAISE,
+    max: MAX_PRICE_PAISE,
+    validate: { validator: Number.isInteger, message: 'unitCostPaise must be an integer' },
+  })
+  unitCostPaise?: number;
+
+  /**
    * The client-supplied key that made the operation replayable.
    *
    * Shared by BOTH legs of a transfer — one operation, one key, two entries —
@@ -205,8 +233,14 @@ InventoryMovementSchema.index({ company: 1, type: 1, createdAt: -1 });
 InventoryMovementSchema.index({ company: 1, performedBy: 1, createdAt: -1 });
 
 /**
- * Deliberately NOT indexed: `referenceType` / `referenceId`. Nothing populates
- * them yet, so an index on them would serve no query and cost every write.
- * Phase 6 adds `{ company, referenceType, referenceId }` when it has documents
- * to look up.
+ * "Everything that arrived against this purchase order."
+ *
+ * Added by Phase 6, exactly as the Phase 5 comment here anticipated: the index
+ * was withheld until something populated the fields, and purchase receipts now
+ * do. It serves the purchase detail screen's movement list and the ledger
+ * reconciliation that proves a receipt moved the stock it claimed to.
+ *
+ * `createdAt` completes it so the movements for one order come back in order
+ * without a sort stage.
  */
+InventoryMovementSchema.index({ company: 1, referenceType: 1, referenceId: 1, createdAt: -1 });

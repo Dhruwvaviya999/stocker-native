@@ -79,11 +79,33 @@ export const PERMISSIONS = [
   'inventory:transfer',
   'inventory:return',
 
-  // --- Declared for future phases. No endpoint serves these yet. -----------
+  // --- Suppliers (Phase 6). Served by the purchasing module. ---------------
+  'supplier:read',
+  'supplier:create',
+  'supplier:update',
+  /** Deactivates. Nothing is ever removed — a supplier with history must resolve. */
+  'supplier:delete',
+
+  // --- Purchasing (Phase 6). Served by the purchasing module. --------------
+  /**
+   * Split by OPERATION, like inventory, and for the same reason: these carry
+   * very different authority. Drafting a purchase order commits nothing;
+   * submitting it is a commercial undertaking to a supplier; RECEIVING it moves
+   * real stock.
+   *
+   * `purchase:receive` is the important one. It is the permission that lets the
+   * purchasing module call the inventory engine on the caller's behalf, so it is
+   * the single place that authority is granted — see the note on STAFF below.
+   */
   'purchase:read',
   'purchase:create',
   'purchase:update',
+  'purchase:submit',
+  'purchase:cancel',
+  'purchase:receive',
+  'purchase:history',
 
+  // --- Declared for future phases. No endpoint serves these yet. -----------
   'sale:read',
   'sale:create',
   'sale:update',
@@ -119,7 +141,18 @@ const STAFF_PERMISSIONS = permissionSet(
   'inventory:history',
   'inventory:stock_in',
   'inventory:stock_out',
+  // Sees who the company buys from, and can look up an order that is arriving.
+  // Cannot create one, and — deliberately — cannot RECEIVE one.
+  //
+  // Note the apparent asymmetry with `inventory:stock_in` above, which STAFF
+  // does hold. It is intentional. Booking loose stock in by hand is shop-floor
+  // work and is recorded as exactly that. Receiving a purchase order also
+  // settles a commercial document: it decides that what the supplier sent
+  // matches what was ordered, and closes the order. That is a supervisory
+  // judgement, so it needs somebody answerable for it.
+  'supplier:read',
   'purchase:read',
+  'purchase:history',
   'sale:read',
   'sale:create',
 );
@@ -150,8 +183,17 @@ const MANAGER_PERMISSIONS = permissionSet(
   'inventory:adjust',
   'inventory:transfer',
   'inventory:return',
+  // Owns purchasing end to end: keeps the supplier list, raises orders, commits
+  // them, cancels them, and receives the goods. Cannot DELETE a supplier —
+  // deactivating one is the reversible act, and it stays with ADMIN alongside
+  // the other catalog deletions for the same reason.
+  'supplier:create',
+  'supplier:update',
   'purchase:create',
   'purchase:update',
+  'purchase:submit',
+  'purchase:cancel',
+  'purchase:receive',
   'sale:update',
   'report:read',
 );
@@ -173,6 +215,7 @@ const ADMIN_PERMISSIONS = permissionSet(
   'category:delete',
   'brand:delete',
   'product:delete',
+  'supplier:delete',
 );
 
 /** Company-scoped grants. Reached only through an active membership. */

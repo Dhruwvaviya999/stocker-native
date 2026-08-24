@@ -173,6 +173,24 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   VARIANT_SKU_EXISTS: 'That SKU is already used by another variant.',
   VARIANT_BARCODE_EXISTS: 'That barcode is already used by another variant.',
 
+  SUPPLIER_NOT_FOUND: "We couldn't find that supplier.",
+  SUPPLIER_INACTIVE: 'That supplier is inactive. Reactivate it before placing a new order.',
+  SUPPLIER_ALREADY_EXISTS: 'A supplier with that name already exists.',
+  PURCHASE_ORDER_NOT_FOUND: "We couldn't find that purchase order.",
+  // Deliberately generic — the server's own message names the CURRENT state,
+  // which is what tells somebody whether they are too early or too late.
+  PURCHASE_ORDER_INVALID_STATUS: "That purchase order can't be changed in its current state.",
+  PURCHASE_ORDER_EMPTY: 'Add at least one item to this purchase order.',
+  PURCHASE_ORDER_NUMBER_EXISTS: 'That purchase order number is already in use. Please try again.',
+  PURCHASE_ITEM_NOT_FOUND: 'One of the lines is not part of this purchase order.',
+  PURCHASE_ITEM_DUPLICATE: 'Each item may appear only once. Combine the quantities instead.',
+  RECEIVING_INVALID_QUANTITY: 'Enter a whole number of units greater than zero.',
+  // The specific figure lives in `details`; `getPurchasingErrorMessage` renders
+  // the useful version ("Only 10 units remain to be received").
+  RECEIVING_EXCEEDS_ORDERED: 'That is more than remains to be received on this line.',
+  RECEIVING_NOT_ALLOWED: "Goods can't be received against this purchase order.",
+  RECEIVING_EMPTY: 'Enter a quantity for at least one item.',
+
   INVENTORY_NOT_FOUND: "We couldn't find that stock position.",
   // Deliberately generic. The specific figure lives in `details`, and
   // `getStockErrorMessage` in the inventory feature renders the useful version

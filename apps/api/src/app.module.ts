@@ -10,6 +10,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { PurchasingModule } from './modules/purchasing/purchasing.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -41,9 +42,12 @@ import { UsersModule } from './modules/users/users.module';
     // Order does not matter for a module that registers no APP_GUARD of its
     // own, but keeping the catalog last states the dependency direction.
     CatalogModule,
-    // Depends on the catalog and nothing else. Future purchase and sale modules
-    // will depend on THIS one rather than the reverse.
+    // Depends on the catalog and nothing else. Purchase and sale modules depend
+    // on THIS one rather than the reverse.
     InventoryModule,
+    // Depends on inventory: receiving a delivery calls the inventory engine
+    // inside the purchase transaction. Never the other way round.
+    PurchasingModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

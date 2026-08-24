@@ -19,7 +19,7 @@ import type {
   StockTransferDto,
 } from './dto/inventory-request.dto';
 import { InventoryLocation, INVENTORY_LOCATION_LABEL } from './enums/inventory-location.enum';
-import { MovementType } from './enums/movement-type.enum';
+import { MovementReferenceType, MovementType } from './enums/movement-type.enum';
 import {
   InventoryMovement,
   type InventoryMovementDocument,
@@ -53,6 +53,31 @@ export interface StockOperationOutcome {
   inventory: InventoryDocument[];
   movements: InventoryMovementDocument[];
   replayed: boolean;
+}
+
+/**
+ * What another module supplies when moving stock inside its own transaction.
+ *
+ * Distinct from the HTTP DTOs on purpose. Those describe a request a person
+ * made; this describes a stock movement a DOCUMENT caused, so it carries the
+ * reference and the agreed unit cost, and it takes an already-computed
+ * fingerprint rather than deriving one from a request body it never saw.
+ */
+export interface SessionStockInput {
+  variantId: string;
+  location: InventoryLocation;
+  /** Positive whole units. */
+  quantity: number;
+  idempotencyKey: string;
+  /** Computed by the caller over ITS request, not over this input. */
+  requestFingerprint: string;
+  reason?: string | undefined;
+  referenceType?: MovementReferenceType | undefined;
+  referenceId?: Types.ObjectId | undefined;
+  /** Integer paise. Recorded on the movement, never written back to the catalog. */
+  unitCostPaise?: number | undefined;
+  /** Pre-minted movement id, when the caller must reference it before it exists. */
+  movementId?: Types.ObjectId | undefined;
 }
 
 /** The semantic inputs a fingerprint is computed over. */
@@ -150,6 +175,80 @@ export class InventoryWriteService {
   /* ---------------------------------------------------------------------- */
   /* Public operations                                                      */
   /* ---------------------------------------------------------------------- */
+
+  /**
+   * Goods arriving, INSIDE A TRANSACTION SOMEBODY ELSE OPENED.
+   *
+   * This is the Phase 6 integration point, and the only sanctioned way for
+   * another module to move stock as part of its own unit of work. Receiving a
+   * purchase order has to update the order, write a receipt and increase stock
+   * together or not at all — so the purchasing module opens the transaction and
+   * calls this with its session.
+   *
+   * IT IS THE SAME STOCK LOGIC. `applyIncrease` and `insertMovement` are the
+   * very functions the public `receiveStock` uses, so the capacity ceiling, the
+   * upsert-on-first-stock behaviour, the before/after snapshots and the tenant
+   * check are identical. There is no second implementation to drift.
+   *
+   * WHAT IS DELIBERATELY ABSENT, and why:
+   *
+   *   - No `assertAvailable`. The caller already asserted it to open the
+   *     transaction it is handing over. Re-checking would be harmless but would
+   *     imply this method could be called without one, which it cannot.
+   *
+   *   - No `findReplay`, and no `commit`. Idempotency is enforced ONE LEVEL UP,
+   *     at the receipt document's unique key, because the receipt is the thing
+   *     the client retried. Replaying here instead would let a receipt commit
+   *     with its stock quietly skipped. The movement still carries a key and a
+   *     fingerprint — both derived from the receipt — so the ledger's own unique
+   *     index remains a backstop, and a duplicate aborts the whole transaction
+   *     rather than being swallowed.
+   *
+   * @see docs/purchasing.md — "Receiving and inventory atomicity"
+   */
+  async receiveStockInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    // Re-read in the session, so the variant is checked against the same
+    // snapshot the rest of the transaction sees — and so a variant deactivated
+    // mid-transaction cannot slip through.
+    const variant = await this.resolveVariant(context, input.variantId, session);
+    const company = new Types.ObjectId(context.id);
+
+    const position = await this.applyIncrease(
+      session,
+      company,
+      variant._id,
+      input.location,
+      input.quantity,
+    );
+
+    const after = position.quantity;
+    const before = after - input.quantity;
+
+    const movement = await this.insertMovement(session, {
+      company,
+      variant: variant._id,
+      type: MovementType.PURCHASE,
+      quantity: input.quantity,
+      location: input.location,
+      inventoryBefore: before,
+      inventoryAfter: after,
+      idempotencyKey: input.idempotencyKey,
+      requestFingerprint: input.requestFingerprint,
+      reason: input.reason,
+      performedBy: new Types.ObjectId(actor.id),
+      referenceType: input.referenceType,
+      referenceId: input.referenceId,
+      unitCostPaise: input.unitCostPaise,
+      _id: input.movementId,
+    });
+
+    return { inventory: [position], movements: [movement], replayed: false };
+  }
 
   /** Goods arriving. Creates the position if this is the first stock there. */
   async receiveStock(
@@ -637,6 +736,7 @@ export class InventoryWriteService {
   private async resolveVariant(
     context: CompanyContext,
     variantId: string,
+    session?: ClientSession,
   ): Promise<ProductVariantDocument> {
     if (!Types.ObjectId.isValid(variantId)) {
       throw new AppException(
@@ -646,9 +746,14 @@ export class InventoryWriteService {
       );
     }
 
-    const variant = await this.variantModel
-      .findOne({ _id: new Types.ObjectId(variantId), company: new Types.ObjectId(context.id) })
-      .exec();
+    const query = this.variantModel.findOne({
+      _id: new Types.ObjectId(variantId),
+      company: new Types.ObjectId(context.id),
+    });
+    // Read inside the caller's transaction when there is one, so the check and
+    // the write it guards see the same snapshot.
+    if (session !== undefined) query.session(session);
+    const variant = await query.exec();
 
     if (variant === null) {
       throw new AppException(
@@ -778,13 +883,24 @@ export class InventoryWriteService {
       inventoryAfter: number;
       idempotencyKey: string;
       requestFingerprint: string;
-      reason?: string;
+      reason?: string | undefined;
       performedBy: Types.ObjectId;
+      referenceType?: MovementReferenceType | undefined;
+      referenceId?: Types.ObjectId | undefined;
+      unitCostPaise?: number | undefined;
+      /**
+       * Pre-minted by the caller, so a document that must REFERENCE this
+       * movement can be written before the movement itself exists. Phase 6's
+       * purchase receipt does exactly that: inserting it first is what makes its
+       * unique idempotency key abort a duplicate delivery before any stock moves.
+       */
+      _id?: Types.ObjectId | undefined;
     },
   ): Promise<InventoryMovementDocument> {
     const [created] = await this.movementModel.create(
       [
         {
+          ...(fields._id === undefined ? {} : { _id: fields._id }),
           company: fields.company,
           variant: fields.variant,
           type: fields.type,
@@ -799,6 +915,11 @@ export class InventoryWriteService {
           requestFingerprint: fields.requestFingerprint,
           ...(fields.reason === undefined ? {} : { reason: fields.reason }),
           performedBy: fields.performedBy,
+          // Omitted rather than stored as null when absent: a manual movement
+          // has no source document, and the ABSENCE is what marks it as one.
+          ...(fields.referenceType === undefined ? {} : { referenceType: fields.referenceType }),
+          ...(fields.referenceId === undefined ? {} : { referenceId: fields.referenceId }),
+          ...(fields.unitCostPaise === undefined ? {} : { unitCostPaise: fields.unitCostPaise }),
         },
       ],
       { session },
