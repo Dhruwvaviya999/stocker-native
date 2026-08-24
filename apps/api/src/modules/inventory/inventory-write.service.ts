@@ -1,0 +1,817 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { createHash } from 'node:crypto';
+import { Model, Types, type ClientSession } from 'mongoose';
+
+import { AppException, ErrorCode } from '@/common';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import {
+  ProductVariant,
+  type ProductVariantDocument,
+} from '@/modules/catalog/schemas/product-variant.schema';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
+
+import type {
+  StockAdjustmentDto,
+  StockInDto,
+  StockOutDto,
+  StockReturnDto,
+  StockTransferDto,
+} from './dto/inventory-request.dto';
+import { InventoryLocation, INVENTORY_LOCATION_LABEL } from './enums/inventory-location.enum';
+import { MovementType } from './enums/movement-type.enum';
+import {
+  InventoryMovement,
+  type InventoryMovementDocument,
+} from './schemas/inventory-movement.schema';
+import {
+  Inventory,
+  MAX_INVENTORY_QUANTITY,
+  type InventoryDocument,
+} from './schemas/inventory.schema';
+import { TransactionService } from './transaction.service';
+
+const DUPLICATE_KEY_ERROR_CODE = 11000;
+
+const VARIANT_NOT_FOUND_MESSAGE = 'Product variant not found.';
+const VARIANT_INACTIVE_MESSAGE =
+  'This variant is inactive and cannot take new stock movements.';
+const SAME_LOCATION_MESSAGE = 'Choose two different locations for a transfer.';
+const KEY_REUSED_MESSAGE =
+  'This idempotency key was already used for a different operation. Use a new key.';
+const CAPACITY_MESSAGE = `A single stock position cannot exceed ${String(MAX_INVENTORY_QUANTITY)} units.`;
+const STALE_COUNT_MESSAGE =
+  'The stock changed while you were counting. Reload and count again.';
+
+/**
+ * What a completed (or replayed) stock operation produced.
+ *
+ * Documents rather than views: the controller projects, so the service stays
+ * usable by Phase 6 and 7 without them having to go through a wire shape.
+ */
+export interface StockOperationOutcome {
+  inventory: InventoryDocument[];
+  movements: InventoryMovementDocument[];
+  replayed: boolean;
+}
+
+/** The semantic inputs a fingerprint is computed over. */
+interface OperationIdentity {
+  operation: string;
+  variant: string;
+  quantity?: number;
+  physicalQuantity?: number;
+  location?: InventoryLocation;
+  fromLocation?: InventoryLocation;
+  toLocation?: InventoryLocation;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isDuplicateKeyError(value: unknown): boolean {
+  return isRecord(value) && value['code'] === DUPLICATE_KEY_ERROR_CODE;
+}
+
+/**
+ * A stable digest of what the caller asked for.
+ *
+ * Key ordering is fixed by listing the fields explicitly rather than by
+ * serialising the DTO, because `JSON.stringify` follows insertion order and two
+ * requests that differ only in the order their JSON arrived would otherwise
+ * fingerprint differently — turning a legitimate retry into a false conflict.
+ *
+ * `reason` is deliberately EXCLUDED. It is a human note, not part of what the
+ * operation does, and a client that retried with a tidied-up wording should get
+ * its replay rather than a rejection.
+ */
+function fingerprint(identity: OperationIdentity): string {
+  const canonical = [
+    identity.operation,
+    identity.variant,
+    identity.quantity ?? '',
+    identity.physicalQuantity ?? '',
+    identity.location ?? '',
+    identity.fromLocation ?? '',
+    identity.toLocation ?? '',
+  ].join('|');
+
+  return createHash('sha256').update(canonical).digest('hex');
+}
+
+/**
+ * THE authoritative owner of every stock transition.
+ *
+ * Nothing else in the application changes a quantity. There is no
+ * `PATCH /inventory/:id`, and future Purchase and Sale modules will call the
+ * five methods below rather than touching the collections — that is the whole
+ * reason the stock arithmetic lives in one place. Section 78 names the contract:
+ *
+ *   receiveStock   goods in            (PURCHASE)
+ *   issueStock     goods out           (SALE)
+ *   returnStock    goods back in       (RETURN)
+ *   adjustStock    correct to a count  (ADJUSTMENT)
+ *   transferStock  move between places (TRANSFER_OUT + TRANSFER_IN)
+ *
+ * THREE PROPERTIES HOLD FOR ALL OF THEM.
+ *
+ * 1. ATOMIC. Every operation runs inside a MongoDB transaction, so the position
+ *    and its ledger entry commit together or not at all. Without a
+ *    transaction-capable deployment the operation is REFUSED rather than
+ *    half-applied — see TransactionService for why there is no compensating
+ *    fallback.
+ *
+ * 2. CONCURRENCY-SAFE. Stock is never read, tested and then written. A decrease
+ *    is a single conditional update whose filter carries the guard
+ *    (`quantity: { $gte: n }`), so two people selling the last five units
+ *    cannot both succeed: one update matches, the other does not, and the loser
+ *    is told there is not enough stock. The transaction retries write conflicts
+ *    and the filter is re-evaluated on each attempt.
+ *
+ * 3. IDEMPOTENT. Every operation carries a client key. A repeat with the same
+ *    key and the same payload replays the original result without touching
+ *    stock; a repeat with a different payload is refused.
+ *
+ * @see docs/inventory.md
+ */
+@Injectable()
+export class InventoryWriteService {
+  constructor(
+    @InjectModel(Inventory.name)
+    private readonly inventoryModel: Model<InventoryDocument>,
+    @InjectModel(InventoryMovement.name)
+    private readonly movementModel: Model<InventoryMovementDocument>,
+    @InjectModel(ProductVariant.name)
+    private readonly variantModel: Model<ProductVariantDocument>,
+    private readonly transactions: TransactionService,
+  ) {}
+
+  /* ---------------------------------------------------------------------- */
+  /* Public operations                                                      */
+  /* ---------------------------------------------------------------------- */
+
+  /** Goods arriving. Creates the position if this is the first stock there. */
+  async receiveStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockInDto,
+  ): Promise<StockOperationOutcome> {
+    return this.runSingleLocation(context, actor, {
+      type: MovementType.PURCHASE,
+      operation: 'stock-in',
+      variantId: dto.variant,
+      location: dto.location,
+      delta: dto.quantity,
+      idempotencyKey: dto.idempotencyKey,
+      ...(dto.reason === undefined ? {} : { reason: dto.reason }),
+      identity: {
+        operation: 'stock-in',
+        variant: dto.variant,
+        quantity: dto.quantity,
+        location: dto.location,
+      },
+    });
+  }
+
+  /** Goods leaving. Refuses rather than going negative. */
+  async issueStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockOutDto,
+  ): Promise<StockOperationOutcome> {
+    return this.runSingleLocation(context, actor, {
+      type: MovementType.SALE,
+      operation: 'stock-out',
+      variantId: dto.variant,
+      location: dto.location,
+      delta: -dto.quantity,
+      idempotencyKey: dto.idempotencyKey,
+      ...(dto.reason === undefined ? {} : { reason: dto.reason }),
+      identity: {
+        operation: 'stock-out',
+        variant: dto.variant,
+        quantity: dto.quantity,
+        location: dto.location,
+      },
+    });
+  }
+
+  /** Goods coming back. Same shape as a receipt, different cause. */
+  async returnStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockReturnDto,
+  ): Promise<StockOperationOutcome> {
+    return this.runSingleLocation(context, actor, {
+      type: MovementType.RETURN,
+      operation: 'return',
+      variantId: dto.variant,
+      location: dto.location,
+      delta: dto.quantity,
+      idempotencyKey: dto.idempotencyKey,
+      ...(dto.reason === undefined ? {} : { reason: dto.reason }),
+      identity: {
+        operation: 'return',
+        variant: dto.variant,
+        quantity: dto.quantity,
+        location: dto.location,
+      },
+    });
+  }
+
+  /**
+   * Corrects a position to a counted quantity.
+   *
+   * The DELTA IS COMPUTED SERVER-SIDE from the count and the quantity found at
+   * that moment, so a sale landing between the count and the confirmation cannot
+   * turn a correct count into a wrong adjustment. `expectedQuantity`, when
+   * supplied, additionally refuses the whole thing if the figure the counter was
+   * looking at is no longer current.
+   *
+   * A zero delta is ALLOWED and recorded. "Counted, and it matched" is evidence
+   * the count happened, which is exactly what an audit wants; dropping it would
+   * make a verified shelf indistinguishable from one nobody checked.
+   */
+  async adjustStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockAdjustmentDto,
+  ): Promise<StockOperationOutcome> {
+    this.transactions.assertAvailable();
+
+    const identity: OperationIdentity = {
+      operation: 'adjustment',
+      variant: dto.variant,
+      physicalQuantity: dto.physicalQuantity,
+      location: dto.location,
+    };
+    const digest = fingerprint(identity);
+
+    const replay = await this.findReplay(context, dto.idempotencyKey, digest);
+    if (replay !== null) {
+      return replay;
+    }
+
+    const variant = await this.resolveVariant(context, dto.variant);
+    const company = new Types.ObjectId(context.id);
+
+    return this.commit(context, dto.idempotencyKey, digest, async (session) => {
+      const existing = await this.inventoryModel
+        .findOne({ company, variant: variant._id, location: dto.location })
+        .session(session)
+        .exec();
+
+      const before = existing?.quantity ?? 0;
+
+      // A compare-and-set on what the counter was shown. Not a concurrency
+      // guard — the transaction is that — but a guard on the HUMAN's premise.
+      if (dto.expectedQuantity !== undefined && dto.expectedQuantity !== before) {
+        throw new AppException(
+          ErrorCode.INVENTORY_CONFLICT,
+          STALE_COUNT_MESSAGE,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const after = dto.physicalQuantity;
+      const delta = after - before;
+
+      await this.inventoryModel
+        .updateOne(
+          { company, variant: variant._id, location: dto.location },
+          { $set: { quantity: after } },
+          { upsert: true, session },
+        )
+        .exec();
+
+      const movement = await this.insertMovement(session, {
+        company,
+        variant: variant._id,
+        // Signed: the sign IS the meaning of an adjustment.
+        type: MovementType.ADJUSTMENT,
+        quantity: delta,
+        location: dto.location,
+        inventoryBefore: before,
+        inventoryAfter: after,
+        idempotencyKey: dto.idempotencyKey,
+        requestFingerprint: digest,
+        reason: dto.reason,
+        performedBy: new Types.ObjectId(actor.id),
+      });
+
+      const position = await this.readPosition(session, company, variant._id, dto.location);
+      return { inventory: position === null ? [] : [position], movements: [movement] };
+    });
+  }
+
+  /**
+   * Moves stock between two locations.
+   *
+   * FOUR WRITES THAT MUST ALL LAND: source down, destination up, and a ledger
+   * entry for each leg. This is the operation that makes a transaction
+   * non-negotiable — a source decremented without its destination credited is
+   * stock that has silently ceased to exist, and nothing would notice until
+   * somebody counted the shelf.
+   */
+  async transferStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockTransferDto,
+  ): Promise<StockOperationOutcome> {
+    if (dto.fromLocation === dto.toLocation) {
+      // Refused before anything else: a transfer to the same place changes
+      // nothing, and recording two ledger entries for it would put noise in the
+      // history that an auditor then has to explain away.
+      throw new AppException(
+        ErrorCode.SAME_LOCATION_TRANSFER,
+        SAME_LOCATION_MESSAGE,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    this.transactions.assertAvailable();
+
+    const identity: OperationIdentity = {
+      operation: 'transfer',
+      variant: dto.variant,
+      quantity: dto.quantity,
+      fromLocation: dto.fromLocation,
+      toLocation: dto.toLocation,
+    };
+    const digest = fingerprint(identity);
+
+    const replay = await this.findReplay(context, dto.idempotencyKey, digest);
+    if (replay !== null) {
+      return replay;
+    }
+
+    const variant = await this.resolveVariant(context, dto.variant);
+    const company = new Types.ObjectId(context.id);
+
+    return this.commit(context, dto.idempotencyKey, digest, async (session) => {
+      // Source first, and CONDITIONALLY: the `$gte` guard in the filter is what
+      // makes an over-transfer impossible rather than merely unlikely.
+      const source = await this.inventoryModel
+        .findOneAndUpdate(
+          {
+            company,
+            variant: variant._id,
+            location: dto.fromLocation,
+            quantity: { $gte: dto.quantity },
+          },
+          { $inc: { quantity: -dto.quantity } },
+          { returnDocument: 'after', session },
+        )
+        .exec();
+
+      if (source === null) {
+        // Either no position at all or not enough in it. Read it to say which,
+        // and how much there actually is.
+        await this.throwInsufficientStock(session, company, variant._id, dto.fromLocation, dto.quantity);
+      }
+
+      const sourceAfter = source?.quantity ?? 0;
+      const sourceBefore = sourceAfter + dto.quantity;
+
+      const destination = await this.inventoryModel
+        .findOneAndUpdate(
+          { company, variant: variant._id, location: dto.toLocation },
+          { $inc: { quantity: dto.quantity } },
+          { upsert: true, returnDocument: 'after', session },
+        )
+        .exec();
+
+      const destinationAfter = destination?.quantity ?? dto.quantity;
+      const destinationBefore = destinationAfter - dto.quantity;
+
+      // Checked AFTER the increment because the transaction makes it free to be
+      // wrong here: throwing aborts everything, including the source decrement.
+      this.assertWithinCapacity(destinationAfter);
+
+      const outMovement = await this.insertMovement(session, {
+        company,
+        variant: variant._id,
+        type: MovementType.TRANSFER_OUT,
+        quantity: dto.quantity,
+        location: dto.fromLocation,
+        counterpartLocation: dto.toLocation,
+        inventoryBefore: sourceBefore,
+        inventoryAfter: sourceAfter,
+        idempotencyKey: dto.idempotencyKey,
+        requestFingerprint: digest,
+        reason: dto.reason,
+        performedBy: new Types.ObjectId(actor.id),
+      });
+
+      const inMovement = await this.insertMovement(session, {
+        company,
+        variant: variant._id,
+        type: MovementType.TRANSFER_IN,
+        quantity: dto.quantity,
+        location: dto.toLocation,
+        counterpartLocation: dto.fromLocation,
+        inventoryBefore: destinationBefore,
+        inventoryAfter: destinationAfter,
+        idempotencyKey: dto.idempotencyKey,
+        requestFingerprint: digest,
+        reason: dto.reason,
+        performedBy: new Types.ObjectId(actor.id),
+      });
+
+      const [sourcePosition, destinationPosition] = await Promise.all([
+        this.readPosition(session, company, variant._id, dto.fromLocation),
+        this.readPosition(session, company, variant._id, dto.toLocation),
+      ]);
+
+      return {
+        // Source first — the order the transfer reads in.
+        inventory: [sourcePosition, destinationPosition].filter(
+          (entry): entry is InventoryDocument => entry !== null,
+        ),
+        movements: [outMovement, inMovement],
+      };
+    });
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Internals                                                             */
+  /* ---------------------------------------------------------------------- */
+
+  private async runSingleLocation(
+    context: CompanyContext,
+    actor: AuthUser,
+    operation: {
+      type: MovementType;
+      operation: string;
+      variantId: string;
+      location: InventoryLocation;
+      /** Positive to add, negative to remove. */
+      delta: number;
+      idempotencyKey: string;
+      reason?: string;
+      identity: OperationIdentity;
+    },
+  ): Promise<StockOperationOutcome> {
+    this.transactions.assertAvailable();
+
+    const digest = fingerprint(operation.identity);
+
+    const replay = await this.findReplay(context, operation.idempotencyKey, digest);
+    if (replay !== null) {
+      return replay;
+    }
+
+    const variant = await this.resolveVariant(context, operation.variantId);
+    const company = new Types.ObjectId(context.id);
+    const magnitude = Math.abs(operation.delta);
+
+    return this.commit(context, operation.idempotencyKey, digest, async (session) => {
+      const position =
+        operation.delta > 0
+          ? await this.applyIncrease(session, company, variant._id, operation.location, magnitude)
+          : await this.applyDecrease(session, company, variant._id, operation.location, magnitude);
+
+      const after = position.quantity;
+      const before = after - operation.delta;
+
+      const movement = await this.insertMovement(session, {
+        company,
+        variant: variant._id,
+        type: operation.type,
+        // POSITIVE for everything except an adjustment; direction comes from
+        // the type, so the ledger never mixes two sign conventions.
+        quantity: magnitude,
+        location: operation.location,
+        inventoryBefore: before,
+        inventoryAfter: after,
+        idempotencyKey: operation.idempotencyKey,
+        requestFingerprint: digest,
+        reason: operation.reason,
+        performedBy: new Types.ObjectId(actor.id),
+      });
+
+      return { inventory: [position], movements: [movement] };
+    });
+  }
+
+  /**
+   * Adds stock, creating the position if it does not exist.
+   *
+   * The upsert is what makes a first-ever stock-in work without a provisioning
+   * step, and the unique index on `(company, variant, location)` is what makes
+   * two concurrent first-ever stock-ins collapse into one row incremented twice
+   * rather than two rows each holding half.
+   */
+  private async applyIncrease(
+    session: ClientSession,
+    company: Types.ObjectId,
+    variant: Types.ObjectId,
+    location: InventoryLocation,
+    quantity: number,
+  ): Promise<InventoryDocument> {
+    const updated = await this.inventoryModel
+      .findOneAndUpdate(
+        { company, variant, location },
+        { $inc: { quantity } },
+        { upsert: true, returnDocument: 'after', session },
+      )
+      .exec();
+
+    if (updated === null) {
+      throw new AppException(
+        ErrorCode.INVENTORY_NOT_FOUND,
+        'The stock position could not be created.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    this.assertWithinCapacity(updated.quantity);
+    return updated;
+  }
+
+  /**
+   * Removes stock, or refuses.
+   *
+   * THE CONCURRENCY-CRITICAL PRIMITIVE. The guard lives in the FILTER, so the
+   * database decides whether there is enough — the code never reads a quantity,
+   * decides, and then writes. Two concurrent requests for the last five units
+   * therefore cannot both match, and no interleaving produces a negative
+   * quantity.
+   *
+   * A `null` result means "not enough", and the stock is NOT clamped to zero:
+   * silently shipping four when five were asked for would hide a real shortage.
+   */
+  private async applyDecrease(
+    session: ClientSession,
+    company: Types.ObjectId,
+    variant: Types.ObjectId,
+    location: InventoryLocation,
+    quantity: number,
+  ): Promise<InventoryDocument> {
+    const updated = await this.inventoryModel
+      .findOneAndUpdate(
+        { company, variant, location, quantity: { $gte: quantity } },
+        { $inc: { quantity: -quantity } },
+        { returnDocument: 'after', session },
+      )
+      .exec();
+
+    if (updated === null) {
+      await this.throwInsufficientStock(session, company, variant, location, quantity);
+    }
+
+    // `throwInsufficientStock` always throws; this satisfies the type.
+    return updated as InventoryDocument;
+  }
+
+  /**
+   * Reports a shortage with the figure the caller needs to act on.
+   *
+   * Read inside the same transaction, so the number quoted is the one the
+   * refusal was actually based on rather than whatever the position drifted to
+   * afterwards.
+   */
+  private async throwInsufficientStock(
+    session: ClientSession,
+    company: Types.ObjectId,
+    variant: Types.ObjectId,
+    location: InventoryLocation,
+    requested: number,
+  ): Promise<never> {
+    const position = await this.inventoryModel
+      .findOne({ company, variant, location })
+      .session(session)
+      .exec();
+
+    const available = position?.quantity ?? 0;
+
+    throw new AppException(
+      ErrorCode.INSUFFICIENT_STOCK,
+      `Only ${String(available)} available at ${INVENTORY_LOCATION_LABEL[location]}.`,
+      HttpStatus.CONFLICT,
+      [
+        {
+          field: 'quantity',
+          constraints: [
+            `requested ${String(requested)}`,
+            `available ${String(available)}`,
+            `location ${location}`,
+          ],
+        },
+      ],
+    );
+  }
+
+  private assertWithinCapacity(quantity: number): void {
+    if (quantity > MAX_INVENTORY_QUANTITY) {
+      throw new AppException(
+        ErrorCode.INSUFFICIENT_STOCK,
+        CAPACITY_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  private async readPosition(
+    session: ClientSession,
+    company: Types.ObjectId,
+    variant: Types.ObjectId,
+    location: InventoryLocation,
+  ): Promise<InventoryDocument | null> {
+    return this.inventoryModel
+      .findOne({ company, variant, location })
+      .session(session)
+      .exec();
+  }
+
+  /**
+   * Resolves the variant SCOPED TO THE CALLER'S COMPANY.
+   *
+   * This is where cross-tenant stock movement is stopped: a variant id from
+   * another company is simply not found here, whatever the client claimed, so
+   * the operation never reaches the inventory collection. It reads as "not
+   * found" rather than "forbidden" because distinguishing them would confirm
+   * that another tenant holds that id.
+   */
+  private async resolveVariant(
+    context: CompanyContext,
+    variantId: string,
+  ): Promise<ProductVariantDocument> {
+    if (!Types.ObjectId.isValid(variantId)) {
+      throw new AppException(
+        ErrorCode.VARIANT_NOT_FOUND,
+        VARIANT_NOT_FOUND_MESSAGE,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const variant = await this.variantModel
+      .findOne({ _id: new Types.ObjectId(variantId), company: new Types.ObjectId(context.id) })
+      .exec();
+
+    if (variant === null) {
+      throw new AppException(
+        ErrorCode.VARIANT_NOT_FOUND,
+        VARIANT_NOT_FOUND_MESSAGE,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (!variant.isActive) {
+      // Retired variants keep their history and their existing stock; they just
+      // stop accepting new movements. Correcting an old position is still
+      // possible through an adjustment, which is the point of the distinction.
+      throw new AppException(
+        ErrorCode.VARIANT_INACTIVE,
+        VARIANT_INACTIVE_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    return variant;
+  }
+
+  /**
+   * Looks for a previous operation under this key.
+   *
+   * Runs BEFORE the transaction, because a replay is a pure read and there is no
+   * reason to open a transaction to discover that nothing needs doing. The race
+   * — two identical requests neither of which can see the other — is settled by
+   * the unique index inside `commit`.
+   *
+   * Returns `null` when the key is unused. Throws when it was used for something
+   * else, which is the section 18 requirement: a key identifies ONE operation,
+   * and reusing it for another is a client bug worth surfacing rather than
+   * quietly obeying.
+   */
+  private async findReplay(
+    context: CompanyContext,
+    idempotencyKey: string,
+    digest: string,
+  ): Promise<StockOperationOutcome | null> {
+    const existing = await this.movementModel
+      .find({ company: new Types.ObjectId(context.id), idempotencyKey })
+      .sort({ createdAt: 1, _id: 1 })
+      .exec();
+
+    if (existing.length === 0) {
+      return null;
+    }
+
+    const mismatch = existing.some((movement) => movement.requestFingerprint !== digest);
+    if (mismatch) {
+      throw new AppException(
+        ErrorCode.IDEMPOTENCY_KEY_REUSED,
+        KEY_REUSED_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    // The CURRENT positions, not the historical ones. A client that has just
+    // retried needs to know what is true now; the original entries below say
+    // what the operation did.
+    const locations = [
+      ...new Set(existing.map((movement) => movement.location)),
+    ];
+    const inventory = await this.inventoryModel
+      .find({
+        company: existing[0]!.company,
+        variant: existing[0]!.variant,
+        location: { $in: locations },
+      })
+      .exec();
+
+    return { inventory, movements: existing, replayed: true };
+  }
+
+  /**
+   * Runs the operation in a transaction, turning a lost idempotency race into a
+   * replay.
+   *
+   * The duplicate-key error can only come from the unique index on
+   * `(company, idempotencyKey, type)`, which means another request committed
+   * this exact operation while this one was in flight. That is not a failure —
+   * it is idempotency working — so the winner's result is read back and
+   * returned. If the fingerprints turn out to differ, `findReplay` raises the
+   * reuse conflict instead.
+   */
+  private async commit(
+    context: CompanyContext,
+    idempotencyKey: string,
+    digest: string,
+    work: (
+      session: ClientSession,
+    ) => Promise<{ inventory: InventoryDocument[]; movements: InventoryMovementDocument[] }>,
+  ): Promise<StockOperationOutcome> {
+    try {
+      const result = await this.transactions.run(work);
+      return { ...result, replayed: false };
+    } catch (error: unknown) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+
+      // The re-read is scoped to the CALLER'S company, like every other read
+      // here. Two tenants may legitimately choose the same key, and resolving
+      // the company from whichever document happened to match would let one
+      // company's retry replay the other's operation.
+      const replay = await this.findReplay(context, idempotencyKey, digest);
+      if (replay === null) {
+        // The duplicate came from some other unique index, not idempotency.
+        throw error;
+      }
+      return replay;
+    }
+  }
+
+  private async insertMovement(
+    session: ClientSession,
+    fields: {
+      company: Types.ObjectId;
+      variant: Types.ObjectId;
+      type: MovementType;
+      quantity: number;
+      location: InventoryLocation;
+      counterpartLocation?: InventoryLocation;
+      inventoryBefore: number;
+      inventoryAfter: number;
+      idempotencyKey: string;
+      requestFingerprint: string;
+      reason?: string;
+      performedBy: Types.ObjectId;
+    },
+  ): Promise<InventoryMovementDocument> {
+    const [created] = await this.movementModel.create(
+      [
+        {
+          company: fields.company,
+          variant: fields.variant,
+          type: fields.type,
+          quantity: fields.quantity,
+          location: fields.location,
+          ...(fields.counterpartLocation === undefined
+            ? {}
+            : { counterpartLocation: fields.counterpartLocation }),
+          inventoryBefore: fields.inventoryBefore,
+          inventoryAfter: fields.inventoryAfter,
+          idempotencyKey: fields.idempotencyKey,
+          requestFingerprint: fields.requestFingerprint,
+          ...(fields.reason === undefined ? {} : { reason: fields.reason }),
+          performedBy: fields.performedBy,
+        },
+      ],
+      { session },
+    );
+
+    if (created === undefined) {
+      throw new AppException(
+        ErrorCode.INTERNAL_SERVER_ERROR,
+        'The movement could not be recorded.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
+    return created;
+  }
+}

@@ -15,8 +15,10 @@ import { z } from 'zod';
  */
 export const API_ERROR_CODES = [
   // Must stay in step with the API's `ErrorCode` enum
-  // (apps/api/src/common/enums/error-code.enum.ts) — a code the server can emit
-  // but this list omits fails the envelope schema and degrades to UNKNOWN.
+  // (apps/api/src/common/enums/error-code.enum.ts). A code the server can emit
+  // but this list omits fails the envelope schema, and the error then degrades
+  // to whatever its HTTP status implies — so an omission is not a crash, it is
+  // a specific message quietly replaced by a vague one.
   'VALIDATION_ERROR',
   'BAD_REQUEST',
   'UNAUTHORIZED',
@@ -27,6 +29,49 @@ export const API_ERROR_CODES = [
   'RATE_LIMITED',
   'INTERNAL_SERVER_ERROR',
   'SERVICE_UNAVAILABLE',
+
+  // Authentication. More specific than the status on purpose: AUTH_TOKEN_EXPIRED
+  // means "refresh and retry" while AUTH_UNAUTHORIZED means "sign in again",
+  // even though both arrive as 401.
+  'AUTH_INVALID_CREDENTIALS',
+  'AUTH_UNAUTHORIZED',
+  'AUTH_TOKEN_EXPIRED',
+  'AUTH_REFRESH_INVALID',
+  'AUTH_ACCOUNT_DISABLED',
+  'AUTH_EMAIL_EXISTS',
+
+  // Tenancy and authorisation.
+  'COMPANY_NOT_FOUND',
+  'COMPANY_INACTIVE',
+  'COMPANY_ACCESS_DENIED',
+  'COMPANY_SLUG_EXISTS',
+  'MEMBERSHIP_NOT_FOUND',
+  'MEMBERSHIP_INACTIVE',
+  'MEMBERSHIP_ALREADY_EXISTS',
+  'PERMISSION_DENIED',
+
+  // Catalog.
+  'CATEGORY_NOT_FOUND',
+  'CATEGORY_ALREADY_EXISTS',
+  'CATEGORY_INACTIVE',
+  'BRAND_NOT_FOUND',
+  'BRAND_ALREADY_EXISTS',
+  'BRAND_INACTIVE',
+  'PRODUCT_NOT_FOUND',
+  'PRODUCT_ALREADY_EXISTS',
+  'VARIANT_NOT_FOUND',
+  'VARIANT_SKU_EXISTS',
+  'VARIANT_BARCODE_EXISTS',
+
+  // Inventory.
+  'INVENTORY_NOT_FOUND',
+  'INSUFFICIENT_STOCK',
+  'VARIANT_INACTIVE',
+  'SAME_LOCATION_TRANSFER',
+  'IDEMPOTENCY_KEY_REUSED',
+  'INVENTORY_CONFLICT',
+  'TRANSACTION_UNAVAILABLE',
+
   // Client-side only — produced by `normalizeError`, never by the server.
   'NETWORK_ERROR',
   'TIMEOUT',

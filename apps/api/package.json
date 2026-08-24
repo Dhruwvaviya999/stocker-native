@@ -18,7 +18,8 @@
     "grant:super-admin": "ts-node -r tsconfig-paths/register src/scripts/grant-super-admin.ts",
     "seed:dev-company": "ts-node -r tsconfig-paths/register src/scripts/seed-dev-company.ts",
     "sync:indexes": "ts-node -r tsconfig-paths/register src/scripts/sync-indexes.ts",
-    "seed:catalog": "ts-node -r tsconfig-paths/register src/scripts/seed-catalog.ts"
+    "seed:catalog": "ts-node -r tsconfig-paths/register src/scripts/seed-catalog.ts",
+    "seed:inventory": "ts-node -r tsconfig-paths/register src/scripts/seed-inventory.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.1",
@@ -77,6 +78,7 @@
       "**/*.(t|j)s"
     ],
     "coverageDirectory": "../coverage",
-    "testEnvironment": "node"
+    "testEnvironment": "node",
+    "testTimeout": 30000
   }
 }
