@@ -102,6 +102,51 @@ export enum ErrorCode {
   IDEMPOTENCY_KEY_REUSED = 'IDEMPOTENCY_KEY_REUSED',
   INVENTORY_CONFLICT = 'INVENTORY_CONFLICT',
   TRANSACTION_UNAVAILABLE = 'TRANSACTION_UNAVAILABLE',
+
+  /**
+   * Suppliers.
+   *
+   * SUPPLIER_INACTIVE is separate from SUPPLIER_NOT_FOUND for the same reason
+   * the catalog separates them: a deactivated supplier still exists and its
+   * historical purchase orders still resolve, it just cannot take new ones.
+   * Collapsing the two would tell somebody to go looking for a record that is
+   * sitting right there.
+   */
+  SUPPLIER_NOT_FOUND = 'SUPPLIER_NOT_FOUND',
+  SUPPLIER_INACTIVE = 'SUPPLIER_INACTIVE',
+  SUPPLIER_ALREADY_EXISTS = 'SUPPLIER_ALREADY_EXISTS',
+
+  /**
+   * Purchase orders.
+   *
+   * PURCHASE_ORDER_INVALID_STATUS carries the state machine's refusals: submit
+   * on something already ordered, cancel on something already received, edit on
+   * anything past DRAFT. It names the CURRENT state in its message so the caller
+   * can tell "you are too late" from "you are too early".
+   *
+   * There is deliberately no PURCHASE_ORDER_ACCESS_DENIED. A purchase order in
+   * another company answers NOT_FOUND, because every query is scoped to the
+   * caller's company and a distinct "exists but not yours" would confirm that
+   * another tenant holds that id.
+   */
+  PURCHASE_ORDER_NOT_FOUND = 'PURCHASE_ORDER_NOT_FOUND',
+  PURCHASE_ORDER_INVALID_STATUS = 'PURCHASE_ORDER_INVALID_STATUS',
+  PURCHASE_ORDER_EMPTY = 'PURCHASE_ORDER_EMPTY',
+  PURCHASE_ORDER_NUMBER_EXISTS = 'PURCHASE_ORDER_NUMBER_EXISTS',
+  PURCHASE_ITEM_NOT_FOUND = 'PURCHASE_ITEM_NOT_FOUND',
+  PURCHASE_ITEM_DUPLICATE = 'PURCHASE_ITEM_DUPLICATE',
+
+  /**
+   * Receiving.
+   *
+   * RECEIVING_EXCEEDS_ORDERED is the one clients act on most, and like
+   * INSUFFICIENT_STOCK it carries the remaining quantity in `details` so a UI
+   * can say "only 10 units remain to be received" rather than a bare refusal.
+   */
+  RECEIVING_INVALID_QUANTITY = 'RECEIVING_INVALID_QUANTITY',
+  RECEIVING_EXCEEDS_ORDERED = 'RECEIVING_EXCEEDS_ORDERED',
+  RECEIVING_NOT_ALLOWED = 'RECEIVING_NOT_ALLOWED',
+  RECEIVING_EMPTY = 'RECEIVING_EMPTY',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([

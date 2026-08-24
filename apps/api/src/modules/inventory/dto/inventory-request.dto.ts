@@ -31,6 +31,24 @@ const MAX_SEARCH_LENGTH = 120;
 const IDEMPOTENCY_KEY_MESSAGE =
   'Idempotency key must be 8 to 128 characters of letters, digits, hyphens or underscores.';
 
+/**
+ * Rejects keys in a namespace the SERVER mints.
+ *
+ * A purchase receipt derives its ledger keys as `rcpt_<receiptId>_<lineId>`, and
+ * those land in the same `(company, idempotencyKey, type)` space as the keys
+ * clients post here — both write movements of type PURCHASE. Without this guard
+ * a caller could send a key shaped like a receipt's, and either collide with a
+ * real delivery's movement or occupy a key a future one needs.
+ *
+ * Expressed as a NEGATIVE lookahead so the validator passes everything except
+ * the reserved shape, and stated as an allowlist of one prefix rather than a
+ * general rule, so adding a second server namespace is a visible edit here.
+ */
+const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_)/i;
+
+const RESERVED_KEY_MESSAGE =
+  'Idempotency keys beginning with "rcpt_" are reserved for purchase receipts. Use a different key.';
+
 function trimmed({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
@@ -83,6 +101,9 @@ export abstract class StockOperationDto {
   @MinLength(IDEMPOTENCY_KEY_MIN_LENGTH)
   @MaxLength(IDEMPOTENCY_KEY_MAX_LENGTH)
   @Matches(IDEMPOTENCY_KEY_PATTERN, { message: IDEMPOTENCY_KEY_MESSAGE })
+  @Matches(RESERVED_KEY_PREFIX_PATTERN, {
+    message: RESERVED_KEY_MESSAGE,
+  })
   idempotencyKey: string;
 }
 

@@ -19,7 +19,8 @@
     "seed:dev-company": "ts-node -r tsconfig-paths/register src/scripts/seed-dev-company.ts",
     "sync:indexes": "ts-node -r tsconfig-paths/register src/scripts/sync-indexes.ts",
     "seed:catalog": "ts-node -r tsconfig-paths/register src/scripts/seed-catalog.ts",
-    "seed:inventory": "ts-node -r tsconfig-paths/register src/scripts/seed-inventory.ts"
+    "seed:inventory": "ts-node -r tsconfig-paths/register src/scripts/seed-inventory.ts",
+    "seed:purchasing": "ts-node -r tsconfig-paths/register src/scripts/seed-purchasing.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.1",
@@ -79,6 +80,7 @@
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node",
-    "testTimeout": 30000
+    "testTimeout": 30000,
+    "maxWorkers": 1
   }
 }

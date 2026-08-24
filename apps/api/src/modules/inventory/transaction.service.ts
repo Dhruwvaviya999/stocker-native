@@ -47,6 +47,18 @@ export interface TransactionCapability {
   serverVersion: string;
 }
 
+export interface TransactionOptions {
+  /**
+   * Join a transaction the CALLER already opened, instead of starting one.
+   *
+   * Added in Phase 6, where receiving a purchase order has to update the order,
+   * write a receipt AND move stock as one unit. The stock half is owned by
+   * InventoryWriteService, so the two halves must share a session or the
+   * guarantee is worthless.
+   */
+  session?: ClientSession;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
@@ -167,8 +179,33 @@ export class TransactionService implements OnApplicationBootstrap {
    * `withTransaction` handles commit retries for UnknownTransactionCommitResult;
    * the loop here covers a conflict surfacing outside that path.
    */
-  async run<T>(work: (session: ClientSession) => Promise<T>): Promise<T> {
+  async run<T>(
+    work: (session: ClientSession) => Promise<T>,
+    options: TransactionOptions = {},
+  ): Promise<T> {
     this.assertAvailable();
+
+    /**
+     * JOINING, not nesting. MongoDB has no nested transactions: starting one on
+     * a session that already has an open transaction is an error, and starting a
+     * SECOND session would defeat the entire purpose by giving the inner work
+     * its own commit boundary.
+     *
+     * So the work simply runs on the caller's session and the caller commits it.
+     * Two consequences worth being explicit about:
+     *
+     * 1. NO RETRY HERE. The retry belongs to whoever owns the transaction,
+     *    because a write conflict discards the WHOLE transaction — retrying an
+     *    inner fragment would re-run part of a unit of work whose earlier writes
+     *    have already been thrown away. The outermost `run` retries; this path
+     *    lets the error propagate so it can.
+     *
+     * 2. NO CATCHING. An error in here aborts the caller's transaction, which is
+     *    exactly right: a receipt whose stock movement failed must not commit.
+     */
+    if (options.session !== undefined) {
+      return work(options.session);
+    }
 
     const session = await this.connection.startSession();
 

@@ -100,6 +100,36 @@ export const inventoryKeys = {
     [...inventoryRoot, companyId, 'movements', filters] as const,
 } as const;
 
+const purchasingRoot = ['purchasing'] as const;
+
+/**
+ * Supplier and purchase-order keys, all scoped by company id.
+ *
+ * `suppliers` and `orders` are separate subtrees so a purchase mutation can
+ * invalidate orders without discarding the supplier list, which has not changed.
+ * Receiving reaches further — into inventory — and that crossing is deliberate
+ * and narrow; see `invalidateAfterReceive`.
+ */
+export const purchasingKeys = {
+  all: purchasingRoot,
+  company: (companyId: string) => [...purchasingRoot, companyId] as const,
+
+  suppliers: (companyId: string) => [...purchasingRoot, companyId, 'suppliers'] as const,
+  supplierList: (companyId: string, filters: unknown) =>
+    [...purchasingRoot, companyId, 'suppliers', 'list', filters] as const,
+  supplierDetail: (companyId: string, supplierId: string) =>
+    [...purchasingRoot, companyId, 'suppliers', 'detail', supplierId] as const,
+
+  orders: (companyId: string) => [...purchasingRoot, companyId, 'orders'] as const,
+  orderLists: (companyId: string) => [...purchasingRoot, companyId, 'orders', 'list'] as const,
+  orderList: (companyId: string, filters: unknown) =>
+    [...purchasingRoot, companyId, 'orders', 'list', filters] as const,
+  orderDetail: (companyId: string, orderId: string) =>
+    [...purchasingRoot, companyId, 'orders', 'detail', orderId] as const,
+  receipts: (companyId: string, orderId: string) =>
+    [...purchasingRoot, companyId, 'orders', 'receipts', orderId] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -112,6 +142,7 @@ export const queryKeys = {
   companies: companyKeys,
   catalog: catalogKeys,
   inventory: inventoryKeys,
+  purchasing: purchasingKeys,
   health: healthKeys,
 } as const;
 
@@ -121,6 +152,8 @@ export type AuthMeKey = ReturnType<typeof authKeys.me>;
 export type CatalogKeys = typeof catalogKeys;
 
 export type InventoryKeys = typeof inventoryKeys;
+
+export type PurchasingKeys = typeof purchasingKeys;
 
 export type CompanyKeys = typeof companyKeys;
 export type CompanyMembersKey = ReturnType<typeof companyKeys.members>;
