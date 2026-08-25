@@ -22,6 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef } from 'react';
 
+import { invalidateReportsAfter } from '@/features/reports';
 import { getUserMessage, normalizeError } from '@/lib/api';
 import { inventoryKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';
@@ -111,6 +112,15 @@ async function invalidateAfterMutation(
     ...result.inventory.map((position) =>
       client.invalidateQueries({ queryKey: inventoryKeys.detail(companyId, position.id) }),
     ),
+    /*
+     * And the reports a manual stock operation moves: the stock figures, the
+     * movement summary and the activity feed.
+     *
+     * NOT the sales or purchase reports. No money changed hands — an adjustment
+     * corrects a count and a transfer moves stock across the yard, and neither
+     * is a commercial event.
+     */
+    invalidateReportsAfter(client, companyId, 'stock'),
   ]);
 }
 

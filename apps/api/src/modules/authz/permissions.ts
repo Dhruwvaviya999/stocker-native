@@ -131,7 +131,35 @@ export const PERMISSIONS = [
   'sale:return',
   'sale:history',
 
+  /**
+   * Reporting (Phase 8). Read-only projections of the domains above.
+   *
+   * `report:read` predates the split and is kept — the header of this file says
+   * these values are a wire contract and are never renamed. It now means "may
+   * open the reporting surface at all", and every endpoint additionally requires
+   * the permission for the domain it reads. Nothing grants `report:read` alone.
+   *
+   * SPLIT BY DOMAIN rather than by operation, unlike inventory and sales, and
+   * for a different reason: every reporting call is a read, so there is no
+   * escalation to model. What differs is WHAT IS DISCLOSED. Stock levels and an
+   * activity feed are shop-floor facts the people doing the work already see.
+   * Company-wide sales value, purchase costs, customer rankings and margins
+   * between them are commercial facts, and being able to count stock is not a
+   * reason to be shown the takings.
+   *
+   * That distinction is also enforced INSIDE the dashboard response, not only at
+   * its door: see `ReportsController.dashboard`. A caller holding
+   * `report:dashboard` without `report:sales` gets the dashboard with the sales
+   * money section absent rather than zeroed, because a zero would be a lie.
+   */
   'report:read',
+  'report:dashboard',
+  'report:sales',
+  'report:purchases',
+  'report:inventory',
+  'report:products',
+  'report:customers',
+  'report:activity',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -145,8 +173,12 @@ function permissionSet(...permissions: readonly Permission[]): ReadonlySet<Permi
  * STAFF — daily operational work, no administration.
  *
  * Can see the company they belong to and record sales and stock movements.
- * Cannot see the member list, cannot change prices or catalogue structure, and
- * cannot read reports (a commercial summary of the whole company).
+ * Cannot see the member list and cannot change prices or catalogue structure.
+ *
+ * Reads the OPERATIONAL reports only — stock, activity, and a dashboard that
+ * composes itself from what the caller may see. The commercial summary of the
+ * company (sales value, purchase costs, customer rankings) stays with MANAGER;
+ * see the reporting block in PERMISSIONS above.
  */
 const STAFF_PERMISSIONS = permissionSet(
   'company:read',
@@ -190,6 +222,21 @@ const STAFF_PERMISSIONS = permissionSet(
   'sale:confirm',
   'sale:fulfill',
   'sale:history',
+  // The operational half of reporting, and only that half.
+  //
+  // Someone who counts the shelf and hands goods over needs to see what is in
+  // stock, where it is, and what happened today — those are facts they already
+  // have in front of them, made easier to read. They do NOT get `report:sales`
+  // or `report:purchases`: the company's takings, its supplier costs and its
+  // customer rankings are a commercial summary of the whole business, which is
+  // the same line the original STAFF comment above draws.
+  //
+  // The dashboard is included and is safe to include, because it composes
+  // itself from the permissions the caller actually holds.
+  'report:read',
+  'report:dashboard',
+  'report:inventory',
+  'report:activity',
 );
 
 /**
@@ -234,7 +281,12 @@ const MANAGER_PERMISSIONS = permissionSet(
   // told a customer, so neither belongs to the person who made the sale.
   'sale:cancel',
   'sale:return',
-  'report:read',
+  // The commercial half of reporting, on top of the operational half STAFF
+  // already holds. With all four, the dashboard composes in full.
+  'report:sales',
+  'report:purchases',
+  'report:products',
+  'report:customers',
 );
 
 /**
@@ -289,8 +341,12 @@ export const GLOBAL_ROLE_PERMISSIONS: Readonly<Record<GlobalRole, ReadonlySet<Pe
  *                        otherwise be permanently unadministrable
  *
  * Everything else is absent by design. A SUPER_ADMIN cannot edit a company's
- * details, and when the inventory modules arrive they will NOT be readable this
- * way — a platform operator has no business reading a tenant's commercial data.
+ * details, and the inventory, sales, purchasing and REPORTING modules are not
+ * readable this way — a platform operator has no business reading a tenant's
+ * commercial data, and a dashboard is that data at its most concentrated. There
+ * is deliberately no reporting bypass: a platform operator who needs a
+ * company's numbers must be given a real membership, which that company's
+ * administrators can see in the member list.
  * To do more, they must be given a real membership, which is visible to that
  * company's administrators in the member list.
  */

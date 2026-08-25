@@ -121,3 +121,17 @@ CustomerSchema.index({ company: 1, email: 1 }, { sparse: true });
 
 /** The customer picker on the sale form, which offers only active customers. */
 CustomerSchema.index({ company: 1, isActive: 1, nameLower: 1 });
+
+/**
+ * WHEN A CUSTOMER WAS FIRST RECORDED. Added by Phase 8 for "new customers".
+ *
+ * The only collection in the reporting set that had no date index at all — every
+ * other one already carried `{company, createdAt}` — so counting the customers
+ * added this month was a full scan of the tenant's customer list.
+ *
+ * Descending to match the convention everywhere else, which also lets a future
+ * "newest customers" list read straight off the index with no sort stage.
+ *
+ * Serves: the new-customers KPI on the dashboard and the customer report.
+ */
+CustomerSchema.index({ company: 1, createdAt: -1 });

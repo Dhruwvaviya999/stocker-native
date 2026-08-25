@@ -6,6 +6,7 @@ export {
   healthKeys,
   inventoryKeys,
   purchasingKeys,
+  reportKeys,
   queryKeys,
   salesKeys,
 } from './keys';
@@ -19,5 +20,6 @@ export type {
   HealthStatusKey,
   InventoryKeys,
   PurchasingKeys,
+  ReportKeys,
   SalesKeys,
 } from './keys';

@@ -78,6 +78,10 @@ export const API_ERROR_CODES = [
   'RECEIVING_NOT_ALLOWED',
   'RECEIVING_EMPTY',
 
+  // Reporting (Phase 8).
+  'REPORT_INVALID_RANGE',
+  'REPORT_INVALID_GROUPING',
+
   // Customers and sales (Phase 7).
   'CUSTOMER_NOT_FOUND',
   'CUSTOMER_INACTIVE',

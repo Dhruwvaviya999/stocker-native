@@ -1,102 +1,496 @@
-import type { ReactNode } from 'react';
-import { RefreshControl, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { useRouter } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
+import { Pressable, RefreshControl, View } from 'react-native';
 
 import { Header, Screen } from '@/components/layout';
-import { Card, Divider, Text } from '@/components/ui';
-import { HealthCard, useHealth } from '@/features/health';
+import { Card, Divider, Text, type IoniconName } from '@/components/ui';
+import { formatPaise } from '@/features/catalog/money';
+import {
+  ActivityList,
+  defaultRange,
+  DistributionBar,
+  formatCompactPaise,
+  formatCount,
+  formatFreshness,
+  KpiCard,
+  KpiGrid,
+  PeriodPicker,
+  RankingList,
+  ReportSection,
+  TrendChart,
+  formatBucketFull,
+  formatBucketLabel,
+  useActivity,
+  useDashboard,
+  useSalesTrend,
+  useTopProducts,
+  type ActivityEntry,
+  type RankingRow,
+  type ReportRange,
+} from '@/features/reports';
 import { useThemeColors } from '@/lib/theme';
+import { useCurrentUser } from '@/store/auth-store';
+import { useActiveCompany, useHasPermission } from '@/store/company-store';
+
+const ACTIVITY_PREVIEW = 6;
+const TOP_PRODUCTS_PREVIEW = 5;
+
+/** The time of day, from the device clock. */
+function greeting(now: Date = new Date()): string {
+  const hour = now.getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+/** The first name alone — a greeting that uses a surname reads like a summons. */
+function firstName(name: string | undefined): string {
+  return (name ?? '').trim().split(/\s+/)[0] ?? '';
+}
+
+interface QuickLink {
+  key: string;
+  label: string;
+  description: string;
+  icon: IoniconName;
+  open: () => void;
+  visible: boolean;
+}
 
 /**
- * What Phase 1 actually delivers. Deliberately prose, not metrics: there is no
- * inventory data yet and inventing some would make the screen a lie.
+ * The morning screen.
+ *
+ * IT ANSWERS THREE QUESTIONS, in this order and within a few seconds: how is the
+ * business doing, what needs attention, and what happened recently. Everything
+ * on it earns its place against one of those; anything that answered none of
+ * them would be decoration on the screen people open most.
+ *
+ * SECTIONS LOAD INDEPENDENTLY. The dashboard is several targeted queries, not
+ * one enormous payload, so the KPI cards appear while the ranking is still
+ * arriving and a failed activity feed does not blank the stock summary.
+ *
+ * WHAT IT SHOWS DEPENDS ON WHO IS LOOKING. The server omits sections the caller
+ * may not see rather than zeroing them, and this screen renders nothing for a
+ * missing section — no empty card, no "0". A zero would be a claim about the
+ * business; an absence is a fact about permissions.
  */
-const FOUNDATION_ITEMS = [
-  {
-    title: 'Navigation',
-    description:
-      'File-based routing with a three-tab shell, a shared header, and a not-found fallback.',
-  },
-  {
-    title: 'Design system',
-    description:
-      'Semantic colour tokens, one type ramp, and light/dark themes that swap at the root.',
-  },
-  {
-    title: 'Data layer',
-    description:
-      'A shared HTTP client, a React Query cache, and responses validated with zod before use.',
-  },
-] as const;
-
-interface SectionProps {
-  title: string;
-  children: ReactNode;
-}
-
-function Section({ title, children }: SectionProps) {
-  return (
-    <View className="gap-3">
-      <Text variant="label" tone="muted" weight="semibold" className="uppercase">
-        {title}
-      </Text>
-      {children}
-    </View>
-  );
-}
-
-export default function OverviewScreen() {
+export default function DashboardScreen() {
+  const router = useRouter();
   const colors = useThemeColors();
-  // Shares the cache entry with HealthCard, so pulling to refresh updates the card.
-  const { refetch, isRefetching } = useHealth();
+  const user = useCurrentUser();
+  const activeCompany = useActiveCompany();
+
+  const [range, setRange] = useState<ReportRange>(() => defaultRange());
+
+  // Permissions first, because the queries below are GATED on them. Each on its
+  // own line: hooks must be unconditional, and a row of plain constants is the
+  // clearest way to guarantee that.
+  const canSeeSales = useHasPermission('report:sales');
+  const canSeePurchases = useHasPermission('report:purchases');
+  const canSeeInventory = useHasPermission('report:inventory');
+  const canSeeProducts = useHasPermission('report:products');
+  const canSeeCustomers = useHasPermission('report:customers');
+  const canSeeActivity = useHasPermission('report:activity');
+
+  /*
+   * A section the caller may not see is NEVER ASKED FOR.
+   *
+   * Hiding it at render time would still pay for the request, and every one of
+   * those requests comes back 403 — so the screen would be sitting on a set of
+   * permission errors it never shows, having spent somebody's data to collect
+   * them. `enabled` is the honest version of hiding.
+   */
+  const dashboard = useDashboard(range);
+  const trend = useSalesTrend(range, { enabled: canSeeSales });
+  const products = useTopProducts(range, {
+    groupBy: 'product',
+    limit: TOP_PRODUCTS_PREVIEW,
+    enabled: canSeeSales,
+  });
+  const activity = useActivity(range, {
+    limit: ACTIVITY_PREVIEW,
+    enabled: canSeeActivity,
+  });
+
+  /*
+   * Each link carries its own navigation rather than a route string, so every
+   * path is checked by expo-router's generated types. A `href: string` here
+   * would need an `as never` at the call site, which is exactly the cast that
+   * lets a typo ship.
+   */
+  const links = useMemo<QuickLink[]>(
+    () =>
+      [
+        {
+          key: 'sales',
+          label: 'Sales report',
+          description: 'Trend, top products and customers',
+          icon: 'trending-up-outline' as const,
+          open: () => router.push('/reports/sales'),
+          visible: canSeeSales,
+        },
+        {
+          key: 'purchases',
+          label: 'Purchase report',
+          description: 'Ordered against received',
+          icon: 'cart-outline' as const,
+          open: () => router.push('/reports/purchases'),
+          visible: canSeePurchases,
+        },
+        {
+          key: 'inventory',
+          label: 'Inventory report',
+          description: 'Where stock sits and what moved it',
+          icon: 'file-tray-full-outline' as const,
+          open: () => router.push('/reports/inventory'),
+          visible: canSeeInventory,
+        },
+        {
+          key: 'products',
+          label: 'Product report',
+          description: 'Catalog coverage and best sellers',
+          icon: 'cube-outline' as const,
+          open: () => router.push('/reports/products'),
+          visible: canSeeProducts,
+        },
+        {
+          key: 'customers',
+          label: 'Customer report',
+          description: 'Who buys, and how often',
+          icon: 'people-outline' as const,
+          open: () => router.push('/reports/customers'),
+          visible: canSeeCustomers,
+        },
+      ].filter((link) => link.visible),
+    [router, canSeeSales, canSeePurchases, canSeeInventory, canSeeProducts, canSeeCustomers],
+  );
+
+  const refreshing =
+    dashboard.isRefetching || trend.isRefetching || products.isRefetching || activity.isRefetching;
+
+  const refresh = useCallback(() => {
+    // Every section together, because pulling down means "make all of this
+    // current" — refreshing one and leaving the others is a screen that
+    // disagrees with itself.
+    void Promise.all([
+      dashboard.refetch(),
+      trend.refetch(),
+      products.refetch(),
+      activity.refetch(),
+    ]);
+  }, [dashboard, trend, products, activity]);
+
+  const trendPoints = useMemo(() => {
+    if (trend.data === undefined) return [];
+    return trend.data.points.map((point) => ({
+      label: formatBucketLabel(point.bucketStart, trend.data.bucket),
+      fullLabel: formatBucketFull(point.bucketStart, trend.data.bucket),
+      values: [point.salesSubtotalPaise],
+    }));
+  }, [trend.data]);
+
+  const productRows = useMemo<RankingRow[]>(() => {
+    if (products.data === undefined) return [];
+    return products.data.rows.map((row) => ({
+      id: row.productId ?? row.variantId ?? row.articleNo,
+      title: row.articleName === '' ? row.articleNo : row.articleName,
+      subtitle: row.articleNo,
+      primary: `${formatCount(row.unitsSold)} sold`,
+      secondary: formatCompactPaise(row.salesSubtotalPaise),
+      ...(row.unitsReturned > 0
+        ? { caution: `${formatCount(row.unitsReturned)} returned` }
+        : {}),
+      ...(row.productId === null
+        ? {}
+        : {
+            onPress: () =>
+              router.push({ pathname: '/products/[id]', params: { id: row.productId! } }),
+          }),
+    }));
+  }, [products.data, router]);
+
+  const openActivity = useCallback(
+    (entry: ActivityEntry) => {
+      if (entry.referenceId === null) return;
+      if (entry.referenceType === 'SALE') {
+        router.push({ pathname: '/sales/[id]', params: { id: entry.referenceId } });
+      } else if (entry.referenceType === 'PURCHASE_ORDER') {
+        router.push({ pathname: '/purchases/[id]', params: { id: entry.referenceId } });
+      }
+    },
+    [router],
+  );
+
+  const sales = dashboard.data?.sales;
+  const purchases = dashboard.data?.purchases;
+  const inventory = dashboard.data?.inventory;
 
   return (
     <Screen
       scroll
-      padded
+      padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={isRefetching}
-          onRefresh={() => {
-            void refetch();
-          }}
+          refreshing={refreshing}
+          onRefresh={refresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
         />
       }
     >
-      <Header
-        large
-        title="Overview"
-        subtitle="Stocker foundation build. Pull down to re-check the API."
-      />
+      <View className="px-gutter">
+        <Header
+          large
+          title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
+          subtitle={activeCompany?.company.name ?? undefined}
+        />
+      </View>
 
-      <View className="gap-6 pb-6">
-        <Section title="System">
-          <HealthCard />
-        </Section>
+      <PeriodPicker value={range} onChange={setRange} />
 
-        <Section title="Phase 1 foundation">
-          <Card variant="outlined" padding="lg" className="gap-4">
-            <Text variant="bodySm" tone="muted">
-              This build wires the foundation only. No inventory features exist yet, so nothing
-              below is simulated — the health card above is a real request to the API.
+      <View className="gap-7 px-gutter pb-8 pt-4">
+        {/* --------------------------------------------------------------- */}
+        {/* Key figures                                                      */}
+        {/* --------------------------------------------------------------- */}
+
+        <ReportSection
+          title="At a glance"
+          isPending={dashboard.isPending}
+          isError={dashboard.isError}
+          error={dashboard.error}
+          onRetry={() => void dashboard.refetch()}
+        >
+          <KpiGrid>
+            {sales === undefined ? null : (
+              <>
+                <KpiCard
+                  label="Sales"
+                  icon="pricetag-outline"
+                  value={formatCompactPaise(sales.kpi.salesSubtotalPaise)}
+                  detail={`${formatCount(sales.kpi.fulfilledOrders)} fulfilled`}
+                  comparison={sales.subtotalPaise}
+                  onPress={() => router.push('/reports/sales')}
+                />
+                <KpiCard
+                  label="Units sold"
+                  icon="cube-outline"
+                  value={formatCount(sales.kpi.unitsSold)}
+                  detail={`Avg ${formatPaise(sales.kpi.averageOrderValuePaise)} per sale`}
+                  comparison={sales.units}
+                  onPress={() => router.push('/reports/sales')}
+                />
+              </>
+            )}
+
+            {purchases === undefined ? null : (
+              <KpiCard
+                label="Received"
+                icon="download-outline"
+                value={formatCompactPaise(purchases.kpi.received.subtotalPaise)}
+                detail={`${formatCount(purchases.kpi.received.units)} units in`}
+                comparison={purchases.receivedSubtotalPaise}
+                onPress={() => router.push('/reports/purchases')}
+              />
+            )}
+
+            {inventory === undefined ? null : (
+              <KpiCard
+                label="In stock"
+                icon="file-tray-full-outline"
+                value={formatCount(inventory.totalUnits)}
+                detail={`${formatCount(inventory.variantsWithStock)} variants`}
+                onPress={() => router.push('/reports/inventory')}
+              />
+            )}
+          </KpiGrid>
+
+          {/*
+            Returns are shown next to sales rather than subtracted from them,
+            and only when there ARE any — a permanent "0 returned" card would
+            take a slot from something that changes.
+          */}
+          {sales !== undefined && sales.kpi.returnedOrders > 0 ? (
+            <Card padding="md" className="flex-row items-center gap-3">
+              <Ionicons name="return-down-back-outline" size={18} color={colors.warning} />
+              <View className="flex-1">
+                <Text variant="bodySm" weight="medium">
+                  {formatCount(sales.kpi.returnedOrders)} sale
+                  {sales.kpi.returnedOrders === 1 ? '' : 's'} returned
+                </Text>
+                <Text variant="caption" tone="subtle">
+                  {formatPaise(sales.kpi.returnedSubtotalPaise)} · sales after returns{' '}
+                  {formatPaise(sales.kpi.salesAfterReturnsPaise)}
+                </Text>
+              </View>
+            </Card>
+          ) : null}
+
+          {dashboard.data === undefined ? null : (
+            <Text variant="caption" tone="subtle">
+              {formatFreshness(dashboard.data.generatedAt)}
             </Text>
+          )}
+        </ReportSection>
 
-            <Divider />
+        {/* --------------------------------------------------------------- */}
+        {/* Sales trend                                                      */}
+        {/* --------------------------------------------------------------- */}
 
-            <View className="gap-4">
-              {FOUNDATION_ITEMS.map((item) => (
-                <View key={item.title} className="gap-1">
-                  <Text variant="subheading">{item.title}</Text>
-                  <Text variant="bodySm" tone="muted">
-                    {item.description}
-                  </Text>
+        {canSeeSales ? (
+          <ReportSection
+            title="Sales trend"
+            subtitle="What was charged on sales fulfilled in each period"
+            isPending={trend.isPending}
+            isError={trend.isError}
+            error={trend.error}
+            onRetry={() => void trend.refetch()}
+            isEmpty={trendPoints.every((point) => point.values[0] === 0)}
+            emptyIcon="trending-up-outline"
+            emptyTitle="No sales yet"
+            emptyDescription="Once sales are fulfilled in this period, the trend will appear here."
+          >
+            <Card padding="md">
+              <TrendChart
+                label="Sales subtotal over time"
+                points={trendPoints}
+                series={[{ key: 'sales', label: 'Sales', color: colors.primary }]}
+                formatValue={formatCompactPaise}
+              />
+            </Card>
+          </ReportSection>
+        ) : null}
+
+        {/* --------------------------------------------------------------- */}
+        {/* Inventory                                                        */}
+        {/* --------------------------------------------------------------- */}
+
+        {inventory === undefined ? null : (
+          <ReportSection
+            title="Inventory"
+            subtitle="Where stock is sitting right now"
+            isPending={false}
+            isError={false}
+            action={
+              <Pressable
+                onPress={() => router.push('/reports/inventory')}
+                accessibilityRole="button"
+                accessibilityLabel="Open inventory report"
+                className="min-h-touch-min justify-center active:opacity-60"
+              >
+                <Text variant="bodySm" tone="primary" weight="medium">
+                  Details
+                </Text>
+              </Pressable>
+            }
+          >
+            <DistributionBar
+              byLocation={inventory.byLocation}
+              totalUnits={inventory.totalUnits}
+            />
+            {inventory.zeroStockPositions > 0 ? (
+              <Text variant="caption" tone="subtle">
+                {formatCount(inventory.zeroStockPositions)} position
+                {inventory.zeroStockPositions === 1 ? '' : 's'} at zero
+              </Text>
+            ) : null}
+          </ReportSection>
+        )}
+
+        {/* --------------------------------------------------------------- */}
+        {/* Top products                                                     */}
+        {/* --------------------------------------------------------------- */}
+
+        {canSeeSales ? (
+          <ReportSection
+            title="Top products"
+            subtitle="Ranked by units sold in this period"
+            isPending={products.isPending}
+            isError={products.isError}
+            error={products.error}
+            onRetry={() => void products.refetch()}
+            isEmpty={productRows.length === 0}
+            emptyIcon="cube-outline"
+            emptyTitle="Nothing sold yet"
+            emptyDescription="The best sellers for this period will be listed here."
+          >
+            <RankingList rows={productRows} />
+          </ReportSection>
+        ) : null}
+
+        {/* --------------------------------------------------------------- */}
+        {/* Recent activity                                                  */}
+        {/* --------------------------------------------------------------- */}
+
+        {canSeeActivity ? (
+          <ReportSection
+            title="Recent activity"
+            isPending={activity.isPending}
+            isError={activity.isError}
+            error={activity.error}
+            onRetry={() => void activity.refetch()}
+            isEmpty={activity.data?.items.length === 0}
+            emptyIcon="time-outline"
+            emptyTitle="Nothing happened yet"
+            emptyDescription="Sales, deliveries and stock changes will appear here as they happen."
+            action={
+              <Pressable
+                onPress={() => router.push('/reports/activity')}
+                accessibilityRole="button"
+                accessibilityLabel="See all activity"
+                className="min-h-touch-min justify-center active:opacity-60"
+              >
+                <Text variant="bodySm" tone="primary" weight="medium">
+                  See all
+                </Text>
+              </Pressable>
+            }
+          >
+            <ActivityList
+              entries={activity.data?.items ?? []}
+              onOpen={openActivity}
+              showDates
+            />
+          </ReportSection>
+        ) : null}
+
+        {/* --------------------------------------------------------------- */}
+        {/* Reports                                                          */}
+        {/* --------------------------------------------------------------- */}
+
+        {links.length === 0 ? null : (
+          <View className="gap-3">
+            <Text variant="label" tone="muted" weight="semibold" className="uppercase">
+              Reports
+            </Text>
+            <Card padding="none">
+              {links.map((link, index) => (
+                <View key={link.key}>
+                  {index === 0 ? null : <Divider />}
+                  <Pressable
+                    onPress={link.open}
+                    accessibilityRole="button"
+                    accessibilityLabel={link.label}
+                    accessibilityHint={link.description}
+                    className="min-h-touch-min flex-row items-center gap-3 px-4 py-3 active:bg-surface-secondary"
+                  >
+                    <Ionicons name={link.icon} size={20} color={colors.subtle} />
+                    <View className="flex-1 gap-0.5">
+                      <Text variant="body" weight="medium">
+                        {link.label}
+                      </Text>
+                      <Text variant="caption" tone="subtle">
+                        {link.description}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+                  </Pressable>
                 </View>
               ))}
-            </View>
-          </Card>
-        </Section>
+            </Card>
+          </View>
+        )}
       </View>
     </Screen>
   );
