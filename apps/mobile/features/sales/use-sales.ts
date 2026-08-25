@@ -22,6 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { invalidateReportsAfter } from '@/features/reports';
 import { inventoryKeys, salesKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';
 
@@ -394,6 +395,16 @@ async function invalidateAfterStockEvent(
     ...result.inventory.map((position) =>
       client.invalidateQueries({ queryKey: inventoryKeys.detail(companyId, position.id) }),
     ),
+    /*
+     * And the reports this actually moved.
+     *
+     * A fulfilment or a return changes the sales figures, the stock figures and
+     * the activity feed — and NOT the purchase reports, which is why this names
+     * an impact rather than clearing the whole reporting subtree. Wholesale
+     * invalidation would refetch a dozen aggregations over somebody's mobile
+     * data to change six of them.
+     */
+    invalidateReportsAfter(client, companyId, 'sale'),
   ]);
 }
 

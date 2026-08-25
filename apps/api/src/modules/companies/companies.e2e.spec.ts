@@ -760,9 +760,33 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
       // And the distinctions that matter are real.
       expect(staff).not.toContain('company:manage_users');
       expect(staff).not.toContain('company:update');
-      expect(staff).not.toContain('report:read');
+
+      /*
+       * REPORTING SPLIT BY DOMAIN IN PHASE 8.
+       *
+       * This used to read `expect(staff).not.toContain('report:read')`, written
+       * when `report:read` was the only reporting permission and therefore meant
+       * the whole commercial summary of the company.
+       *
+       * Phase 8 splits it: `report:read` now means "may open the reporting
+       * surface at all", and each endpoint additionally requires the permission
+       * for what it discloses. STAFF holds the OPERATIONAL half — stock levels
+       * and an activity feed, facts they already have in front of them — and not
+       * the commercial half.
+       *
+       * The distinction being asserted is unchanged; it is just drawn in the
+       * place it actually lives now, and drawn more precisely.
+       */
+      expect(staff).toContain('report:inventory');
+      expect(staff).toContain('report:activity');
+      expect(staff).not.toContain('report:sales');
+      expect(staff).not.toContain('report:purchases');
+      expect(staff).not.toContain('report:customers');
+      expect(staff).not.toContain('report:products');
 
       expect(manager).toContain('report:read');
+      expect(manager).toContain('report:sales');
+      expect(manager).toContain('report:purchases');
       expect(manager).not.toContain('company:manage_users');
       expect(manager).not.toContain('company:update');
 

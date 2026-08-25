@@ -22,6 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
+import { invalidateReportsAfter } from '@/features/reports';
 import { inventoryKeys, purchasingKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';
 
@@ -363,6 +364,11 @@ async function invalidateAfterReceive(
     ...result.inventory.map((position) =>
       client.invalidateQueries({ queryKey: inventoryKeys.detail(companyId, position.id) }),
     ),
+    /*
+     * And the reports a delivery moves: purchases, stock and the activity feed.
+     * NOT the sales reports — nothing about selling changed.
+     */
+    invalidateReportsAfter(client, companyId, 'purchase'),
   ]);
 }
 

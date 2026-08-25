@@ -227,3 +227,22 @@ PurchaseReceiptSchema.index({ company: 1, createdAt: -1 });
 
 /** "What did this person receive?" — where an audit of a delivery starts. */
 PurchaseReceiptSchema.index({ company: 1, receivedBy: 1, createdAt: -1 });
+
+/**
+ * WHEN THE GOODS ARRIVED. Added by Phase 8 for the purchase reports.
+ *
+ * `receivedAt` is assigned by the server at insert, so today it sits within
+ * microseconds of `createdAt` and the existing `{company, createdAt}` index
+ * would answer these queries perfectly well.
+ *
+ * Indexed separately anyway, because that closeness is a COINCIDENCE of the
+ * current implementation rather than a property of the domain. `receivedAt`
+ * means "when the delivery arrived" and `createdAt` means "when the row was
+ * written"; the day receiving accepts a backdated arrival — a lorry that came in
+ * on Friday, keyed on Monday — the two diverge, and every purchase report
+ * silently reports the wrong week. One index is a cheap price for a report that
+ * cannot be broken by a future feature.
+ *
+ * Serves: purchase KPIs, the purchase trend, received units.
+ */
+PurchaseReceiptSchema.index({ company: 1, receivedAt: -1 });

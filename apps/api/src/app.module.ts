@@ -11,6 +11,7 @@ import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
+import { ReportsModule } from './modules/reports/reports.module';
 import { SalesModule } from './modules/sales/sales.module';
 import { SequenceModule } from './modules/sequences/sequence.module';
 import { UsersModule } from './modules/users/users.module';
@@ -58,6 +59,11 @@ import { UsersModule } from './modules/users/users.module';
     // calls the inventory engine inside the sale's transaction, never the
     // reverse.
     SalesModule,
+    // LAST, and read-only. Reporting depends on every domain above it and
+    // nothing depends on reporting — which is what makes it safe to have it
+    // read across module boundaries. It registers no schema and creates no
+    // collection; it reads the models the other modules export.
+    ReportsModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

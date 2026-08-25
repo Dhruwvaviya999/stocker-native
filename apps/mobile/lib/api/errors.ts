@@ -216,6 +216,12 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   TRANSACTION_UNAVAILABLE:
     'Stock changes are temporarily unavailable on the server. Nothing was changed. Contact your administrator.',
 
+  // Deliberately generic — the server's own message names which end of the
+  // range is wrong, which is what somebody needs to fix it. See
+  // `getReportErrorMessage`, which prefers it.
+  REPORT_INVALID_RANGE: 'That date range cannot be reported on. Choose a different period.',
+  REPORT_INVALID_GROUPING: 'That report cannot be grouped or sorted that way.',
+
   NETWORK_ERROR: 'No connection. Check your internet and try again.',
   TIMEOUT: 'That took too long to respond. Please try again.',
   UNKNOWN: 'Something went wrong. Please try again.',

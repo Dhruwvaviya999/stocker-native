@@ -164,6 +164,32 @@ export const salesKeys = {
     [...salesRoot, companyId, 'orders', 'detail', saleId] as const,
 } as const;
 
+const reportsRoot = ['reports'] as const;
+
+/**
+ * Reporting keys: company, then report, then the period and any filters.
+ *
+ * THE PERIOD IS PART OF THE KEY, always. Two periods are two different answers
+ * to the same question, and a cache that ignored the range would show September
+ * under an August heading — the kind of wrong that looks entirely plausible. The
+ * range is stringified from its two instants rather than from the preset it came
+ * from, so "last 30 days" resolved yesterday and today are correctly separate
+ * entries, and two presets that happen to resolve identically correctly share
+ * one.
+ *
+ * `company` groups everything a mutation might invalidate. `family` narrows that
+ * to one report, which is what mutations actually use: fulfilling a sale
+ * invalidates the sales and activity families and leaves the purchase reports
+ * alone. See `invalidateReportsAfter`.
+ */
+export const reportKeys = {
+  all: reportsRoot,
+  company: (companyId: string) => [...reportsRoot, companyId] as const,
+  family: (companyId: string, report: string) => [...reportsRoot, companyId, report] as const,
+  view: (companyId: string, report: string, scope: unknown) =>
+    [...reportsRoot, companyId, report, scope] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -177,6 +203,7 @@ export const queryKeys = {
   catalog: catalogKeys,
   inventory: inventoryKeys,
   purchasing: purchasingKeys,
+  reports: reportKeys,
   sales: salesKeys,
   health: healthKeys,
 } as const;
@@ -189,6 +216,8 @@ export type CatalogKeys = typeof catalogKeys;
 export type InventoryKeys = typeof inventoryKeys;
 
 export type PurchasingKeys = typeof purchasingKeys;
+
+export type ReportKeys = typeof reportKeys;
 
 export type SalesKeys = typeof salesKeys;
 

@@ -184,6 +184,32 @@ export enum ErrorCode {
   SALE_EMPTY = 'SALE_EMPTY',
   SALE_ITEM_DUPLICATE = 'SALE_ITEM_DUPLICATE',
   SALE_NUMBER_EXISTS = 'SALE_NUMBER_EXISTS',
+
+  /* --- Reporting (Phase 8). Served by the reports module. ---------------- */
+  /**
+   * The requested period cannot mean anything: reversed, empty, unparseable, or
+   * longer than the cap.
+   *
+   * ONE CODE for the whole family, with the specifics in `details`. A reversed
+   * range and an over-long one are the same kind of mistake from the client's
+   * point of view — the range needs fixing — and splitting them would give the
+   * mobile app two messages to write for one correction.
+   *
+   * There is no REPORT_NOT_FOUND and no REPORT_ACCESS_DENIED. Reports are
+   * projections, not resources: an empty period is a legitimate answer of zero,
+   * not a missing thing, and an unauthorised caller is stopped by
+   * PERMISSION_DENIED before any handler runs.
+   */
+  REPORT_INVALID_RANGE = 'REPORT_INVALID_RANGE',
+  /**
+   * A grouping, sort key or filter value that is not on the allowlist.
+   *
+   * Its own code rather than VALIDATION_ERROR because it is the refusal that
+   * matters most in a reporting API: every one of these parameters ends up
+   * inside an aggregation stage, so "not on the list" is a security answer as
+   * much as a validation one.
+   */
+  REPORT_INVALID_GROUPING = 'REPORT_INVALID_GROUPING',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([

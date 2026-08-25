@@ -355,3 +355,38 @@ SaleSchema.index({ company: 1, orderDate: -1 });
  * embedding. Without it that question is a collection scan.
  */
 SaleSchema.index({ company: 1, 'items.variant': 1 });
+
+/**
+ * WHEN THE GOODS ACTUALLY LEFT. Added by Phase 8 for the sales reports.
+ *
+ * Every sales metric is measured against `fulfillment.at` rather than `createdAt`
+ * or `orderDate`, because those record when somebody typed the sale in and when
+ * they dated it — neither is when stock moved. A sale drafted on Friday and
+ * fulfilled on Monday belongs to Monday's takings.
+ *
+ * NOT SERVED BY `{company, status, createdAt}`. That index gives tight bounds on
+ * the first two keys and then leaves the date as a residual filter, so producing
+ * one month means touching every fulfilled sale the company has ever made — cost
+ * that grows with history rather than with the period asked for.
+ *
+ * DELIBERATELY NOT PARTIAL, though only fulfilled sales carry the field. A
+ * partial index is usable only when the query's own predicate provably satisfies
+ * the filter expression, and a range on a date is a weaker guarantee than the
+ * planner needs to be relied on. The unfulfilled sales cost one null key each,
+ * which is a much better trade than an index the planner quietly declines to
+ * use. `reports.e2e.spec` asserts the plan actually uses it.
+ *
+ * Serves: sales KPIs, the sales trend, top-selling products, top customers.
+ */
+SaleSchema.index({ company: 1, 'fulfillment.at': 1 });
+
+/**
+ * WHEN GOODS CAME BACK. Added by Phase 8 for the returns metrics.
+ *
+ * Separate from the fulfilment index because a return is its own event on its
+ * own date: a sale fulfilled in March and returned in April is March's sale and
+ * April's return, and one index cannot answer both questions.
+ *
+ * Serves: returned-sales KPIs, and the returns series on the sales report.
+ */
+SaleSchema.index({ company: 1, 'returnRecord.at': 1 });
