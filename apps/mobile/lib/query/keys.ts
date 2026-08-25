@@ -190,6 +190,29 @@ export const reportKeys = {
     [...reportsRoot, companyId, report, scope] as const,
 } as const;
 
+const scannerRoot = ['scanner'] as const;
+
+/**
+ * Barcode lookups (Phase 9).
+ *
+ * ITS OWN ROOT rather than a member of `catalogKeys`, so the short-lived scan
+ * cache can be discarded on its own. A scan result is a snapshot of one item
+ * taken while somebody stood in front of it; it has none of the lifetime of a
+ * product list, and burying it under the catalog root would mean every catalog
+ * invalidation swept it away — or, worse, that clearing scans invalidated the
+ * catalog.
+ *
+ * Keyed by company AND barcode. The company segment is what stops a lookup
+ * cached in one tenant being served to another after a company switch — the
+ * same printed code legitimately means different things in different companies.
+ */
+export const scannerKeys = {
+  all: scannerRoot,
+  company: (companyId: string) => [...scannerRoot, companyId] as const,
+  barcode: (companyId: string, barcode: string) =>
+    [...scannerRoot, companyId, 'barcode', barcode] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -205,6 +228,7 @@ export const queryKeys = {
   purchasing: purchasingKeys,
   reports: reportKeys,
   sales: salesKeys,
+  scanner: scannerKeys,
   health: healthKeys,
 } as const;
 
@@ -223,6 +247,9 @@ export type SalesKeys = typeof salesKeys;
 
 export type CompanyKeys = typeof companyKeys;
 export type CompanyMembersKey = ReturnType<typeof companyKeys.members>;
+
+export type ScannerKeys = typeof scannerKeys;
+export type ScannerBarcodeKey = ReturnType<typeof scannerKeys.barcode>;
 
 export type HealthKeys = typeof healthKeys;
 export type HealthStatusKey = ReturnType<typeof healthKeys.status>;

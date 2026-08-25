@@ -9,6 +9,7 @@ export {
   reportKeys,
   queryKeys,
   salesKeys,
+  scannerKeys,
 } from './keys';
 export type {
   AuthKeys,
@@ -22,4 +23,6 @@ export type {
   PurchasingKeys,
   ReportKeys,
   SalesKeys,
+  ScannerBarcodeKey,
+  ScannerKeys,
 } from './keys';
