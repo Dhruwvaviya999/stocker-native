@@ -1,5 +1,14 @@
 export { createQueryClient } from './query-client';
-export { authKeys, catalogKeys, companyKeys, healthKeys, inventoryKeys, purchasingKeys, queryKeys } from './keys';
+export {
+  authKeys,
+  catalogKeys,
+  companyKeys,
+  healthKeys,
+  inventoryKeys,
+  purchasingKeys,
+  queryKeys,
+  salesKeys,
+} from './keys';
 export type {
   AuthKeys,
   AuthMeKey,
@@ -10,4 +19,5 @@ export type {
   HealthStatusKey,
   InventoryKeys,
   PurchasingKeys,
+  SalesKeys,
 } from './keys';

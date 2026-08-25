@@ -11,6 +11,8 @@ import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
+import { SalesModule } from './modules/sales/sales.module';
+import { SequenceModule } from './modules/sequences/sequence.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -24,6 +26,10 @@ import { UsersModule } from './modules/users/users.module';
       envFilePath: ['.env.local', '.env'],
     }),
     DatabaseModule,
+    // Global, and deliberately underneath every domain: document numbering is
+    // infrastructure, so purchasing and sales reach it without importing each
+    // other.
+    SequenceModule,
     HealthModule,
     UsersModule,
     CompaniesModule,
@@ -48,6 +54,10 @@ import { UsersModule } from './modules/users/users.module';
     // Depends on inventory: receiving a delivery calls the inventory engine
     // inside the purchase transaction. Never the other way round.
     PurchasingModule,
+    // Also depends on inventory, and on nothing in purchasing. Fulfilling a sale
+    // calls the inventory engine inside the sale's transaction, never the
+    // reverse.
+    SalesModule,
   ],
   providers: [
     // Registered as DI providers rather than app.useGlobal*() so they can

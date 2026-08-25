@@ -130,6 +130,40 @@ export const purchasingKeys = {
     [...purchasingRoot, companyId, 'orders', 'receipts', orderId] as const,
 } as const;
 
+const salesRoot = ['sales'] as const;
+
+/**
+ * Customer and sale keys, all scoped by company id.
+ *
+ * `customers` and `orders` are separate subtrees for the same reason purchasing
+ * splits them: confirming a sale must not discard the customer list, which has
+ * not changed.
+ *
+ * `customerSales` sits under the CUSTOMER subtree even though it lists sales,
+ * because that is the thing a customer mutation invalidates. Fulfilment reaches
+ * further still — into inventory — and that crossing is deliberate and narrow;
+ * see `invalidateAfterStockEvent`.
+ */
+export const salesKeys = {
+  all: salesRoot,
+  company: (companyId: string) => [...salesRoot, companyId] as const,
+
+  customers: (companyId: string) => [...salesRoot, companyId, 'customers'] as const,
+  customerList: (companyId: string, filters: unknown) =>
+    [...salesRoot, companyId, 'customers', 'list', filters] as const,
+  customerDetail: (companyId: string, customerId: string) =>
+    [...salesRoot, companyId, 'customers', 'detail', customerId] as const,
+  customerSales: (companyId: string, customerId: string) =>
+    [...salesRoot, companyId, 'customers', 'sales', customerId] as const,
+
+  orders: (companyId: string) => [...salesRoot, companyId, 'orders'] as const,
+  orderLists: (companyId: string) => [...salesRoot, companyId, 'orders', 'list'] as const,
+  orderList: (companyId: string, filters: unknown) =>
+    [...salesRoot, companyId, 'orders', 'list', filters] as const,
+  orderDetail: (companyId: string, saleId: string) =>
+    [...salesRoot, companyId, 'orders', 'detail', saleId] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -143,6 +177,7 @@ export const queryKeys = {
   catalog: catalogKeys,
   inventory: inventoryKeys,
   purchasing: purchasingKeys,
+  sales: salesKeys,
   health: healthKeys,
 } as const;
 
@@ -154,6 +189,8 @@ export type CatalogKeys = typeof catalogKeys;
 export type InventoryKeys = typeof inventoryKeys;
 
 export type PurchasingKeys = typeof purchasingKeys;
+
+export type SalesKeys = typeof salesKeys;
 
 export type CompanyKeys = typeof companyKeys;
 export type CompanyMembersKey = ReturnType<typeof companyKeys.members>;

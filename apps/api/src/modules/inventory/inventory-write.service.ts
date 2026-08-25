@@ -19,7 +19,11 @@ import type {
   StockTransferDto,
 } from './dto/inventory-request.dto';
 import { InventoryLocation, INVENTORY_LOCATION_LABEL } from './enums/inventory-location.enum';
-import { MovementReferenceType, MovementType } from './enums/movement-type.enum';
+import {
+  MOVEMENT_DIRECTION,
+  MovementReferenceType,
+  MovementType,
+} from './enums/movement-type.enum';
 import {
   InventoryMovement,
   type InventoryMovementDocument,
@@ -78,6 +82,20 @@ export interface SessionStockInput {
   unitCostPaise?: number | undefined;
   /** Pre-minted movement id, when the caller must reference it before it exists. */
   movementId?: Types.ObjectId | undefined;
+  /**
+   * Permits the movement even though the variant has been retired.
+   *
+   * DEFAULT FALSE, and it must stay that way: a retired variant is one nobody
+   * should be buying or selling any more, and the usual answer is to refuse.
+   *
+   * The exception is stock coming BACK. A customer returning goods bought last
+   * month does not care that the line was discontinued since, and refusing would
+   * be absurd twice over — it would strand the customer, and it would make a
+   * sale's RETURNED state unreachable, leaving FULFILLED as the real terminal
+   * state for any discontinued product. Taking goods back is not a new
+   * commercial act; it is the undoing of an old one.
+   */
+  allowInactiveVariant?: boolean | undefined;
 }
 
 /** The semantic inputs a fingerprint is computed over. */
@@ -177,62 +195,89 @@ export class InventoryWriteService {
   /* ---------------------------------------------------------------------- */
 
   /**
-   * Goods arriving, INSIDE A TRANSACTION SOMEBODY ELSE OPENED.
+   * Moves stock INSIDE A TRANSACTION SOMEBODY ELSE OPENED.
    *
-   * This is the Phase 6 integration point, and the only sanctioned way for
-   * another module to move stock as part of its own unit of work. Receiving a
-   * purchase order has to update the order, write a receipt and increase stock
-   * together or not at all — so the purchasing module opens the transaction and
-   * calls this with its session.
+   * THE SINGLE INTEGRATION POINT for every other module, and the only sanctioned
+   * way for one to change stock as part of its own unit of work. Receiving a
+   * purchase order, or fulfilling a sale, has to update its own documents AND
+   * move stock together or not at all — so that module opens the transaction and
+   * calls one of the three wrappers below with its session.
    *
-   * IT IS THE SAME STOCK LOGIC. `applyIncrease` and `insertMovement` are the
-   * very functions the public `receiveStock` uses, so the capacity ceiling, the
-   * upsert-on-first-stock behaviour, the before/after snapshots and the tenant
-   * check are identical. There is no second implementation to drift.
+   * IT IS THE SAME STOCK LOGIC AS THE PUBLIC OPERATIONS. `applyIncrease`,
+   * `applyDecrease`, `resolveVariant` and `insertMovement` are the very functions
+   * `receiveStock`, `issueStock` and `returnStock` use, so the `$gte` guard, the
+   * capacity ceiling, the upsert-on-first-stock behaviour, the before/after
+   * snapshots and the tenant check are identical. There is no second
+   * implementation to drift.
    *
    * WHAT IS DELIBERATELY ABSENT, and why:
    *
    *   - No `assertAvailable`. The caller already asserted it to open the
    *     transaction it is handing over. Re-checking would be harmless but would
-   *     imply this method could be called without one, which it cannot.
+   *     imply this could be called without one, which it cannot.
    *
    *   - No `findReplay`, and no `commit`. Idempotency is enforced ONE LEVEL UP,
-   *     at the receipt document's unique key, because the receipt is the thing
-   *     the client retried. Replaying here instead would let a receipt commit
-   *     with its stock quietly skipped. The movement still carries a key and a
-   *     fingerprint — both derived from the receipt — so the ledger's own unique
+   *     on the document the client actually retried — a purchase receipt, or a
+   *     sale's fulfilment record. Replaying here instead would let that document
+   *     commit with its stock quietly skipped. The movement still carries a key
+   *     and a fingerprint derived from that document, so the ledger's own unique
    *     index remains a backstop, and a duplicate aborts the whole transaction
    *     rather than being swallowed.
    *
-   * @see docs/purchasing.md — "Receiving and inventory atomicity"
+   *   - No catching of anything. An error here must abort the caller's
+   *     transaction; that is the entire guarantee.
+   *
+   * @see docs/purchasing.md and docs/sales.md
    */
-  async receiveStockInSession(
+  private async moveStockInSession(
     session: ClientSession,
     context: CompanyContext,
     actor: AuthUser,
     input: SessionStockInput,
+    type: MovementType,
   ): Promise<StockOperationOutcome> {
+    // Derived from the type rather than passed alongside it. MOVEMENT_DIRECTION
+    // already states which way each type moves stock, and a second copy of that
+    // fact at every call site is a sign error waiting to happen.
+    const direction = MOVEMENT_DIRECTION[type];
+    if (direction === 0) {
+      // Only ADJUSTMENT is directionless, and it carries its sign on the
+      // quantity. It has no session-aware entry point and must not gain one
+      // through here, where the arithmetic below would silently do nothing.
+      throw new AppException(
+        ErrorCode.INTERNAL_SERVER_ERROR,
+        'This movement type cannot be applied through the session-aware path.',
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+
     // Re-read in the session, so the variant is checked against the same
     // snapshot the rest of the transaction sees — and so a variant deactivated
     // mid-transaction cannot slip through.
-    const variant = await this.resolveVariant(context, input.variantId, session);
+    const variant = await this.resolveVariant(
+      context,
+      input.variantId,
+      session,
+      input.allowInactiveVariant === true,
+    );
     const company = new Types.ObjectId(context.id);
 
-    const position = await this.applyIncrease(
-      session,
-      company,
-      variant._id,
-      input.location,
-      input.quantity,
-    );
+    const position =
+      direction === 1
+        ? await this.applyIncrease(session, company, variant._id, input.location, input.quantity)
+        : await this.applyDecrease(session, company, variant._id, input.location, input.quantity);
 
     const after = position.quantity;
-    const before = after - input.quantity;
+    // `direction` is what makes this arithmetic correct for both cases: a
+    // decrease means the position was HIGHER before, an increase lower.
+    const before = after - direction * input.quantity;
 
-    const movement = await this.insertMovement(session, {
+    const entry = await this.insertMovement(session, {
       company,
       variant: variant._id,
-      type: MovementType.PURCHASE,
+      type,
+      // POSITIVE for every type here — direction comes from the type, so the
+      // ledger never mixes two sign conventions. Only ADJUSTMENT is signed.
       quantity: input.quantity,
       location: input.location,
       inventoryBefore: before,
@@ -247,7 +292,54 @@ export class InventoryWriteService {
       _id: input.movementId,
     });
 
-    return { inventory: [position], movements: [movement], replayed: false };
+    return { inventory: [position], movements: [entry], replayed: false };
+  }
+
+  /**
+   * Goods arriving, inside the caller's transaction. Phase 6 receiving.
+   *
+   * Creates the position if this is the first stock there.
+   */
+  async receiveStockInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    return this.moveStockInSession(session, context, actor, input, MovementType.PURCHASE);
+  }
+
+  /**
+   * Goods leaving, inside the caller's transaction. Phase 7 sales fulfilment.
+   *
+   * REFUSES RATHER THAN GOING NEGATIVE, and the refusal aborts the caller's
+   * whole transaction — which is exactly what a multi-line sale needs: if the
+   * third line cannot be issued, the first two are rolled back with it. The
+   * guard lives in `applyDecrease`'s update filter, so the database decides and
+   * no interleaving of two concurrent sales can oversell.
+   */
+  async issueStockInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    return this.moveStockInSession(session, context, actor, input, MovementType.SALE);
+  }
+
+  /**
+   * Goods coming back, inside the caller's transaction. Phase 7 sales returns.
+   *
+   * Same shape as a receipt, different cause — and the cause is what the ledger
+   * records, so a return is never mistaken for a purchase.
+   */
+  async returnStockInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    return this.moveStockInSession(session, context, actor, input, MovementType.RETURN);
   }
 
   /** Goods arriving. Creates the position if this is the first stock there. */
@@ -737,6 +829,7 @@ export class InventoryWriteService {
     context: CompanyContext,
     variantId: string,
     session?: ClientSession,
+    allowInactive = false,
   ): Promise<ProductVariantDocument> {
     if (!Types.ObjectId.isValid(variantId)) {
       throw new AppException(
@@ -763,7 +856,7 @@ export class InventoryWriteService {
       );
     }
 
-    if (!variant.isActive) {
+    if (!variant.isActive && !allowInactive) {
       // Retired variants keep their history and their existing stock; they just
       // stop accepting new movements. Correcting an old position is still
       // possible through an adjustment, which is the point of the distinction.

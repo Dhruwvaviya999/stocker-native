@@ -352,6 +352,20 @@ export default function SettingsScreen() {
           </Card>
         </Section>
 
+        {/* The component gallery lost its tab when Sales gained one — seven tabs
+            put every target under the minimum touch size. It keeps its route. */}
+        <Section title="Developer" footnote="A gallery of the shared components and their states.">
+          <Card variant="outlined" padding="none" className="overflow-hidden">
+            <NavRow
+              label="Design system"
+              description="Every shared component, in both themes"
+              icon="layers-outline"
+              divided={false}
+              onPress={() => router.push('/design-system')}
+            />
+          </Card>
+        </Section>
+
         <Section
           title="About"
           footnote="The API base URL is baked in at build time; it is shown here to make misconfiguration obvious."

@@ -191,6 +191,16 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   RECEIVING_NOT_ALLOWED: "Goods can't be received against this purchase order.",
   RECEIVING_EMPTY: 'Enter a quantity for at least one item.',
 
+  CUSTOMER_NOT_FOUND: "We couldn't find that customer.",
+  CUSTOMER_INACTIVE: 'That customer is inactive. Reactivate them before making a new sale.',
+  SALE_NOT_FOUND: "We couldn't find that sale.",
+  // Deliberately generic — the server's own message names the CURRENT state,
+  // which is what tells somebody whether they are too early or too late.
+  SALE_INVALID_STATUS: "That sale can't be changed in its current state.",
+  SALE_EMPTY: 'Add at least one item to this sale.',
+  SALE_ITEM_DUPLICATE: 'Each item may appear only once. Combine the quantities instead.',
+  SALE_NUMBER_EXISTS: 'That sale number is already in use. Please try again.',
+
   INVENTORY_NOT_FOUND: "We couldn't find that stock position.",
   // Deliberately generic. The specific figure lives in `details`, and
   // `getStockErrorMessage` in the inventory feature renders the useful version
