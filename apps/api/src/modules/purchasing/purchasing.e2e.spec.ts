@@ -41,7 +41,13 @@ const MONGODB_URI = process.env.PURCHASING_TEST_MONGODB_URI ?? DEFAULT_URI;
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = MONGODB_URI;
-  delete process.env.MONGODB_DB_NAME;
+  // SET, never deleted. Deleting it lets the developer's own .env supply a value
+  // — and a dbName override wins over the URI, so the suite would silently run
+  // against whatever database that names. `afterAll` drops the database it
+  // connects to, so that is not a cosmetic difference: pointed at a real
+  // deployment it would destroy live data. Pinning it to the URI's own database
+  // makes the target impossible to redirect.
+  process.env.MONGODB_DB_NAME = new URL(MONGODB_URI).pathname.replace(/^\//, '');
   process.env.API_PREFIX = 'api/v1';
   process.env.CORS_ORIGINS = '*';
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
