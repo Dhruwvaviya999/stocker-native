@@ -451,6 +451,38 @@ export class CreateVariantDto extends VariantInputDto {}
 export class UpdateVariantDto extends VariantInputDto {}
 
 /**
+ * The barcode in `GET /products/barcode/:barcode` (Phase 9).
+ *
+ * A CLASS RATHER THAN A BARE `@Param('barcode') barcode: string`, because a
+ * bare string param is not validated by anything. The global ValidationPipe
+ * runs on a parameter whose declared type is a class, so declaring one here is
+ * what puts the scanner's input through the SAME rules as a barcode typed into
+ * the variant form — `BARCODE_PATTERN`, one definition, imported from the
+ * schema. A second regex written into a controller would be a second thing to
+ * keep in step.
+ *
+ * That matters more than usual for this route. The value arrives from a camera
+ * pointed at whatever somebody put in front of it, so it is untrusted input in
+ * the strongest sense, and it is interpolated into a database query. The
+ * pattern admits digits only, which is what makes a rejection here cheap and a
+ * query operator unrepresentable: `$ne` cannot survive `^\d{6,64}$`, and an
+ * Express path segment is a string in the first place. The length ceiling
+ * bounds the work before any of it reaches Mongo.
+ *
+ * `@Transform(trimmed)` and NOT `optionalText` — the parameter is required, so
+ * collapsing a blank one to `undefined` would produce "barcode must be a
+ * string" instead of the message that names the real rule.
+ */
+export class BarcodeParamDto {
+  @Transform(trimmed)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(BARCODE_MAX_LENGTH)
+  @Matches(BARCODE_PATTERN, { message: BARCODE_MESSAGE })
+  barcode: string;
+}
+
+/**
  * How the product list may be sorted.
  *
  * An enum rather than a free string: the value is looked up in an allowlist

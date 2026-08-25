@@ -28,7 +28,14 @@ this phase establishes; several directories are created as the work that belongs
 | Forms        | react-hook-form + zod v4                       |
 | HTTP         | axios                                          |
 | Icons        | `@expo/vector-icons` → `Ionicons`              |
+| Camera       | `expo-camera` 57 (barcode scanning only)       |
 | Language     | TypeScript 6, strict                           |
+
+`expo-camera` is the **only** native module added for scanning, and it is reached through
+exactly one file — `features/scanner/camera.tsx`. Everything above that boundary depends on the
+app's own `NormalizedBarcode` type, which is what makes the scanner testable without a camera
+and replaceable without touching a business screen. Haptic feedback uses React Native's built-in
+`Vibration` rather than a second dependency.
 
 The React Compiler is **enabled** (`app.json` → `experiments.reactCompiler`). Do not add
 `useCallback`, `useMemo`, or `React.memo` without a measured reason — the compiler handles
@@ -105,7 +112,26 @@ components/   Shared, presentational, feature-agnostic UI. Split by role:
 
 features/     Vertical slices, one folder per domain area. A slice owns its own
               components, hooks, and API calls, and exposes them through a barrel.
-              Slices depend on components/ and lib/ — never on each other.
+              Slices depend on components/ and lib/, and on the two FOUNDATION
+              slices below — never otherwise on each other.
+
+                catalog/  products and variants. Everything sellable, orderable
+                          or countable is one of its rows, so sales, purchasing
+                          and inventory all read from it.
+                scanner/  barcode capture and resolution. Consumed by sales,
+                          purchasing, inventory and the product list, always
+                          through its barrel — never by importing the camera.
+
+              The graph is acyclic and stays that way:
+
+                catalog  <-  scanner  <-  sales, purchasing
+                catalog  <-  inventory <- scanner
+
+              `scanner/` imports `catalog/` (the one shared definition of a valid
+              barcode) and `inventory/` (availability shown beside a scan result).
+              Neither of those imports `scanner/`, and neither may start to —
+              that edge is what would close the cycle. `sales/` and `purchasing/`
+              import `scanner/` and are imported by nothing.
 
 lib/          Cross-cutting infrastructure: the `cn` class merger, theming, env
               parsing, the HTTP client, the query client, and the zod validation
