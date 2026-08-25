@@ -95,18 +95,21 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="design-system"
+        name="sales"
         options={{
-          title: 'Components',
+          title: 'Sales',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'layers' : 'layers-outline'}
-              size={TAB_ICON_SIZE}
-              color={color}
-            />
+            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={TAB_ICON_SIZE} color={color} />
           ),
         }}
       />
+      {/*
+        Off the bar, not gone. Seven tabs on a phone gives each one about fifty
+        density-independent pixels, which is under the minimum touch target — and
+        of the seven, the component gallery is the one nobody selling shoes needs
+        in their thumb's reach. It keeps its route and is reachable from Settings.
+      */}
+      <Tabs.Screen name="design-system" options={{ href: null, title: 'Components' }} />
       <Tabs.Screen
         name="settings"
         options={{

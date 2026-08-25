@@ -29,11 +29,9 @@ import {
   type PurchaseOrderDocument,
   type PurchaseOrderItem,
 } from './schemas/purchase-order.schema';
-import {
-  purchaseOrderCounterId,
-  SequenceCounter,
-  type SequenceCounterDocument,
-} from './schemas/sequence-counter.schema';
+import { PURCHASE_ORDER_SEQUENCE } from '@/modules/sequences/schemas/sequence-counter.schema';
+import { SequenceService } from '@/modules/sequences/sequence.service';
+
 import { SuppliersService } from './suppliers.service';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
@@ -93,11 +91,10 @@ export class PurchaseOrdersService {
   constructor(
     @InjectModel(PurchaseOrder.name)
     private readonly orderModel: Model<PurchaseOrderDocument>,
-    @InjectModel(SequenceCounter.name)
-    private readonly counterModel: Model<SequenceCounterDocument>,
     @InjectModel(ProductVariant.name)
     private readonly variantModel: Model<ProductVariantDocument>,
     private readonly suppliers: SuppliersService,
+    private readonly sequences: SequenceService,
   ) {}
 
   /* ---------------------------------------------------------------------- */
@@ -456,16 +453,7 @@ export class PurchaseOrdersService {
    */
   private async nextOrderNumber(companyId: string, orderDate: Date): Promise<string> {
     const year = orderDate.getUTCFullYear();
-
-    const counter = await this.counterModel
-      .findOneAndUpdate(
-        { _id: purchaseOrderCounterId(companyId, year) },
-        { $inc: { seq: 1 } },
-        { upsert: true, returnDocument: 'after' },
-      )
-      .exec();
-
-    const sequence = counter?.seq ?? 1;
+    const sequence = await this.sequences.next(companyId, PURCHASE_ORDER_SEQUENCE, year);
     return `PO-${String(year)}-${String(sequence).padStart(6, '0')}`;
   }
 

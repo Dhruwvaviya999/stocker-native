@@ -20,10 +20,6 @@ import {
   PurchaseReceipt,
   PurchaseReceiptSchema,
 } from './schemas/purchase-receipt.schema';
-import {
-  SequenceCounter,
-  SequenceCounterSchema,
-} from './schemas/sequence-counter.schema';
 import { Supplier, SupplierSchema } from './schemas/supplier.schema';
 import { SuppliersService } from './suppliers.service';
 
@@ -50,7 +46,6 @@ import { SuppliersService } from './suppliers.service';
       { name: Supplier.name, schema: SupplierSchema },
       { name: PurchaseOrder.name, schema: PurchaseOrderSchema },
       { name: PurchaseReceipt.name, schema: PurchaseReceiptSchema },
-      { name: SequenceCounter.name, schema: SequenceCounterSchema },
     ]),
     // Brings InventoryWriteService and TransactionService, plus the Inventory
     // and InventoryMovement models the view layer reads back through.

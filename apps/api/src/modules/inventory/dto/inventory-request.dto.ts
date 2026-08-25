@@ -34,20 +34,26 @@ const IDEMPOTENCY_KEY_MESSAGE =
 /**
  * Rejects keys in a namespace the SERVER mints.
  *
- * A purchase receipt derives its ledger keys as `rcpt_<receiptId>_<lineId>`, and
- * those land in the same `(company, idempotencyKey, type)` space as the keys
- * clients post here — both write movements of type PURCHASE. Without this guard
- * a caller could send a key shaped like a receipt's, and either collide with a
- * real delivery's movement or occupy a key a future one needs.
+ * Server-minted keys land in the same `(company, idempotencyKey, type)` space as
+ * the keys clients post here, and they share movement types too — a receipt
+ * writes PURCHASE, a sale fulfilment writes SALE, a sale return writes RETURN.
+ * Without this guard a caller could send a key shaped like one of those and
+ * either collide with a real document's movement or occupy a key a future one
+ * needs.
+ *
+ *   rcpt_  purchase receipts   (Phase 6)
+ *   sof_   sale fulfilments    (Phase 7)
+ *   sor_   sale returns        (Phase 7)
  *
  * Expressed as a NEGATIVE lookahead so the validator passes everything except
- * the reserved shape, and stated as an allowlist of one prefix rather than a
- * general rule, so adding a second server namespace is a visible edit here.
+ * the reserved shapes, and listed explicitly rather than as a general rule, so
+ * adding a namespace is a visible edit here.
  */
-const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_)/i;
+const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_|sof_|sor_)/i;
 
 const RESERVED_KEY_MESSAGE =
-  'Idempotency keys beginning with "rcpt_" are reserved for purchase receipts. Use a different key.';
+  'Idempotency keys beginning with "rcpt_", "sof_" or "sor_" are reserved for ' +
+  'purchase receipts and sales. Use a different key.';
 
 function trimmed({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim() : value;

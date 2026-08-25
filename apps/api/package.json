@@ -20,7 +20,8 @@
     "sync:indexes": "ts-node -r tsconfig-paths/register src/scripts/sync-indexes.ts",
     "seed:catalog": "ts-node -r tsconfig-paths/register src/scripts/seed-catalog.ts",
     "seed:inventory": "ts-node -r tsconfig-paths/register src/scripts/seed-inventory.ts",
-    "seed:purchasing": "ts-node -r tsconfig-paths/register src/scripts/seed-purchasing.ts"
+    "seed:purchasing": "ts-node -r tsconfig-paths/register src/scripts/seed-purchasing.ts",
+    "seed:sales": "ts-node -r tsconfig-paths/register src/scripts/seed-sales.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.1",

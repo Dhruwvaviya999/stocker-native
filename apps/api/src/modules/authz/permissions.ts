@@ -105,10 +105,31 @@ export const PERMISSIONS = [
   'purchase:receive',
   'purchase:history',
 
-  // --- Declared for future phases. No endpoint serves these yet. -----------
+  // --- Customers (Phase 7). Served by the sales module. --------------------
+  'customer:read',
+  'customer:create',
+  'customer:update',
+  /** Deactivates. Nothing is removed — a customer with sales history must resolve. */
+  'customer:delete',
+
+  // --- Sales (Phase 7). Served by the sales module. ------------------------
+  /**
+   * Split by OPERATION, like inventory and purchasing, and for the same reason.
+   * Drafting and confirming a sale commit nothing; FULFILLING it moves real
+   * stock; CANCELLING and RETURNING undo commercial facts.
+   *
+   * `sale:fulfill` is the permission that lets the sales module call the
+   * inventory engine on the caller's behalf — the single place that authority is
+   * granted, exactly as `purchase:receive` is for purchasing.
+   */
   'sale:read',
   'sale:create',
   'sale:update',
+  'sale:confirm',
+  'sale:fulfill',
+  'sale:cancel',
+  'sale:return',
+  'sale:history',
 
   'report:read',
 ] as const;
@@ -153,8 +174,22 @@ const STAFF_PERMISSIONS = permissionSet(
   'supplier:read',
   'purchase:read',
   'purchase:history',
+  // Selling IS the shop floor's job, so STAFF owns a sale end to end: write it,
+  // confirm it, hand the goods over. That is consistent with `inventory:stock_out`
+  // above, which STAFF already holds — fulfilling a sale IS selling.
+  //
+  // What STAFF cannot do is UNDO one. Cancelling a committed sale, or taking
+  // goods back, reverses something the business told a customer, and those need
+  // somebody answerable.
+  'customer:read',
+  'customer:create',
+  'customer:update',
   'sale:read',
   'sale:create',
+  'sale:update',
+  'sale:confirm',
+  'sale:fulfill',
+  'sale:history',
 );
 
 /**
@@ -194,7 +229,11 @@ const MANAGER_PERMISSIONS = permissionSet(
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
-  'sale:update',
+  // The two reversals. A cancellation voids an order somebody committed to, and
+  // a return puts sold goods back on the shelf — both rewrite what the business
+  // told a customer, so neither belongs to the person who made the sale.
+  'sale:cancel',
+  'sale:return',
   'report:read',
 );
 
@@ -216,6 +255,7 @@ const ADMIN_PERMISSIONS = permissionSet(
   'brand:delete',
   'product:delete',
   'supplier:delete',
+  'customer:delete',
 );
 
 /** Company-scoped grants. Reached only through an active membership. */

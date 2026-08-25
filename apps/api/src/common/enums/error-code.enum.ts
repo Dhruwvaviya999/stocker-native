@@ -147,6 +147,43 @@ export enum ErrorCode {
   RECEIVING_EXCEEDS_ORDERED = 'RECEIVING_EXCEEDS_ORDERED',
   RECEIVING_NOT_ALLOWED = 'RECEIVING_NOT_ALLOWED',
   RECEIVING_EMPTY = 'RECEIVING_EMPTY',
+
+  /**
+   * Customers.
+   *
+   * CUSTOMER_INACTIVE is separate from CUSTOMER_NOT_FOUND for the same reason
+   * suppliers separate them: a deactivated customer still exists and their past
+   * sales still resolve through them, they just cannot be put on a new one.
+   *
+   * There is deliberately no CUSTOMER_ALREADY_EXISTS. Customer names are NOT
+   * unique — two people really are called the same thing, and refusing the
+   * second would be wrong.
+   */
+  CUSTOMER_NOT_FOUND = 'CUSTOMER_NOT_FOUND',
+  CUSTOMER_INACTIVE = 'CUSTOMER_INACTIVE',
+
+  /**
+   * Sales.
+   *
+   * SALE_INVALID_STATUS carries every state-machine refusal — confirming
+   * something already confirmed, cancelling something already fulfilled,
+   * returning something never fulfilled. Its message names the CURRENT state so
+   * the caller can tell "too late" from "too early".
+   *
+   * There is no SALE_ACCESS_DENIED: a sale in another company answers NOT_FOUND,
+   * because every query is company-scoped and a distinct "exists but not yours"
+   * would confirm another tenant holds that id.
+   *
+   * Insufficient stock during fulfilment deliberately reuses the Phase 5
+   * INSUFFICIENT_STOCK rather than inventing a sales-specific twin: it is raised
+   * by the inventory engine, carries the available quantity in `details`, and
+   * clients already handle it.
+   */
+  SALE_NOT_FOUND = 'SALE_NOT_FOUND',
+  SALE_INVALID_STATUS = 'SALE_INVALID_STATUS',
+  SALE_EMPTY = 'SALE_EMPTY',
+  SALE_ITEM_DUPLICATE = 'SALE_ITEM_DUPLICATE',
+  SALE_NUMBER_EXISTS = 'SALE_NUMBER_EXISTS',
 }
 
 const STATUS_TO_ERROR_CODE: ReadonlyMap<number, ErrorCode> = new Map<number, ErrorCode>([
