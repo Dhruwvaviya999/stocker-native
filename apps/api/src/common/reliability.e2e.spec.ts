@@ -14,6 +14,7 @@ import request from 'supertest';
 import { MAX_LIMIT, PaginationQueryDto, validationPipeOptions } from '@/common';
 
 import { resolveRequestId } from './request-id';
+import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
  * Request correlation, log hygiene and query bounds (sections 59-64).
@@ -24,6 +25,14 @@ import { resolveRequestId } from './request-id';
  */
 const TEST_DB_NAME = 'stocker_test_reliability';
 
+/*
+ * Checked before anything connects. This suite pins its own name rather
+ * than reading an override, but the assertion is what makes that a
+ * guarantee rather than a convention — and it is the same guard the
+ * teardown re-runs before dropping. See `src/testing/test-database.ts`.
+ */
+assertTestDatabase(TEST_DB_NAME);
+
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = `mongodb://127.0.0.1:27017/${TEST_DB_NAME}`;
@@ -33,6 +42,11 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
   process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-0123456789-abcdefghijklmnop';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
@@ -97,7 +111,7 @@ describe('reliability (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (connection.db) await connection.db.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 

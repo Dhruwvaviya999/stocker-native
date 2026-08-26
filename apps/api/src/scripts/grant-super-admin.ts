@@ -28,6 +28,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppModule } from '@/app.module';
 import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { UsersService } from '@/modules/users/users.service';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const REVOKE_FLAG = '--revoke';
 
@@ -49,6 +50,12 @@ function parseArgs(argv: readonly string[]): { email: string; revoke: boolean } 
 
 async function main(): Promise<void> {
   const logger = new Logger('GrantSuperAdmin');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Changing a platform role')) {
+    process.exit(1);
+  }
   const parsed = parseArgs(process.argv);
 
   if (parsed === null) {

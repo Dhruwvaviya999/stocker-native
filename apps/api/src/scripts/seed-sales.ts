@@ -41,6 +41,7 @@ import { Customer, type CustomerDocument } from '@/modules/sales/schemas/custome
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const CUSTOMERS = [
   {
@@ -90,6 +91,12 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedSales');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding sales data')) {
+    process.exit(1);
+  }
   const slug = parseArgs(process.argv);
 
   if (slug === null) {

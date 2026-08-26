@@ -9,6 +9,23 @@
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
+import { createLogger } from '@/lib/logger';
+
+/**
+ * Through the shared logger, not `console` directly.
+ *
+ * Two reasons, and the second is the one that matters. A release build silences
+ * everything below `warn`, so keychain chatter does not ship. And every payload
+ * passes through `redact`, so a future line that reaches for context cannot put
+ * a token on a console — which in this file, of all files, is the failure worth
+ * making structurally difficult.
+ *
+ * Nothing here has ever logged a VALUE: the messages carry only the SecureStore
+ * failure reason. This makes that a property of the seam rather than of each
+ * call site remembering.
+ */
+const log = createLogger('auth-storage');
+
 /**
  * SecureStore keys accept alphanumerics plus `.`, `-` and `_` only.
  */
@@ -47,8 +64,8 @@ let hasWarnedAboutWebStorage = false;
 function warnAboutWebStorageOnce(): void {
   if (hasWarnedAboutWebStorage || !__DEV__) return;
   hasWarnedAboutWebStorage = true;
-  console.warn(
-    '[auth] Running on web: tokens are kept in memory only and are NOT securely stored. ' +
+  log.warn(
+    'Running on web: tokens are kept in memory only and are NOT securely stored. ' +
       'Use a native build for anything beyond local development.',
   );
 }
@@ -97,7 +114,7 @@ export async function saveTokens(tokens: AuthTokens): Promise<void> {
       setItem(REFRESH_TOKEN_KEY, tokens.refreshToken),
     ]);
   } catch (error) {
-    console.error(`[auth] failed to store tokens: ${describeFailure(error)}`);
+    log.error(`failed to store tokens: ${describeFailure(error)}`);
     // One half of the pair may have landed. `loadTokens` would reject it
     // anyway, so drop both rather than leave an orphaned credential on the
     // device.
@@ -120,7 +137,7 @@ export async function loadTokens(): Promise<AuthTokens | null> {
 
     return { accessToken, refreshToken };
   } catch (error) {
-    console.error(`[auth] failed to read tokens: ${describeFailure(error)}`);
+    log.error(`failed to read tokens: ${describeFailure(error)}`);
     return null;
   }
 }
@@ -139,7 +156,7 @@ export async function clearTokens(): Promise<void> {
       deleteItem(ACTIVE_COMPANY_KEY),
     ]);
   } catch (error) {
-    console.error(`[auth] failed to clear tokens: ${describeFailure(error)}`);
+    log.error(`failed to clear tokens: ${describeFailure(error)}`);
   }
 }
 
@@ -154,7 +171,7 @@ export async function saveActiveCompanyId(companyId: string): Promise<void> {
   try {
     await setItem(ACTIVE_COMPANY_KEY, companyId);
   } catch (error) {
-    console.error(`[auth] failed to store the active company: ${describeFailure(error)}`);
+    log.error(`failed to store the active company: ${describeFailure(error)}`);
   }
 }
 
@@ -163,7 +180,7 @@ export async function getActiveCompanyId(): Promise<string | null> {
     const value = await getItem(ACTIVE_COMPANY_KEY);
     return value ? value : null;
   } catch (error) {
-    console.error(`[auth] failed to read the active company: ${describeFailure(error)}`);
+    log.error(`failed to read the active company: ${describeFailure(error)}`);
     return null;
   }
 }
@@ -172,7 +189,7 @@ export async function clearActiveCompanyId(): Promise<void> {
   try {
     await deleteItem(ACTIVE_COMPANY_KEY);
   } catch (error) {
-    console.error(`[auth] failed to clear the active company: ${describeFailure(error)}`);
+    log.error(`failed to clear the active company: ${describeFailure(error)}`);
   }
 }
 
@@ -181,7 +198,7 @@ export async function getAccessToken(): Promise<string | null> {
     const token = await getItem(ACCESS_TOKEN_KEY);
     return token ? token : null;
   } catch (error) {
-    console.error(`[auth] failed to read the access token: ${describeFailure(error)}`);
+    log.error(`failed to read the access token: ${describeFailure(error)}`);
     return null;
   }
 }
@@ -191,7 +208,7 @@ export async function getRefreshToken(): Promise<string | null> {
     const token = await getItem(REFRESH_TOKEN_KEY);
     return token ? token : null;
   } catch (error) {
-    console.error(`[auth] failed to read the refresh token: ${describeFailure(error)}`);
+    log.error(`failed to read the refresh token: ${describeFailure(error)}`);
     return null;
   }
 }

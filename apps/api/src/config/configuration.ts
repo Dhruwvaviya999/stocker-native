@@ -37,6 +37,11 @@ export interface AuthConfig {
   readonly bcryptRounds: number;
 }
 
+export interface RateLimitConfig {
+  /** See `RATE_LIMIT_ENABLED` — off only outside production, for the test suites. */
+  readonly enabled: boolean;
+}
+
 export interface AppConfig {
   readonly nodeEnv: Environment;
   readonly isProduction: boolean;
@@ -50,6 +55,7 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   readonly database: DatabaseConfig;
   readonly auth: AuthConfig;
+  readonly rateLimit: RateLimitConfig;
 }
 
 /** Narrows a raw string to one of `allowed`, without an unchecked cast. */
@@ -115,6 +121,11 @@ export const configuration = (): AppConfig => {
     database: {
       uri: env.MONGODB_URI ?? '',
       name: env.MONGODB_DB_NAME?.trim() || undefined,
+    },
+    rateLimit: {
+      // Defaults to ON. Only an explicit 'false' turns it off, and
+      // `validateEnv` refuses that in production.
+      enabled: env.RATE_LIMIT_ENABLED?.trim() !== 'false',
     },
     auth: {
       // validateEnv has already rejected a missing or too-short secret, so the

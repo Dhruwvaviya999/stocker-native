@@ -1,11 +1,16 @@
 import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import {
   AllExceptionsFilter,
+  PayloadGuardMiddleware,
+  RateLimitGuard,
+  RateLimitRefundInterceptor,
+  RateLimitStore,
   RequestContextMiddleware,
   RequestLoggingInterceptor,
   ResponseInterceptor,
+  SecurityHeadersMiddleware,
   validationPipeOptions,
 } from './common';
 import { configuration, validateEnv } from './config';
@@ -78,6 +83,20 @@ import { UsersModule } from './modules/users/users.module';
       provide: APP_PIPE,
       useFactory: (): ValidationPipe => new ValidationPipe(validationPipeOptions),
     },
+    /*
+     * Rate limiting.
+     *
+     * The STORE is a singleton provider so every guard instance shares one set
+     * of counters — a per-request store would count nothing.
+     *
+     * The GUARD spends the budget before the handler, which is the point: a
+     * throttled login must not reach bcrypt. The INTERCEPTOR hands the budget
+     * back when a policy counts only failures. See `rate-limit.guard.ts`.
+     */
+    RateLimitStore,
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_INTERCEPTOR, useClass: RateLimitRefundInterceptor },
+
     // ORDER MATTERS. Nest runs interceptors outermost-first in registration
     // order, so the logger wraps the responder and its duration covers the
     // whole handler rather than a fraction of it.
@@ -93,6 +112,16 @@ export class AppModule implements NestModule {
    * JSON — still has one. Those are exactly the failures that need correlating.
    */
   configure(consumer: MiddlewareConsumer): void {
-    consumer.apply(RequestContextMiddleware).forRoutes('*');
+    /*
+     * ORDER: headers, then the request id, then the payload shape check.
+     *
+     * Headers first so even a request this chain refuses still carries them.
+     * The id before the payload guard so a rejected payload is still traceable
+     * to a log line. The payload guard LAST of the three, because it is the
+     * only one that can throw — and it must throw after the id exists.
+     */
+    consumer
+      .apply(SecurityHeadersMiddleware, RequestContextMiddleware, PayloadGuardMiddleware)
+      .forRoutes('*');
   }
 }

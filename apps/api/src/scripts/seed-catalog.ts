@@ -25,6 +25,7 @@ import { ProductUnit } from '@/modules/catalog/enums/product-unit.enum';
 import { ProductsService } from '@/modules/catalog/products.service';
 import { Product, type ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import { Company, type CompanyDocument } from '@/modules/companies/schemas/company.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 interface SeedVariant {
   size?: string;
@@ -136,6 +137,12 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedCatalog');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding catalog data')) {
+    process.exit(1);
+  }
   const slug = parseArgs(process.argv);
 
   if (slug === null) {

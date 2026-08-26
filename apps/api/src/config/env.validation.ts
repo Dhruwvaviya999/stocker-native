@@ -47,6 +47,7 @@ export const ENV_DEFAULTS = {
   JWT_ACCESS_TTL: '15m',
   JWT_REFRESH_TTL: '30d',
   BCRYPT_ROUNDS: 12,
+  RATE_LIMIT_ENABLED: 'true',
 } as const;
 
 export const MIN_PORT = 1;
@@ -141,6 +142,22 @@ export class EnvironmentVariables {
   })
   JWT_REFRESH_TTL: string = ENV_DEFAULTS.JWT_REFRESH_TTL;
 
+  /**
+   * Whether the abuse limiter is active. `'true'` or `'false'`, as a string.
+   *
+   * Exists for ONE reason: the e2e suites register dozens of accounts from one
+   * address, which the registration limit would refuse — a suite that fought
+   * the limiter would end up with limits tuned for tests rather than for
+   * attackers. The security suite turns it back on and asserts the real
+   * behaviour, so the shipped numbers are still exercised.
+   *
+   * `assertRateLimitingInProduction` below refuses to boot a production process
+   * with this switched off, which is what stops a convenience becoming a hole.
+   */
+  @IsString()
+  @Matches(/^(true|false)$/, { message: "RATE_LIMIT_ENABLED must be 'true' or 'false'" })
+  RATE_LIMIT_ENABLED: string = ENV_DEFAULTS.RATE_LIMIT_ENABLED;
+
   @Type(() => Number)
   @IsInt({ message: 'BCRYPT_ROUNDS must be an integer' })
   @Min(MIN_BCRYPT_ROUNDS, {
@@ -158,6 +175,23 @@ export class EnvironmentVariables {
  * protected endpoint. Checked separately from the class validators because it
  * is a relationship between two fields, not a property constraint.
  */
+/**
+ * Production must not run unprotected.
+ *
+ * The switch exists so the test suites can register freely; a production
+ * process with it off would have no brute-force protection at all, and the only
+ * evidence would be an environment variable nobody looks at.
+ */
+function assertRateLimitingInProduction(env: EnvironmentVariables): void {
+  if (env.NODE_ENV === Environment.Production && env.RATE_LIMIT_ENABLED === 'false') {
+    throw new Error(
+      'Environment validation failed — RATE_LIMIT_ENABLED is "false" while NODE_ENV is "production".\n' +
+        'The limiter protects sign-in, registration and refresh from brute force. It may only be\n' +
+        'disabled outside production.',
+    );
+  }
+}
+
 function assertDistinctJwtSecrets(env: EnvironmentVariables): void {
   if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
     throw new Error(
@@ -220,6 +254,7 @@ export function validateEnv(config: Record<string, unknown>): EnvironmentVariabl
   }
 
   assertDistinctJwtSecrets(validated);
+  assertRateLimitingInProduction(validated);
 
   return validated;
 }

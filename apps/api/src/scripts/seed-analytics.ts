@@ -74,6 +74,7 @@ import { SalesService } from '@/modules/sales/sales.service';
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -141,6 +142,12 @@ function makeRandom(seed: number): () => number {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedAnalytics');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding analytics data')) {
+    process.exit(1);
+  }
   const [slug, scaleName = 'small'] = process.argv.slice(2);
 
   if (slug === undefined || slug === '') {

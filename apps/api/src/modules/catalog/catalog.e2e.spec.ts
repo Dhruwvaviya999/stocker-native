@@ -22,8 +22,17 @@ import {
   type ProductVariantDocument,
 } from './schemas/product-variant.schema';
 import { Product, type ProductDocument } from './schemas/product.schema';
+import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 const TEST_DB_NAME = 'stocker_test_catalog';
+
+/*
+ * Checked before anything connects. This suite pins its own name rather
+ * than reading an override, but the assertion is what makes that a
+ * guarantee rather than a convention — and it is the same guard the
+ * teardown re-runs before dropping. See `src/testing/test-database.ts`.
+ */
+assertTestDatabase(TEST_DB_NAME);
 
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
@@ -36,6 +45,11 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
@@ -224,7 +238,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 

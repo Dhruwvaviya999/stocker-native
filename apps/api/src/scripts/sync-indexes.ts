@@ -24,9 +24,14 @@ import { getConnectionToken } from '@nestjs/mongoose';
 import type { Connection } from 'mongoose';
 
 import { AppModule } from '@/app.module';
+import { announceScriptTarget } from './script-safety';
 
 async function main(): Promise<void> {
   const logger = new Logger('SyncIndexes');
+
+  // Announced, not refused: creating indexes and running a migration are
+  // legitimate production operations. See `announceScriptTarget`.
+  announceScriptTarget(logger, 'Synchronising database indexes');
   const app = await NestFactory.createApplicationContext(AppModule, {
     abortOnError: false,
     // 'log' included: these scripts report what they changed, and that

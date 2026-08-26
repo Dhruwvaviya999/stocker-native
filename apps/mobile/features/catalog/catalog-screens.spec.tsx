@@ -488,6 +488,32 @@ describe('ProductDetailScreen', () => {
 
     expect(await screen.findByText("Couldn't load this product")).toBeOnTheScreen();
   });
+
+  /*
+   * Deep-link authorisation (Phase 11, section 54).
+   *
+   * A route parameter is a value anybody can type. Expo Router will happily
+   * mount `/products/<some other company's id>`, so the question is not whether
+   * the screen can be reached but what it does when the SERVER — which is the
+   * only authority here — refuses.
+   */
+  it.each([
+    ['a product in another company', new ApiError('nope', { code: 'NOT_FOUND', status: 404 })],
+    ['a product the caller may not read', new ApiError('nope', { code: 'PERMISSION_DENIED', status: 403 })],
+  ])('shows a refusal, not a crash or a blank screen, for %s', async (_label, error) => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockRejectedValue(error);
+    mockParams = { id: 'a-foreign-object-id' };
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    // A readable refusal with a way out, and nothing of the object that was
+    // asked for — the id is the only thing the caller supplied, and the screen
+    // must not echo anything the server declined to send.
+    expect(await screen.findByText("Couldn't load this product")).toBeOnTheScreen();
+    expect(screen.queryByText(/a-foreign-object-id/)).toBeNull();
+    expect(screen.queryByText(/at \w+ \(/)).toBeNull();
+  });
 });
 
 describe('NewProductScreen', () => {

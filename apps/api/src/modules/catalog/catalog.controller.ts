@@ -11,7 +11,7 @@ import {
   Query,
 } from '@nestjs/common';
 
-import type { PaginatedResult } from '@/common';
+import { RateLimit, type PaginatedResult } from '@/common';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { CurrentCompany } from '@/modules/authz/decorators/current-company.decorator';
 import { RequirePermissions } from '@/modules/authz/decorators/require-permissions.decorator';
@@ -228,6 +228,14 @@ export class ProductsController {
    * The parameter is taken as a DTO rather than a string so the global
    * ValidationPipe applies — see {@link BarcodeParamDto}.
    */
+  /*
+   * Rate limited, unlike the rest of the catalog. A barcode is a GUESSABLE
+   * identifier — thirteen digits with a known structure — so this is the one
+   * read in the application where walking the key space is a realistic way to
+   * enumerate a competitor's catalog. Two hundred a minute is roughly three
+   * times the fastest a person can scan.
+   */
+  @RateLimit('barcode')
   @RequirePermissions('product:read')
   @Get('barcode/:barcode')
   findByBarcode(

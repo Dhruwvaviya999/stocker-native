@@ -66,11 +66,15 @@ describe('registerSchema', () => {
     expect(issueFor(result, 'name')).toBe('Name is required.');
   });
 
+  const VARIETY_MESSAGE =
+    'Use 16 characters or more, or include an uppercase letter, a lowercase letter and a number.';
+
   it.each([
     ['too short', 'Pass1', 'Password must be at least 8 characters.'],
-    ['no uppercase', 'password123', 'Password must include an uppercase letter, a lowercase letter and a number.'],
-    ['no digit', 'PasswordAbc', 'Password must include an uppercase letter, a lowercase letter and a number.'],
-    ['no lowercase', 'PASSWORD123', 'Password must include an uppercase letter, a lowercase letter and a number.'],
+    // All three are under sixteen characters, so composition still applies.
+    ['short and has no uppercase', 'password123', VARIETY_MESSAGE],
+    ['short and has no digit', 'PasswordAbc', VARIETY_MESSAGE],
+    ['short and has no lowercase', 'PASSWORD123', VARIETY_MESSAGE],
   ])('rejects a password that is %s', (_label, password, message) => {
     const result = registerSchema.safeParse({
       ...VALID_REGISTRATION,
@@ -79,6 +83,47 @@ describe('registerSchema', () => {
     });
 
     expect(issueFor(result, 'password')).toBe(message);
+  });
+
+  it('accepts a long passphrase with no capital and no digit', () => {
+    // The rule this phase changed. The old policy rejected this and accepted
+    // `Passw0rd`, which is the wrong way round by a wide margin.
+    const password = 'correct horse battery staple';
+    const result = registerSchema.safeParse({
+      ...VALID_REGISTRATION,
+      password,
+      confirmPassword: password,
+    });
+
+    expect(result.success).toBe(true);
+  });
+
+  it('rejects a password longer than bcrypt can store', () => {
+    // Past 72 bytes bcrypt discards the rest, so accepting it would accept a
+    // password the server does not actually keep.
+    const password = 'a'.repeat(73);
+    const result = registerSchema.safeParse({
+      ...VALID_REGISTRATION,
+      password,
+      confirmPassword: password,
+    });
+
+    expect(issueFor(result, 'password')).toBe(
+      'Password must be at most 72 bytes so none of it is discarded.',
+    );
+  });
+
+  it('counts BYTES, not characters, against the bcrypt limit', () => {
+    // Each of these is three UTF-8 bytes, so 25 characters is 75 bytes — over
+    // the limit while looking comfortably short.
+    const password = 'あ'.repeat(25);
+    const result = registerSchema.safeParse({
+      ...VALID_REGISTRATION,
+      password,
+      confirmPassword: password,
+    });
+
+    expect(result.success).toBe(false);
   });
 
   it('reports a mismatch on the confirmation field, where the user must fix it', () => {

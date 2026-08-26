@@ -21,6 +21,7 @@ import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 import { SaleStatus } from './enums/sale-status.enum';
 import { Customer, type CustomerDocument } from './schemas/customer.schema';
 import { Sale, type SaleDocument } from './schemas/sale.schema';
+import { resolveTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
  * FULFILMENT IS TRANSACTIONAL, so this suite needs a replica set — the same
@@ -29,7 +30,14 @@ import { Sale, type SaleDocument } from './schemas/sale.schema';
  * refusals proves nothing about the engine.
  */
 const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_sales?replicaSet=rstest';
-const MONGODB_URI = process.env.SALES_TEST_MONGODB_URI ?? DEFAULT_URI;
+/*
+ * The database this suite drops on the way out is resolved through
+ * `resolveTestDatabase`, which REFUSES any name that is not a test database.
+ * Without that check, pointing the override below at a development or
+ * production cluster would delete it. See `src/testing/test-database.ts`.
+ */
+const TEST_TARGET = resolveTestDatabase(DEFAULT_URI, 'SALES_TEST_MONGODB_URI');
+const MONGODB_URI = TEST_TARGET.uri;
 
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
@@ -37,7 +45,7 @@ function applyTestEnvironment(): void {
   // SET, never deleted — deleting lets the developer's own .env supply a value,
   // and a dbName override wins over the URI. `afterAll` drops the database it
   // connects to, so a redirected target would destroy real data.
-  process.env.MONGODB_DB_NAME = new URL(MONGODB_URI).pathname.replace(/^\//, '');
+  process.env.MONGODB_DB_NAME = TEST_TARGET.dbName;
   process.env.API_PREFIX = 'api/v1';
   process.env.CORS_ORIGINS = '*';
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
@@ -45,6 +53,11 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
@@ -238,7 +251,7 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
   }, 180_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 

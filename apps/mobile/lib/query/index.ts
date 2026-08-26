@@ -10,6 +10,7 @@ export type { ReliableQuery, ReliableQueryInput } from './use-reliable-query';
 
 export {
   clearPersistedCaches,
+  isTooOldForRoot,
   persistenceLimits,
   PERSIST_VERSION,
   restorePersistedCache,

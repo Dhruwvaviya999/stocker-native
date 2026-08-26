@@ -59,16 +59,78 @@ export interface Env {
   readonly isDev: boolean;
 }
 
+/**
+ * Whether an `http://` origin is one a release build may legitimately use.
+ *
+ * The rule is PUBLIC vs PRIVATE, not local vs remote, and the distinction
+ * matters in both directions:
+ *
+ *   allowed   loopback and the RFC 1918 private ranges. `expo export` bundles
+ *             with `__DEV__` false even when a developer is producing a local
+ *             build to point at their own machine, and a LAN address never
+ *             leaves the building — refusing it would break the ordinary
+ *             physical-device workflow for no security benefit.
+ *
+ *   refused   anything routable. `http://api.example.com` in a shipped app is
+ *             bearer tokens crossing the internet in the clear. Both platforms
+ *             block it by default (iOS ATS, Android cleartext policy), but
+ *             relying on the platform means the failure surfaces on a device as
+ *             an unexplained network error rather than here, at build time.
+ */
+function hostOf(url: string): string {
+  return url.replace(/^https?:\/\//i, '').split('/')[0]?.split(':')[0]?.toLowerCase() ?? '';
+}
+
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+
+/** 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 — including the emulator alias 10.0.2.2. */
+const PRIVATE_RANGE = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/;
+
+function isPrivateHost(host: string): boolean {
+  return LOOPBACK_HOSTS.includes(host) || PRIVATE_RANGE.test(host);
+}
+
+export function isCleartextToPublicHost(url: string): boolean {
+  if (!/^http:\/\//i.test(url)) return false;
+  return !isPrivateHost(hostOf(url));
+}
+
 function readEnv(): Env {
   // These must stay literal static property accesses — see the file header.
   const rawApiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
   const rawApiTimeout = process.env.EXPO_PUBLIC_API_TIMEOUT?.trim();
+
+  /*
+   * THE DEVELOPMENT FALLBACK IS DEVELOPMENT-ONLY.
+   *
+   * `DEV_API_URL` is a localhost address. Applied in a release build — which is
+   * what happened before this check — an app shipped without
+   * `EXPO_PUBLIC_API_URL` would point at the phone's own loopback and fail
+   * every request with a connection error that looks like the user's network.
+   *
+   * A missing origin is a build-configuration mistake, and the right moment to
+   * find out is at build time, not from a support ticket.
+   */
+  if (!rawApiUrl && !__DEV__) {
+    throw new Error(
+      'EXPO_PUBLIC_API_URL is not set. A release build has no development ' +
+        'fallback — set it in the build environment and rebuild.',
+    );
+  }
 
   // A variable declared but left empty (`EXPO_PUBLIC_API_URL=`, which is what
   // `.env.example` ships) is inlined by Expo as `''`, never `undefined`. "Unset"
   // and "set to nothing" must therefore resolve identically — using `??` here
   // would warn about falling back and then not fall back, crashing at import.
   const apiUrl = rawApiUrl ? rawApiUrl : DEV_API_URL;
+
+  if (!__DEV__ && isCleartextToPublicHost(apiUrl)) {
+    throw new Error(
+      'EXPO_PUBLIC_API_URL uses http:// to a public host. A release build must ' +
+        'use https:// — access tokens would otherwise cross the internet in the ' +
+        'clear. (Loopback and private LAN addresses are allowed.)',
+    );
+  }
 
   // The timeout is non-essential, so an unusable value degrades to the default
   // rather than taking the whole app down. `.env.example` documents it this way.

@@ -40,6 +40,7 @@ import { TransactionService } from '@/modules/inventory/transaction.service';
 import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/inventory.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 /**
  * Deterministic, not random: re-seeding a cleared database gives the same
@@ -65,6 +66,12 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedInventory');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding inventory data')) {
+    process.exit(1);
+  }
   const slug = parseArgs(process.argv);
 
   if (slug === null) {

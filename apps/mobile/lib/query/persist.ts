@@ -48,15 +48,52 @@ function storageKey(companyId: string): string {
   return `${KEY_PREFIX}v${String(PERSIST_VERSION)}.${companyId}`;
 }
 
+const HOUR_MS = 60 * 60 * 1_000;
+
 /**
- * How old a persisted entry may be and still be restored.
+ * How old a persisted entry may be and still be restored — PER ROOT.
  *
- * A day. Long enough to cover an overnight shift on a dead network, short
- * enough that nobody is shown last week's prices. Entries are marked stale on
- * restore regardless, so this bounds what is DISPLAYED before a refetch, not
- * what is trusted.
+ * One number for everything was wrong, and the reason is what the data means
+ * rather than how big it is. A product's name and price a day old is a slightly
+ * out-of-date catalog, which is exactly what a catalog cache is for. A stock
+ * QUANTITY a day old, restored into a list a person is reading to decide
+ * whether they can sell something, is a different kind of object: it looks
+ * current, it is labelled "saved", and it is wrong by a whole day of trading.
+ *
+ * So the operational roots expire sooner than the reference ones. Nothing here
+ * is trusted — every restored entry is refetched as soon as there is a network,
+ * and the stale line says how old it is — but the ceiling should match how fast
+ * the underlying fact actually moves.
  */
-const MAX_AGE_MS = 24 * 60 * 60 * 1_000;
+const MAX_AGE_BY_ROOT: Readonly<Record<string, number>> = {
+  /**
+   * A day. Products, categories and brands change when somebody edits them,
+   * which is rarely, and an out-of-date price is visible as a price.
+   */
+  catalog: 24 * HOUR_MS,
+  /**
+   * One hour. These rows carry a quantity. Availability is already excluded
+   * from persistence entirely (see EXCLUDED_SUBTREES), and this is the second
+   * bound: a stock list restored from a device that has been in a drawer since
+   * yesterday should not come back at all.
+   */
+  inventory: 1 * HOUR_MS,
+  /**
+   * Six hours — one working shift. Sales and purchase orders are commercial
+   * documents whose STATUS changes during a day; a stale one is misleading in a
+   * way a stale product name is not, but it is not a live number either.
+   */
+  sales: 6 * HOUR_MS,
+  purchasing: 6 * HOUR_MS,
+};
+
+/**
+ * Applied to the record as a whole, and to any root not named above.
+ *
+ * The longest of the per-root values: the file is written once for all roots,
+ * so this bounds the file, and each entry is then filtered on its own root.
+ */
+const MAX_AGE_MS = 24 * HOUR_MS;
 
 /**
  * Ceiling on the serialised payload.
@@ -118,6 +155,23 @@ function isSearchKey(queryKey: readonly unknown[]): boolean {
     const search = segment['search'];
     return typeof search === 'string' && search.trim() !== '';
   });
+}
+
+/**
+ * Whether one entry has outlived its root's budget.
+ *
+ * Reads the age from the RECORD's `savedAt` rather than the entry's own
+ * `dataUpdatedAt`: the record is what was written, and an entry that was
+ * already stale when it was written is not made fresher by being saved.
+ */
+export function isTooOldForRoot(
+  queryKey: readonly unknown[],
+  savedAt: number,
+  now: number,
+): boolean {
+  const root = queryKey[0];
+  const budget = typeof root === 'string' ? (MAX_AGE_BY_ROOT[root] ?? MAX_AGE_MS) : MAX_AGE_MS;
+  return now - savedAt > budget;
 }
 
 function matchesExcludedSubtree(queryKey: readonly unknown[]): boolean {
@@ -269,10 +323,19 @@ export async function restorePersistedCache(
     return false;
   }
 
-  // The second company check. The key already scoped the record; this refuses
-  // any individual entry that does not name the company being restored, so a
-  // record hand-edited or written by an older build cannot leak across.
-  const queries = state.queries.filter((entry) => entry.queryKey[1] === companyId);
+  // TWO filters, both per entry.
+  //
+  //   1. The second company check. The key already scoped the record; this
+  //      refuses any individual entry that does not name the company being
+  //      restored, so a record hand-edited or written by an older build cannot
+  //      leak across.
+  //   2. The per-root age. The file has one `savedAt`, but a stock list and a
+  //      product list written at the same moment do not stay useful for the
+  //      same length of time — see MAX_AGE_BY_ROOT.
+  const now = Date.now();
+  const queries = state.queries.filter(
+    (entry) => entry.queryKey[1] === companyId && !isTooOldForRoot(entry.queryKey, savedAt, now),
+  );
 
   try {
     hydrate(client, { queries, mutations: [] });
@@ -384,4 +447,9 @@ export function startCachePersistence(client: QueryClient, companyId: string): (
 }
 
 /** Exposed for the persistence tests. */
-export const persistenceLimits = { MAX_AGE_MS, MAX_BYTES, WRITE_THROTTLE_MS } as const;
+export const persistenceLimits = {
+  MAX_AGE_MS,
+  MAX_AGE_BY_ROOT,
+  MAX_BYTES,
+  WRITE_THROTTLE_MS,
+} as const;

@@ -25,6 +25,7 @@ import { AppException } from '@/common';
 import { AppModule } from '@/app.module';
 import { CompaniesService } from '@/modules/companies/companies.service';
 import { UsersService } from '@/modules/users/users.service';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const DEFAULT_COMPANY_NAME = 'Stocker Dev';
 
@@ -47,6 +48,12 @@ function parseArgs(argv: readonly string[]): { email: string; name: string } | n
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedDevCompany');
+
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Creating a development company')) {
+    process.exit(1);
+  }
   const parsed = parseArgs(process.argv);
 
   if (parsed === null) {

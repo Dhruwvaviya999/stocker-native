@@ -1,5 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 
+import { RateLimit } from '@/common';
+
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
   CurrentCompanyOptional,
@@ -28,6 +30,14 @@ import { RegisterDto } from './dto/register.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
+  /*
+   * Registration answers "that email is taken", which is an enumeration oracle.
+   * It is kept — the alternative needs email verification infrastructure this
+   * application does not have, and a vague answer would leave a real user
+   * unable to tell a typo from a duplicate. The rate limit is the mitigation:
+   * five an hour makes walking a customer list impractical.
+   */
+  @RateLimit('register')
   @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
@@ -35,6 +45,12 @@ export class AuthController {
     return this.authService.register(dto);
   }
 
+  /*
+   * Ten FAILURES per five minutes per address; successes are refunded. Keyed by
+   * address rather than by email on purpose — an email-keyed limit would let
+   * anybody lock any user out by guessing at their address.
+   */
+  @RateLimit('login')
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
@@ -42,6 +58,7 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  @RateLimit('refresh')
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)

@@ -9,6 +9,7 @@ import request from 'supertest';
 import { ErrorCode } from '@/common';
 import { DEFAULT_GLOBAL_ROLE, GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
  * Runs against the real MongoDB at 127.0.0.1:27017, in a database of its own.
@@ -16,6 +17,14 @@ import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
  * tests, so cases stay independent and development data is never in reach.
  */
 const TEST_DB_NAME = 'stocker_test';
+
+/*
+ * Checked before anything connects. This suite pins its own name rather
+ * than reading an override, but the assertion is what makes that a
+ * guarantee rather than a convention — and it is the same guard the
+ * teardown re-runs before dropping. See `src/testing/test-database.ts`.
+ */
+assertTestDatabase(TEST_DB_NAME);
 
 /**
  * These MUST be assigned before `@/app.module` is loaded: `ConfigModule.forRoot()`
@@ -40,6 +49,11 @@ function applyTestEnvironment(): void {
   // The lowest cost the config validator accepts. Production uses 12; the extra
   // four doublings would add minutes to a suite that hashes on nearly every test.
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
@@ -259,9 +273,7 @@ describe('Authentication (e2e)', () => {
   });
 
   afterAll(async () => {
-    if (connection.db) {
-      await connection.db.dropDatabase();
-    }
+    await dropTestDatabase(connection);
     await app.close();
   });
 

@@ -45,6 +45,7 @@ import {
   MAX_PRODUCT_IMAGES,
   PRODUCT_DESCRIPTION_MAX_LENGTH,
 } from '../schemas/product.schema';
+import { BooleanQueryParam } from '@/common';
 
 const MIN_NAME_LENGTH = 1;
 const MAX_VARIANTS_PER_REQUEST = 100;
@@ -83,42 +84,6 @@ function optionalIdentifier({ value }: TransformFnParams): unknown {
   return trimmedValue === '' ? undefined : trimmedValue;
 }
 
-/**
- * Query strings arrive as text, so `?isActive=false` is the string `'false'`.
- *
- * MUST be paired with `@Type(() => String)` on the property — see the note on
- * {@link BooleanQueryParam} below. Without it the value never reaches this
- * function as a string.
- */
-function booleanFromQuery({ value }: TransformFnParams): unknown {
-  if (typeof value === 'boolean') return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return value;
-}
-
-/**
- * The decorators a boolean query parameter needs, applied in this order.
- *
- * `@Type(() => String)` is NOT decoration. The global ValidationPipe runs with
- * `enableImplicitConversion: true`, and class-transformer applies that BEFORE
- * any `@Transform`. For a property whose reflected type is `Boolean` it coerces
- * with a truthy cast — so `'false'` becomes `true`, and `?isActive=false`
- * silently means "active". Declaring the transport type as String makes the
- * implicit step a harmless stringify, and `booleanFromQuery` then does the real
- * parse.
- *
- * This was a live bug: the filter looked correct, validated cleanly, and
- * returned exactly the wrong half of the catalog.
- */
-function BooleanQueryParam(): PropertyDecorator {
-  return function apply(target: object, key: string | symbol): void {
-    IsOptional()(target, key);
-    Type(() => String)(target, key);
-    Transform(booleanFromQuery)(target, key);
-    IsBoolean()(target, key);
-  };
-}
 
 /* -------------------------------------------------------------------------- */
 /* Categories and brands                                                      */

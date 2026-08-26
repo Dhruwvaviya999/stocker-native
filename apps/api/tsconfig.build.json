@@ -15,5 +15,15 @@
     // the editor and `pnpm typecheck`; the build is always a full, clean emit.
     "incremental": false
   },
-  "exclude": ["node_modules", "test", "dist", "**/*.spec.ts", "**/*.e2e-spec.ts"]
+  "exclude": [
+    "node_modules",
+    "test",
+    "dist",
+    "**/*.spec.ts",
+    "**/*.e2e-spec.ts",
+    // Test-only helpers. `src/testing/test-database.ts` is imported by specs
+    // alone and guards them against dropping a real database; there is no
+    // reason for it to be in a production bundle, and its own header says so.
+    "src/testing"
+  ]
 }

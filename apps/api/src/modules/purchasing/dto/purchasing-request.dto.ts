@@ -47,6 +47,7 @@ import {
   SUPPLIER_PERSON_MAX_LENGTH,
   SUPPLIER_PHONE_MAX_LENGTH,
 } from '../schemas/supplier.schema';
+import { BooleanQueryParam } from '@/common';
 
 const MIN_NAME_LENGTH = 2;
 const MAX_SEARCH_LENGTH = 120;
@@ -69,28 +70,6 @@ function optionalText({ value }: TransformFnParams): unknown {
   if (typeof value !== 'string') return value;
   const trimmedValue = value.trim();
   return trimmedValue === '' ? undefined : trimmedValue;
-}
-
-function booleanFromQuery({ value }: TransformFnParams): unknown {
-  if (typeof value === 'boolean') return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return value;
-}
-
-/**
- * `@Type(() => String)` first — the global ValidationPipe runs with
- * `enableImplicitConversion: true`, which truthy-casts `'false'` to `true` for a
- * Boolean-typed property before any `@Transform` sees it. Phase 4 shipped that
- * bug once; this is the fix, reused verbatim.
- */
-function BooleanQueryParam(): PropertyDecorator {
-  return function apply(target: object, key: string | symbol): void {
-    IsOptional()(target, key);
-    Type(() => String)(target, key);
-    Transform(booleanFromQuery)(target, key);
-    IsBoolean()(target, key);
-  };
 }
 
 /** An optional free-text note, normalised so `""` becomes absent. */

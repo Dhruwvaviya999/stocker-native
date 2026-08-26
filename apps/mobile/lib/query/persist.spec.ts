@@ -186,6 +186,35 @@ describe('writing and restoring', () => {
     expect(await restorePersistedCache(target, COMPANY_A)).toBe(false);
   });
 
+  it('expires stock lists sooner than the catalog', async () => {
+    // Section 52. One 24-hour ceiling for everything let a day-old stock
+    // QUANTITY come back looking like a saved-but-usable figure. A product name
+    // that old is fine; a quantity is not.
+    const source = client();
+    seed(source, catalogKeys.productList(COMPANY_A, {}), { items: [{ id: 'p1' }] });
+    seed(source, inventoryKeys.list(COMPANY_A, {}), { items: [{ id: 'i1' }] });
+    await writePersistedCache(source, COMPANY_A);
+
+    const [key] = await storedKeys();
+    const raw = JSON.parse(String(await AsyncStorage.getItem(String(key)))) as { savedAt: number };
+    // Two hours old: past the inventory budget, well inside the catalog one.
+    raw.savedAt = Date.now() - 2 * 60 * 60 * 1_000;
+    await AsyncStorage.setItem(String(key), JSON.stringify(raw));
+
+    const target = client();
+    expect(await restorePersistedCache(target, COMPANY_A)).toBe(true);
+
+    expect(target.getQueryData(catalogKeys.productList(COMPANY_A, {}))).toBeDefined();
+    expect(target.getQueryData(inventoryKeys.list(COMPANY_A, {}))).toBeUndefined();
+  });
+
+  it('gives every persisted root a budget no longer than the record ceiling', () => {
+    for (const budget of Object.values(persistenceLimits.MAX_AGE_BY_ROOT)) {
+      expect(budget).toBeGreaterThan(0);
+      expect(budget).toBeLessThanOrEqual(persistenceLimits.MAX_AGE_MS);
+    }
+  });
+
   it('drops a record that is older than the maximum age', async () => {
     const source = client();
     seed(source, catalogKeys.productList(COMPANY_A, {}), { items: [] });
