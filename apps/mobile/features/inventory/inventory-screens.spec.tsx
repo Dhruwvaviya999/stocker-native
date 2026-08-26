@@ -88,6 +88,14 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
     quantity: 23,
     product: PRODUCT,
     updatedAt: '2026-08-24T09:00:00.000Z',
+    // Phase 12 fields. A healthy position with no reorder policy — the state
+    // every position had before thresholds existed, so these fixtures keep
+    // asserting what they were written to assert.
+    stockState: 'normal',
+    reorderPoint: null,
+    reorderTarget: null,
+    isReorderEnabled: true,
+    suggestedReplenishment: null,
     ...overrides,
   };
 }
@@ -210,15 +218,52 @@ describe('InventoryScreen', () => {
   it('marks a position holding nothing rather than hiding it', async () => {
     // "None at the Shop" is information. A row that looked empty would read as
     // a rendering failure.
+    //
+    // The state comes from the SERVER, so the fixture supplies it — the row
+    // renders `position.stockState` and never recomputes it from the quantity.
+    // Sending a quantity of 0 with a state of `normal` would be the server
+    // contradicting itself, and this row would rightly believe the state.
     signedIn(STAFF);
-    api.fetchInventory.mockResolvedValue(page([position({ quantity: 0 })]));
+    api.fetchInventory.mockResolvedValue(
+      page([position({ quantity: 0, stockState: 'out_of_stock' })]),
+    );
 
     await renderWithProviders(<InventoryScreen />);
 
     // Scoped to the ROW. "Out of stock" is also the label of the filter chip
     // above the list, so an unscoped query matches two elements and throws.
-    const row = await screen.findByLabelText('Nike Air Max, 0 at Shop');
+    const row = await screen.findByLabelText('Nike Air Max, 0 at Shop, out of stock');
     expect(within(row).getByText('Out of stock')).toBeTruthy();
+  });
+
+  it('marks a position that is low but not empty', async () => {
+    // The state Phase 12 added, and the one a quantity check could never find:
+    // eight units is not zero, and this row still needs somebody's attention.
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(
+      page([position({ quantity: 8, stockState: 'low', reorderPoint: 10 })]),
+    );
+
+    await renderWithProviders(<InventoryScreen />);
+
+    const row = await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock');
+    expect(within(row).getByText('Low stock')).toBeTruthy();
+    expect(within(row).getByText('Reorder at 10')).toBeTruthy();
+  });
+
+  it('says nothing about state for a healthy position', async () => {
+    // No badge at all when there is nothing to say. In a long list, the absence
+    // of a badge is the clearest possible "nothing to see here" — and a badge on
+    // every healthy row would make the rows that matter harder to find.
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(page([position({ quantity: 40 })]));
+
+    await renderWithProviders(<InventoryScreen />);
+
+    const row = await screen.findByLabelText('Nike Air Max, 40 at Shop');
+    expect(within(row).queryByText('Low stock')).toBeNull();
+    expect(within(row).queryByText('Out of stock')).toBeNull();
+    expect(within(row).queryByText('In stock')).toBeNull();
   });
 
   it('filters by location through the server, not on the client', async () => {

@@ -36,6 +36,11 @@ jest.mock('expo-router', () => {
     Tabs,
     // Read by the app layout's error boundary, which resets on navigation.
     usePathname: () => '/',
+    // Read by the push lifecycle in the app layout, which registers this
+    // device for alerts and opens the position behind a tapped notification.
+    // Both are best effort and neither navigates in these tests — the stub only
+    // has to exist.
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   };
 });
 

@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { CatalogModule } from '@/modules/catalog/catalog.module';
+import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { UsersModule } from '@/modules/users/users.module';
 
 import { InventoryController } from './inventory.controller';
@@ -37,6 +38,11 @@ import { TransactionService } from './transaction.service';
     // resolved and tenant-checked without this module redeclaring the schemas.
     CatalogModule,
     UsersModule,
+    // Low-stock alerting (Phase 12). The dependency points THIS way on purpose:
+    // inventory announces a state transition, notifications decides who hears
+    // about it. Notifications knows nothing about stock, so it can never be the
+    // reason a stock write fails.
+    NotificationsModule,
   ],
   controllers: [InventoryController],
   providers: [TransactionService, InventoryWriteService, InventoryQueryService],

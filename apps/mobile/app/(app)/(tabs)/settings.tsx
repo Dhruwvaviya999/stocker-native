@@ -313,6 +313,28 @@ export default function SettingsScreen() {
           </Section>
         ) : null}
 
+        <Section
+          title="Notifications"
+          footnote="Alerts always appear in the notification centre. These settings control the buzz."
+        >
+          <Card variant="outlined" padding="none" className="overflow-hidden">
+            <NavRow
+              label="Push notifications"
+              description="Choose which alerts reach this device"
+              icon="notifications-outline"
+              divided={false}
+              onPress={() => router.push('/notification-settings')}
+            />
+            <NavRow
+              label="Notification centre"
+              description="Everything you have been told"
+              icon="list-outline"
+              divided
+              onPress={() => router.push('/notifications')}
+            />
+          </Card>
+        </Section>
+
         <Section title="Account" footnote="Signing out clears the saved session on this device.">
           {user ? <AccountCard user={user} /> : null}
 

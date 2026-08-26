@@ -2,6 +2,8 @@ import type { ProductVariantDocument } from '@/modules/catalog/schemas/product-v
 import type { ProductDocument } from '@/modules/catalog/schemas/product.schema';
 
 import type { InventoryLocation } from '../enums/inventory-location.enum';
+import type { StockState } from '../enums/stock-state.enum';
+import { suggestedReplenishment } from '../stock-state';
 import type { MovementReferenceType, MovementType } from '../enums/movement-type.enum';
 import type { InventoryMovementDocument } from '../schemas/inventory-movement.schema';
 import type { InventoryDocument } from '../schemas/inventory.schema';
@@ -35,6 +37,31 @@ export interface InventoryView {
   quantity: number;
   product: InventoryProductView | null;
   updatedAt: string;
+
+  /* --- Reorder policy and derived state (Phase 12) ---------------------- */
+
+  /**
+   * The stored state, NOT recomputed here.
+   *
+   * The screen must show what the database decided, because that is the value
+   * the alerting was based on. A client-side `quantity <= reorderPoint` would
+   * be a second implementation of the rule, free to disagree with the one that
+   * chose whether to notify.
+   */
+  stockState: StockState;
+  /** null when no threshold is set — see `ReorderSettingsDto`. */
+  reorderPoint: number | null;
+  reorderTarget: number | null;
+  /** false mutes alerts for this position; the state is still calculated. */
+  isReorderEnabled: boolean;
+  /**
+   * `reorderTarget - quantity`, floored at zero, or null with no target.
+   *
+   * A SUGGESTION and nothing more. Nothing in the system acts on it — section
+   * 117 forbids creating a purchase order automatically — it exists so a person
+   * raising one does not have to do the subtraction.
+   */
+  suggestedReplenishment: number | null;
 }
 
 export interface MovementActorView {
@@ -135,6 +162,11 @@ export function toInventoryView(
     quantity: inventory.quantity,
     product: toInventoryProductView(product),
     updatedAt: inventory.updatedAt.toISOString(),
+    stockState: inventory.stockState,
+    reorderPoint: inventory.reorderPoint,
+    reorderTarget: inventory.reorderTarget,
+    isReorderEnabled: inventory.isReorderEnabled,
+    suggestedReplenishment: suggestedReplenishment(inventory.quantity, inventory.reorderTarget),
   };
 }
 

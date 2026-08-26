@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 
 import type { PaginatedResult } from '@/common';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
@@ -9,7 +19,9 @@ import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import {
   InventoryQueryDto,
+  LowStockQueryDto,
   MovementQueryDto,
+  ReorderSettingsDto,
   StockAdjustmentDto,
   StockInDto,
   StockOutDto,
@@ -66,6 +78,25 @@ export class InventoryController {
   }
 
   /**
+   * Positions that need attention: LOW or OUT_OF_STOCK, emptiest first.
+   *
+   * `inventory:read`, NOT `inventory:reorder_settings`. Seeing what is running
+   * out is the job of everybody on the floor; deciding the threshold at which
+   * it counts as running out is a supervisory act. Section 39 separates the
+   * two, and this is where the separation is visible.
+   *
+   * Declared before `:id`, like every other literal segment on this controller.
+   */
+  @RequirePermissions('inventory:read')
+  @Get('low-stock')
+  lowStock(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: LowStockQueryDto,
+  ): Promise<PaginatedResult<InventoryView>> {
+    return this.queries.lowStock(company, query);
+  }
+
+  /**
    * Declared BEFORE `:id` so the literal segment is matched first — otherwise
    * Express would read "movements" as an inventory id.
    */
@@ -100,6 +131,37 @@ export class InventoryController {
     @CurrentCompany() company: CompanyContext,
     @Param('id') id: string,
   ): Promise<InventoryDetailView> {
+    return this.queries.findDetail(company, id);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Reorder policy                                                         */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Sets the reorder point, target and mute flag on one position.
+   *
+   * THE ONE PATCH ON THIS CONTROLLER, and it does not contradict the "no CRUD"
+   * rule above: it cannot change a quantity. It changes the CONFIGURATION that
+   * decides when the quantity is worth mentioning, which has no ledger to
+   * corrupt and no cause to record.
+   *
+   * `PATCH` rather than `PUT` because the three fields are independently
+   * settable and `null` already means something — see `ReorderSettingsDto`.
+   */
+  @RequirePermissions('inventory:reorder_settings')
+  @Patch(':id/reorder-settings')
+  async updateReorderSettings(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Body() dto: ReorderSettingsDto,
+  ): Promise<InventoryDetailView> {
+    await this.writes.updateReorderSettings(company, id, dto);
+
+    // Re-read through the query service so the response is the SAME shape the
+    // detail screen already renders, catalog join and recent movements
+    // included. A settings save should not hand back a different-looking
+    // position from the one the screen was showing a moment ago.
     return this.queries.findDetail(company, id);
   }
 

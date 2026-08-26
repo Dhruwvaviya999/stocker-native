@@ -21,4 +21,23 @@ module.exports = {
   testMatch: ['<rootDir>/**/*.spec.ts', '<rootDir>/**/*.spec.tsx'],
   testPathIgnorePatterns: ['/node_modules/', '/dist/', '/.expo/'],
   clearMocks: true,
+
+  /*
+   * ================== WHY THE WORKER COUNT IS CAPPED ==================
+   * Every screen suite drives a real concurrent React root and waits on real
+   * timers through `waitFor`. Jest's default — one worker per core minus one —
+   * oversubscribes a developer machine badly enough that those waits start
+   * timing out, and the suites that lose the race are different on every run.
+   *
+   * That is the worst kind of failing test: it names an assertion that is
+   * perfectly correct, it points at code that has nothing wrong with it, and it
+   * moves each time you look. Three workers is measurably slower in wall-clock
+   * and it is deterministic, which is the trade worth making for a suite people
+   * are supposed to believe.
+   *
+   * If a real failure ever hides behind this, it will still fail at three
+   * workers — the cap changes scheduling pressure, not what the tests assert.
+   * ====================================================================
+   */
+  maxWorkers: 3,
 };

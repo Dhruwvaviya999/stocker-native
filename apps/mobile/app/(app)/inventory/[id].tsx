@@ -10,6 +10,8 @@ import {
   LOCATION_LABEL,
   MovementRow,
   OPERATION_CONFIG,
+  ReorderSettingsCard,
+  StockStateBadge,
   useInventoryDetail,
   type OperationKind,
 } from '@/features/inventory';
@@ -143,14 +145,34 @@ export default function InventoryDetailScreen() {
           <Text
             variant="display"
             weight="bold"
-            tone={inventory.quantity === 0 ? 'destructive' : 'default'}
+            /*
+             * Toned from the STORED state, not from a comparison made here — so
+             * a position that is low but not empty reads as needing attention
+             * rather than as fine, and always agrees with the badge under it.
+             */
+            tone={
+              inventory.stockState === 'out_of_stock'
+                ? 'destructive'
+                : inventory.stockState === 'low'
+                  ? 'warning'
+                  : 'default'
+            }
           >
             {inventory.quantity}
           </Text>
           <Text variant="bodySm" tone="muted">
             units on hand
           </Text>
+          <StockStateBadge
+            state={inventory.stockState}
+            showNormal
+            muted={!inventory.isReorderEnabled}
+            size="md"
+            className="mt-1"
+          />
         </Card>
+
+        <ReorderSettingsCard position={inventory} />
 
         {product === null ? null : (
           <Card padding="md" className="gap-2">

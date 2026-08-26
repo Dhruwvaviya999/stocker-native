@@ -1,6 +1,7 @@
 import { Redirect, Stack, usePathname } from 'expo-router';
 
 import { ErrorBoundary } from '@/components/feedback';
+import { useNotificationTapHandler, usePushRegistration } from '@/features/notifications';
 import { useAuthStatus } from '@/store/auth-store';
 
 /**
@@ -20,10 +21,19 @@ import { useAuthStatus } from '@/store/auth-store';
  *
  * It resets on navigation. Without that, a screen that crashed once would keep
  * showing its fallback after the user had navigated somewhere else entirely.
+ *
+ * PUSH LIFECYCLE lives here too, for the same reason the guard does: this is
+ * the shallowest place that only exists when there is a session. Both hooks are
+ * best effort and neither can fail this layout — see `use-push-lifecycle.ts`.
  */
 export default function AppLayout() {
   const status = useAuthStatus();
   const pathname = usePathname();
+
+  // Before the early return, because hooks cannot be conditional. Both no-op
+  // without an active company, which is exactly the signed-out state.
+  usePushRegistration();
+  useNotificationTapHandler();
 
   if (status === 'unauthenticated') {
     return <Redirect href="/login" />;

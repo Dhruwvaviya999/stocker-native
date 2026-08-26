@@ -69,12 +69,61 @@ export const inventoryProductSchema = z.object({
   imageUrl: z.string().optional(),
 });
 
+/**
+ * The PERSISTED stock state — what a position IS, as the server decided it.
+ *
+ * Distinct from `StockStateFilter` below, which is what a caller ASKS FOR. They
+ * are easy to confuse and must not be merged: the filter has members the state
+ * does not (`in_stock`, `attention`) and the state is the value the server's
+ * alerting was based on.
+ *
+ * NEVER RECOMPUTED ON THE CLIENT. A `quantity <= reorderPoint` here would be a
+ * second implementation of a rule that already exists twice on the server, free
+ * to disagree with the one that decided whether to send a notification.
+ */
+export const persistedStockStateSchema = z.enum(['normal', 'low', 'out_of_stock']);
+
+export type PersistedStockState = z.infer<typeof persistedStockStateSchema>;
+
+export const PERSISTED_STOCK_STATE_LABEL: Readonly<Record<PersistedStockState, string>> = {
+  normal: 'In stock',
+  low: 'Low stock',
+  out_of_stock: 'Out of stock',
+};
+
+/** The two states that put a position on the low-stock screen. */
+export const ATTENTION_STOCK_STATES: readonly PersistedStockState[] = ['low', 'out_of_stock'];
+
+export function needsAttention(state: PersistedStockState | undefined): boolean {
+  return state !== undefined && ATTENTION_STOCK_STATES.includes(state);
+}
+
 export const inventorySchema = z.object({
   id: z.string().min(1),
   location: inventoryLocationSchema,
   quantity: z.number().int().nonnegative(),
   product: inventoryProductSchema.nullable(),
   updatedAt: z.string(),
+
+  /* --- Reorder policy and derived state (Phase 12) ---------------------- */
+
+  /*
+   * DEFAULTED, not required, and the defaults are the "nothing configured"
+   * answers. A position persisted in the query cache before this phase existed
+   * has none of these fields, and a hard failure there would blank a screen
+   * over data the server is about to re-send anyway.
+   */
+  stockState: persistedStockStateSchema.default('normal'),
+  reorderPoint: z.number().int().nonnegative().nullable().default(null),
+  reorderTarget: z.number().int().nonnegative().nullable().default(null),
+  isReorderEnabled: z.boolean().default(true),
+  /**
+   * `reorderTarget - quantity`, floored at zero, computed by the SERVER.
+   *
+   * A suggestion and nothing else — this app creates no purchase order from it,
+   * and no screen may imply that it does.
+   */
+  suggestedReplenishment: z.number().int().nonnegative().nullable().default(null),
 });
 
 export const movementActorSchema = z.object({
@@ -148,15 +197,19 @@ export const INVENTORY_SORT_LABEL: Readonly<Record<InventorySort, string>> = {
 export const DEFAULT_INVENTORY_SORT: InventorySort = 'recent';
 
 /**
- * Stock state as a NAMED set rather than a boolean, mirroring the server. Leaves
- * room for a `low` member when thresholds arrive, without changing any caller.
+ * Stock state as a QUERY FILTER, mirroring the server's `StockStateFilter`.
+ *
+ * `in_stock` and `out` keep the values they had before reorder points existed,
+ * so nothing that already used them changed meaning.
  */
-export const STOCK_STATES = ['in_stock', 'out'] as const;
+export const STOCK_STATES = ['in_stock', 'low', 'attention', 'out'] as const;
 
 export type StockState = (typeof STOCK_STATES)[number];
 
 export const STOCK_STATE_LABEL: Readonly<Record<StockState, string>> = {
   in_stock: 'In stock',
+  low: 'Low stock',
+  attention: 'Needs attention',
   out: 'Out of stock',
 };
 

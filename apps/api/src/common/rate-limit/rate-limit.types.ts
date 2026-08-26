@@ -78,6 +78,20 @@ export const RATE_LIMITS = {
    * to slow anybody down at a counter.
    */
   barcode: { name: 'barcode', limit: 200, windowMs: MINUTE, countSuccesses: true },
+
+  /**
+   * Push-token registration. Twenty per hour per address.
+   *
+   * Registration is already an upsert keyed by `(user, token)`, so repeating it
+   * cannot accumulate rows — this limit is not about storage. It is about a
+   * client bug, or a hostile caller, turning app launches into a write loop
+   * against a collection whose contents are handed to a third-party service.
+   *
+   * Twenty leaves room for a device that legitimately re-registers on every
+   * foreground during a bad network hour, and for several people sharing one
+   * office address.
+   */
+  pushToken: { name: 'pushToken', limit: 20, windowMs: 60 * MINUTE, countSuccesses: true },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

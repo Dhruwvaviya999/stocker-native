@@ -17,6 +17,20 @@
  * Safe to re-run: `syncIndexes()` creates what is missing and leaves the rest.
  * It also DROPS indexes the schemas no longer declare, which is what keeps a
  * renamed index from lingering.
+ *
+ * EVERY REGISTERED MODEL, discovered from the connection rather than listed
+ * here — so a phase that adds a collection needs no edit to this file. What a
+ * phase DOES owe is a deploy that runs this, because the new indexes are not
+ * decoration:
+ *
+ *   Phase 12 adds `(company, stockState, updatedAt)` and
+ *   `(company, location, stockState, updatedAt)` on inventory, which are what
+ *   keep the low-stock screen and the dashboard counts off a collection scan;
+ *   and a UNIQUE PARTIAL index on notifications,
+ *   `(company, recipient, referenceId, stateVersion, type)`, which is not a
+ *   performance index at all — it is the guarantee that one stock-state
+ *   crossing produces one notification per person. Without it, two concurrent
+ *   writers can both decide to notify and both succeed.
  */
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';

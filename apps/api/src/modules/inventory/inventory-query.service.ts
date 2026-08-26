@@ -20,8 +20,9 @@ import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 import {
   InventorySort,
   MovementSort,
-  StockState,
+  StockStateFilter,
   type InventoryQueryDto,
+  type LowStockQueryDto,
   type MovementQueryDto,
 } from './dto/inventory-request.dto';
 import {
@@ -34,6 +35,7 @@ import {
   type VariantWithProduct,
 } from './dto/inventory-response.dto';
 import type { InventoryLocation } from './enums/inventory-location.enum';
+import { ATTENTION_STATES, StockState } from './enums/stock-state.enum';
 import { MOVEMENT_DIRECTION, MovementType } from './enums/movement-type.enum';
 import {
   InventoryMovement,
@@ -100,9 +102,18 @@ export class InventoryQueryService {
   /* Inventory                                                              */
   /* ---------------------------------------------------------------------- */
 
+  /**
+   * One page of stock positions.
+   *
+   * @param states When supplied, restricts the page to these PERSISTED stock
+   *   states and overrides `query.stockState`. Only {@link lowStock} passes it;
+   *   it is not reachable from a request, which is what keeps the low-stock
+   *   endpoint from being widened by a query parameter.
+   */
   async list(
     context: CompanyContext,
     query: InventoryQueryDto,
+    states?: readonly StockState[],
   ): Promise<PaginatedResult<InventoryView>> {
     const company = new Types.ObjectId(context.id);
     const filter: Record<string, unknown> = { company };
@@ -111,10 +122,23 @@ export class InventoryQueryService {
       filter['location'] = query.location;
     }
 
-    if (query.stockState === StockState.OUT_OF_STOCK) {
-      filter['quantity'] = 0;
-    } else if (query.stockState === StockState.IN_STOCK) {
+    if (states !== undefined) {
+      filter['stockState'] = { $in: states };
+    } else if (query.stockState === StockStateFilter.IN_STOCK) {
+      // Quantity, not state: "has some" is a question about the number, and it
+      // stays true for a position whose reorder policy says it is LOW.
       filter['quantity'] = { $gt: 0 };
+    } else if (query.stockState === StockStateFilter.ATTENTION) {
+      filter['stockState'] = { $in: ATTENTION_STATES };
+    } else if (query.stockState === StockStateFilter.LOW) {
+      filter['stockState'] = StockState.LOW;
+    } else if (query.stockState === StockStateFilter.OUT_OF_STOCK) {
+      // The PERSISTED state rather than `quantity: 0`, so this rides the
+      // `(company, stockState, updatedAt)` index. The two agree by
+      // construction — `calculateStockState` returns OUT_OF_STOCK for every
+      // quantity at or below zero — and `migrate:phase12` backfills positions
+      // written before the state existed.
+      filter['stockState'] = StockState.OUT_OF_STOCK;
     }
 
     const scope = await this.resolveVariantScope(company, query);
@@ -147,6 +171,37 @@ export class InventoryQueryService {
       total,
       query,
     );
+  }
+
+  /**
+   * The low-stock screen.
+   *
+   * A THIN WRAPPER on `list`, not a second query path. Everything a position
+   * needs on screen — the catalog join, the search resolution, the pagination
+   * envelope — is the same work, and duplicating it would be duplicating the
+   * places it can drift.
+   *
+   * Two differences, both deliberate:
+   *
+   *  1. The state filter is passed as an ARGUMENT, so no query parameter can
+   *     widen the endpoint to include healthy stock.
+   *  2. Emptiest first by default. On a list of things that need attention, the
+   *     ones nearest zero are the ones somebody should look at, so the default
+   *     order is the useful order rather than the most recently touched.
+   */
+  async lowStock(
+    context: CompanyContext,
+    query: LowStockQueryDto,
+  ): Promise<PaginatedResult<InventoryView>> {
+    const states = query.state === undefined ? ATTENTION_STATES : [query.state];
+
+    // Mutated rather than spread: `skip` is a GETTER on PageQueryDto, and a
+    // spread would copy its computed value into a plain object and drop the
+    // prototype with it. The DTO is a fresh per-request instance, so setting a
+    // default on it is local to this call.
+    if (query.sort === undefined) query.sort = InventorySort.QUANTITY_ASC;
+
+    return this.list(context, query, states);
   }
 
   /**

@@ -1,6 +1,8 @@
 import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
+  IsBoolean,
   IsEnum,
+  IsIn,
   IsInt,
   IsISO8601,
   IsMongoId,
@@ -17,6 +19,7 @@ import {
 import { PageQueryDto } from '@/common/dto/pagination-query.dto';
 
 import { InventoryLocation } from '../enums/inventory-location.enum';
+import { ATTENTION_STATES, StockState } from '../enums/stock-state.enum';
 import { MovementReferenceType, MovementType } from '../enums/movement-type.enum';
 import {
   IDEMPOTENCY_KEY_MAX_LENGTH,
@@ -25,6 +28,7 @@ import {
   MOVEMENT_REASON_MAX_LENGTH,
 } from '../schemas/inventory-movement.schema';
 import { MAX_INVENTORY_QUANTITY } from '../schemas/inventory.schema';
+import { MAX_REORDER_VALUE } from '../stock-state';
 
 const MAX_SEARCH_LENGTH = 120;
 
@@ -265,14 +269,27 @@ export enum InventorySort {
 }
 
 /**
- * Stock state as a NAMED set rather than a boolean or a raw number comparison.
+ * Stock state as a QUERY FILTER.
  *
- * `?stockState=out` says what it means, and it leaves room for a `low` member to
- * appear when thresholds arrive without changing the shape of the parameter.
+ * Deliberately NOT the same type as {@link StockState}, the value persisted on
+ * the position, even though three of the four members map straight onto it.
+ * They answer different questions: the stored state is what a position IS, this
+ * is what a caller is ASKING FOR — and callers ask for things the stored enum
+ * has no member for, like "anything that needs attention" or the pre-Phase-12
+ * "anything with stock in it".
+ *
+ * `in_stock` and `out` keep the values they had before reorder points existed,
+ * so a client written against the earlier API keeps working unchanged.
  */
-export enum StockState {
+export enum StockStateFilter {
+  /** quantity > 0, regardless of any reorder policy. */
   IN_STOCK = 'in_stock',
+  /** Persisted state LOW: at or below the reorder point, but not empty. */
+  LOW = 'low',
+  /** Persisted state OUT_OF_STOCK: empty. */
   OUT_OF_STOCK = 'out',
+  /** LOW or OUT_OF_STOCK — the low-stock screen's default. */
+  ATTENTION = 'attention',
 }
 
 export class InventoryQueryDto extends PageQueryDto {
@@ -308,12 +325,86 @@ export class InventoryQueryDto extends PageQueryDto {
   category?: string;
 
   @IsOptional()
-  @IsEnum(StockState)
-  stockState?: StockState;
+  @IsEnum(StockStateFilter)
+  stockState?: StockStateFilter;
 
   @IsOptional()
   @IsEnum(InventorySort)
   sort?: InventorySort;
+}
+
+/**
+ * The low-stock screen's query.
+ *
+ * Shares everything with {@link InventoryQueryDto} except the state parameter,
+ * which is narrowed to the two states that mean "attention" and defaults to
+ * both. A caller CANNOT widen it back to `in_stock` — that is what the ordinary
+ * inventory list is for, and a "low stock" endpoint that can be asked for
+ * healthy stock is an endpoint whose name lies.
+ */
+export class LowStockQueryDto extends InventoryQueryDto {
+  @IsOptional()
+  @IsIn(ATTENTION_STATES, {
+    message: `state must be one of: ${ATTENTION_STATES.join(', ')}.`,
+  })
+  state?: StockState;
+}
+
+/**
+ * Setting the reorder policy on ONE position.
+ *
+ * ==================== ABSENT IS NOT THE SAME AS NULL ====================
+ * Every field is optional, and `null` is a meaningful value rather than a
+ * synonym for "not supplied":
+ *
+ *   field omitted     leave the current setting alone
+ *   field = null      clear the setting (no threshold, no alerts from it)
+ *   field = number    set it
+ *
+ * PATCH semantics demand the first two be distinguishable, and the service
+ * relies on it: `{ reorderTarget: null }` must clear a target without touching
+ * the point, which an "omitted means null" reading would make impossible.
+ * `@IsOptional()` skips validation for BOTH undefined and null, which is
+ * exactly the behaviour that lets a null through to be interpreted.
+ * =======================================================================
+ */
+export class ReorderSettingsDto {
+  /**
+   * At or below this, the position is LOW. Zero is legal and means "only tell
+   * me when it is actually empty" — different from null, which also silences
+   * the LOW state but reads as "no policy set" rather than a deliberate choice.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_REORDER_VALUE)
+  reorderPoint?: number | null;
+
+  /**
+   * What a replenishment should bring the position back up to. Only used to
+   * SUGGEST a quantity — nothing in the system orders anything (section 117).
+   *
+   * The `target >= point` rule is checked in the service rather than here: it
+   * is a comparison against the STORED value when only one of the two is being
+   * changed, which a DTO cannot see.
+   */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_REORDER_VALUE)
+  reorderTarget?: number | null;
+
+  /**
+   * Mutes alerts for this position without discarding its thresholds.
+   *
+   * The state is still calculated and still shown on screen; only the
+   * notification is suppressed. Section 12's "temporarily disable" for a line
+   * that is being discontinued, or one whose supplier is on holiday, without
+   * losing the numbers somebody worked out.
+   */
+  @IsOptional()
+  @IsBoolean()
+  isReorderEnabled?: boolean;
 }
 
 export enum MovementSort {

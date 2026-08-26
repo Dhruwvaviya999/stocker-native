@@ -78,6 +78,18 @@ export const PERMISSIONS = [
   'inventory:adjust',
   'inventory:transfer',
   'inventory:return',
+  /**
+   * Setting the reorder point and target on a stock position (Phase 12).
+   *
+   * A SEPARATE permission from `inventory:adjust`, though both are supervisory,
+   * because they are wrong in different ways. An adjustment falsifies the count;
+   * a reorder policy falsifies the ALARM — set every point to zero and the
+   * system goes quiet while the shelves empty, and nothing in the movement
+   * ledger records that anybody did it. Distinct entries mean an operator can
+   * grant one without the other, and mean the audit question "who silenced the
+   * low-stock alerts" has a different answer from "who corrected the count".
+   */
+  'inventory:reorder_settings',
 
   // --- Suppliers (Phase 6). Served by the purchasing module. ---------------
   'supplier:read',
@@ -265,6 +277,10 @@ const MANAGER_PERMISSIONS = permissionSet(
   'inventory:adjust',
   'inventory:transfer',
   'inventory:return',
+  // Who may decide when the shop is told it is running out. Section 39 places
+  // this with MANAGER and above: STAFF reads the alerts and acts on them, but
+  // cannot turn them off.
+  'inventory:reorder_settings',
   // Owns purchasing end to end: keeps the supplier list, raises orders, commits
   // them, cancels them, and receives the goods. Cannot DELETE a supplier —
   // deactivating one is the reversible act, and it stays with ADMIN alongside

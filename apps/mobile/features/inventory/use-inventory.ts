@@ -24,12 +24,13 @@ import { useCallback, useMemo, useRef } from 'react';
 
 import { invalidateReportsAfter } from '@/features/reports';
 import { getUserMessage, normalizeError } from '@/lib/api';
-import { inventoryKeys } from '@/lib/query';
+import { inventoryKeys, notificationKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';
 
 import {
   fetchInventory,
   fetchInventoryDetail,
+  fetchLowStock,
   fetchMovements,
   fetchVariantPositions,
   stockAdjust,
@@ -37,7 +38,10 @@ import {
   stockOut,
   stockReturn,
   stockTransfer,
+  updateReorderSettings,
+  type LowStockQuery,
   type Page,
+  type ReorderSettingsInput,
   type StockAdjustmentInput,
   type StockMoveInput,
   type StockTransferInput,
@@ -47,8 +51,10 @@ import type {
   Inventory,
   InventoryDetail,
   InventoryFilters,
+  InventoryLocation,
   Movement,
   MovementFilters,
+  PersistedStockState,
   StockMutationResult,
 } from './types';
 
@@ -267,6 +273,116 @@ export function useVariantPositions(
     staleTime: 0,
     refetchOnMount: 'always',
   });
+}
+
+/* -------------------------------------------------------------------------- */
+/* Low stock (Phase 12)                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface LowStockFilters {
+  /** `null` means both attention states, which is the screen's default. */
+  state: PersistedStockState | null;
+  location: InventoryLocation | null;
+  search: string;
+}
+
+export const EMPTY_LOW_STOCK_FILTERS: LowStockFilters = {
+  state: null,
+  location: null,
+  search: '',
+};
+
+export function countActiveLowStockFilters(filters: LowStockFilters): number {
+  return [filters.state, filters.location].filter((value) => value !== null).length;
+}
+
+export interface LowStockListResult {
+  positions: Inventory[];
+  total: number;
+  query: UseInfiniteQueryResult<unknown, Error>;
+}
+
+/**
+ * Positions needing attention.
+ *
+ * KEYED UNDER `inventoryKeys.lists`, which is what every stock operation
+ * already invalidates. A stock-out that empties a shelf refreshes this screen
+ * without anybody having to remember it exists — and forgetting would leave the
+ * low-stock list showing a shelf as healthy right after the movement that
+ * emptied it.
+ */
+export function useLowStockList(filters: LowStockFilters): LowStockListResult {
+  const companyId = useActiveCompanyId();
+
+  const query = useInfiniteQuery({
+    queryKey: inventoryKeys.lowStock(companyId ?? 'none', filters),
+    queryFn: ({ pageParam, signal }) =>
+      fetchLowStock(
+        { ...filters, page: pageParam, limit: INVENTORY_PAGE_SIZE } satisfies LowStockQuery,
+        { signal },
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: Page<Inventory>) =>
+      lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
+    enabled: companyId !== null,
+  });
+
+  const positions = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+
+  return {
+    positions,
+    total: query.data?.pages[0]?.meta.total ?? 0,
+    query: query as UseInfiniteQueryResult<unknown, Error>,
+  };
+}
+
+export type ReorderSettingsMutation = UseMutationResult<
+  InventoryDetail,
+  Error,
+  ReorderSettingsInput
+> & {
+  readonly errorMessage: string | null;
+};
+
+/**
+ * Sets the reorder policy on one position.
+ *
+ * NOT a stock operation: no idempotency key, no movement, nothing to replay.
+ * It still invalidates the lists, because changing a threshold can change a
+ * position's state without a unit moving — raise the point above the current
+ * quantity and the position is low the moment the response arrives.
+ *
+ * It also invalidates the NOTIFICATION list and count, because that same policy
+ * change can raise an alert. Not invalidating them would leave a badge showing
+ * a stale zero next to a screen that has just said "Low stock".
+ */
+export function useUpdateReorderSettings(inventoryId: string): ReorderSettingsMutation {
+  const client = useQueryClient();
+  const companyId = useActiveCompanyId() ?? 'none';
+
+  const mutation = useMutation<InventoryDetail, Error, ReorderSettingsInput>({
+    mutationFn: (input) => updateReorderSettings(inventoryId, input),
+    onSuccess: async (detail) => {
+      // The response IS the new detail, so it goes straight into the cache —
+      // the screen the person is looking at updates without a second round trip.
+      client.setQueryData(inventoryKeys.detail(companyId, inventoryId), detail);
+
+      await Promise.all([
+        client.invalidateQueries({ queryKey: inventoryKeys.lists(companyId) }),
+        client.invalidateQueries({ queryKey: notificationKeys.company(companyId) }),
+        // 'stock', not a new impact kind: a reorder threshold changes the
+        // low-stock counts on the inventory report and the dashboard, which is
+        // exactly the set 'stock' already names.
+        invalidateReportsAfter(client, companyId, 'stock'),
+      ]);
+    },
+    retry: false,
+  });
+
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
 }
 
 /* -------------------------------------------------------------------------- */

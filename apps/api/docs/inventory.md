@@ -6,6 +6,11 @@ honest.
 Read [`tenancy.md`](./tenancy.md) and [`catalog.md`](./catalog.md) first. Every
 record here is company-owned, and the catalog owns product identity.
 
+Phase 12 added a **reorder policy and a persisted stock state** to the inventory
+position, derived by the same atomic update that changes the quantity. That half
+is documented in [`notifications.md`](./notifications.md); this file covers what
+it changed here.
+
 ## Transaction requirements — READ THIS FIRST
 
 > **Every stock mutation requires a transaction-capable MongoDB. On a standalone
@@ -253,11 +258,20 @@ Added to the central matrix in
 | `inventory:read` `inventory:history` | ✓ | ✓ | ✓ |
 | `inventory:stock_in` `inventory:stock_out` | ✓ | ✓ | ✓ |
 | `inventory:adjust` `inventory:transfer` `inventory:return` | | ✓ | ✓ |
+| `inventory:reorder_settings` | | ✓ | ✓ |
 
 Split by **operation**, not a single `inventory:write`. Booking goods in and
 selling them out is the job. Correcting the count to whatever a person says it
 is, or moving stock between locations, is a supervisory act — and the two should
 not be grantable together by accident.
+
+`inventory:reorder_settings` (Phase 12) is separate from `inventory:adjust`
+though both are supervisory, because they are wrong in different ways: an
+adjustment falsifies the **count**, a reorder policy falsifies the **alarm**. Set
+every threshold to zero and the system goes quiet while the shelves empty, and
+nothing in the ledger records that anybody did it. Reading the low-stock screen
+needs only `inventory:read` — acting on alerts is everybody's job, deciding when
+one fires is not.
 
 **SUPER_ADMIN gets none of these.** `SUPER_ADMIN_COMPANY_PERMISSIONS` covers
 `company:read` and `company:manage_users` only; a platform operator has no
@@ -349,6 +363,8 @@ pnpm --filter @stocker/api sync:indexes
 | | `{company, variant}` | "where is this variant?" |
 | | `{company, updatedAt}` | default list order |
 | | `{company, quantity}` | quantity sort, in/out-of-stock filter |
+| | `{company, stockState, updatedAt}` | the low-stock screen and the dashboard counts (Phase 12) |
+| | `{company, location, stockState, updatedAt}` | the same, narrowed to one location |
 | `inventory_movements` | `{company, idempotencyKey, type}` **unique** | idempotency race guard |
 | | `{company, createdAt}` | default history feed |
 | | `{company, variant, createdAt}` | one variant's history (detail screen) |
@@ -386,6 +402,29 @@ produced. **Refuses to run** if the company already has inventory.
 
 Requires a transaction-capable MongoDB, like every other mutation.
 
+## Stock state (Phase 12)
+
+Every position carries a derived `stockState` — `NORMAL`, `LOW` or
+`OUT_OF_STOCK` — alongside `previousStockState` and a `stateVersion` that only
+moves when the state does. All three are written by an **aggregation-pipeline
+update**, in the same operation as the quantity change, so the pair a caller
+reads back is a real transition rather than two reads stitched together.
+
+Three consequences worth knowing before touching `inventory-write.service.ts`:
+
+- Every write site uses `incrementQuantityPipeline` / `setQuantityPipeline` from
+  [`stock-state.pipeline.ts`](../src/modules/inventory/stock-state.pipeline.ts),
+  and **Mongoose 9 requires `updatePipeline: true`** on each call. Without it the
+  driver rejects the array outright.
+- `applyDecrease` still carries `quantity: { $gte: n }` in the update **filter**.
+  The pipeline changed how the new value is computed, not what guards it.
+- The rule itself lives in one place,
+  [`stock-state.ts`](../src/modules/inventory/stock-state.ts), and its MongoDB
+  translation is held to it by a parity test. Do not write a fourth
+  `quantity <= reorderPoint` anywhere.
+
+Alerting on those transitions is [`notifications.md`](./notifications.md).
+
 ## Guidance for future phases
 
 - Call the five service methods; never write `inventory` or
@@ -394,3 +433,9 @@ Requires a transaction-capable MongoDB, like every other mutation.
 - A movement is immutable. Correct with another operation.
 - Timestamps are server-assigned and UTC. A device clock is never authoritative.
 - New operations get their own permission, in the central matrix.
+- Never recompute stock state. Read `stockState`; the server derived it inside
+  the update that changed the quantity, and that value is what the alerting
+  decided from.
+- Work that must run **after** a stock mutation commits — and must never be able
+  to fail it — belongs in `TransactionService.onCommitted`, not in the
+  transaction body.

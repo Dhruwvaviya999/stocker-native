@@ -16,5 +16,8 @@ export type { DividerOrientation, DividerProps } from './divider';
 export { IconButton } from './icon-button';
 export type { IconButtonProps, IconButtonSize, IconButtonVariant } from './icon-button';
 
+export { ToggleRow } from './toggle-row';
+export type { ToggleRowProps } from './toggle-row';
+
 export { Text } from './text';
 export type { TextProps, TextTone, TextVariant, TextWeight } from './text';

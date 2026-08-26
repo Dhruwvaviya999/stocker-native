@@ -131,6 +131,21 @@ export default function InventoryScreen() {
                   router.push({ pathname: '/scan', params: { context: 'inventory' } })
                 }
               />
+              {/*
+                Low stock, beside the history and the scanner rather than
+                buried in the filter sheet. "What needs reordering" is a
+                question people arrive at this tab already holding, and a
+                filter is somewhere you go once you are already looking.
+              */}
+              <Pressable
+                onPress={() => router.push('/inventory/low-stock')}
+                accessibilityRole="button"
+                accessibilityLabel="Low stock"
+                accessibilityHint="Opens the positions at or below their reorder point"
+                className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
+              >
+                <Ionicons name="alert-circle-outline" size={22} color={colors.foreground} />
+              </Pressable>
               {canViewHistory ? (
                 <Pressable
                   onPress={() => router.push('/inventory/movements')}

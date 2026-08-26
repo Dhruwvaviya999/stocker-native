@@ -5,6 +5,7 @@ import { Model, Types, type ClientSession } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
 import type { CompanyContext } from '@/modules/authz/authz.types';
+import { Product, type ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import {
   ProductVariant,
   type ProductVariantDocument,
@@ -12,6 +13,7 @@ import {
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import type {
+  ReorderSettingsDto,
   StockAdjustmentDto,
   StockInDto,
   StockOutDto,
@@ -33,6 +35,16 @@ import {
   MAX_INVENTORY_QUANTITY,
   type InventoryDocument,
 } from './schemas/inventory.schema';
+import { NotificationType } from '@/modules/notifications/enums/notification-type.enum';
+import { StockAlertService } from '@/modules/notifications/stock-alert.service';
+
+import { StockState } from './enums/stock-state.enum';
+import { shouldNotifyTransition, suggestedReplenishment } from './stock-state';
+import {
+  incrementQuantityPipeline,
+  reorderPolicyPipeline,
+  setQuantityPipeline,
+} from './stock-state.pipeline';
 import { TransactionService } from './transaction.service';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
@@ -187,8 +199,101 @@ export class InventoryWriteService {
     private readonly movementModel: Model<InventoryMovementDocument>,
     @InjectModel(ProductVariant.name)
     private readonly variantModel: Model<ProductVariantDocument>,
+    @InjectModel(Product.name)
+    private readonly productModel: Model<ProductDocument>,
     private readonly transactions: TransactionService,
+    private readonly alerts: StockAlertService,
   ) {}
+
+  /* ---------------------------------------------------------------------- */
+  /* Low-stock alerting (Phase 12)                                          */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Registers a low-stock or out-of-stock alert if this write crossed a
+   * boundary.
+   *
+   * ==================== WHY IT IS SHAPED LIKE THIS ====================
+   * Three properties, and each one is load-bearing.
+   *
+   * 1. IT DECIDES FROM THE DOCUMENT THE DATABASE RETURNED. `previousStockState`
+   *    and `stockState` were written by the same atomic pipeline that changed
+   *    the quantity, so the pair is a real transition rather than two reads
+   *    this process stitched together. Two concurrent sales that both cross the
+   *    reorder point produce two different `stateVersion` values, and the
+   *    unique index on the notification collection turns the loser into a
+   *    harmless duplicate-key.
+   *
+   * 2. IT REGISTERS, IT DOES NOT SEND. The work runs from an after-commit hook.
+   *    Nothing about a notification can fail a stock movement, a purchase
+   *    receipt or a sale fulfilment — which is the rule sections 13, 14 and 47
+   *    all state in different words.
+   *
+   * 3. IT NEVER THROWS. A position that cannot be described is a notification
+   *    that does not get sent, never an operation that fails.
+   * ====================================================================
+   */
+  private registerStockAlert(
+    session: ClientSession,
+    context: CompanyContext,
+    position: InventoryDocument,
+  ): void {
+    // Muted positions keep an accurate state and produce no alerts. See
+    // `Inventory.isReorderEnabled`.
+    if (!position.isReorderEnabled) return;
+
+    if (!shouldNotifyTransition(position.previousStockState, position.stockState)) return;
+
+    const type =
+      position.stockState === StockState.OUT_OF_STOCK
+        ? NotificationType.OUT_OF_STOCK
+        : NotificationType.LOW_STOCK;
+
+    // Captured now; read post-commit. Copying the primitives here rather than
+    // holding the document means the hook cannot observe a later mutation.
+    const snapshot = {
+      companyId: context.id,
+      inventoryId: position._id.toString(),
+      variantId: position.variant.toString(),
+      location: String(position.location),
+      quantity: position.quantity,
+      reorderPoint: position.reorderPoint,
+      reorderTarget: position.reorderTarget,
+      suggestedReplenishment: suggestedReplenishment(position.quantity, position.reorderTarget),
+      stateVersion: position.stateVersion,
+      type,
+    };
+
+    this.transactions.onCommitted(session, async () => {
+      // The catalog lookup happens HERE, after the commit — a notification's
+      // wording is not worth two extra reads inside a stock transaction.
+      const label = await this.describeVariant(position.variant);
+      await this.alerts.announce({ ...snapshot, label });
+    });
+  }
+
+  /**
+   * "Nike Air Max · 9 / Black" — what a person recognises on a lock screen.
+   *
+   * Falls back through SKU to the raw id rather than failing: an alert with an
+   * awkward title is worth far more than no alert.
+   */
+  private async describeVariant(variantId: Types.ObjectId): Promise<string> {
+    try {
+      const variant = await this.variantModel.findById(variantId).lean().exec();
+      if (variant === null) return String(variantId);
+
+      const product = await this.productModel.findById(variant.product).lean().exec();
+      const attributes = [variant.size, variant.color].filter(
+        (part): part is string => typeof part === 'string' && part !== '',
+      );
+
+      const name = product?.articleName ?? variant.sku;
+      return attributes.length === 0 ? name : `${name} · ${attributes.join(' / ')}`;
+    } catch {
+      return String(variantId);
+    }
+  }
 
   /* ---------------------------------------------------------------------- */
   /* Public operations                                                      */
@@ -291,6 +396,8 @@ export class InventoryWriteService {
       unitCostPaise: input.unitCostPaise,
       _id: input.movementId,
     });
+
+    this.registerStockAlert(session, context, position);
 
     return { inventory: [position], movements: [entry], replayed: false };
   }
@@ -471,8 +578,11 @@ export class InventoryWriteService {
       await this.inventoryModel
         .updateOne(
           { company, variant: variant._id, location: dto.location },
-          { $set: { quantity: after } },
-          { upsert: true, session },
+          // Absolute rather than a delta — an adjustment says what the count IS
+          // — but through the same pipeline, so the state is derived by exactly
+          // the rule every other mutation uses.
+          setQuantityPipeline(after),
+          { upsert: true, session, updatePipeline: true },
         )
         .exec();
 
@@ -492,6 +602,8 @@ export class InventoryWriteService {
       });
 
       const position = await this.readPosition(session, company, variant._id, dto.location);
+      if (position !== null) this.registerStockAlert(session, context, position);
+
       return { inventory: position === null ? [] : [position], movements: [movement] };
     });
   }
@@ -551,8 +663,8 @@ export class InventoryWriteService {
             location: dto.fromLocation,
             quantity: { $gte: dto.quantity },
           },
-          { $inc: { quantity: -dto.quantity } },
-          { returnDocument: 'after', session },
+          incrementQuantityPipeline(-dto.quantity),
+          { returnDocument: 'after', session, updatePipeline: true },
         )
         .exec();
 
@@ -568,8 +680,8 @@ export class InventoryWriteService {
       const destination = await this.inventoryModel
         .findOneAndUpdate(
           { company, variant: variant._id, location: dto.toLocation },
-          { $inc: { quantity: dto.quantity } },
-          { upsert: true, returnDocument: 'after', session },
+          incrementQuantityPipeline(dto.quantity),
+          { upsert: true, returnDocument: 'after', session, updatePipeline: true },
         )
         .exec();
 
@@ -610,6 +722,12 @@ export class InventoryWriteService {
         performedBy: new Types.ObjectId(actor.id),
       });
 
+      // Both sides are evaluated. The source is the one that can fall, but the
+      // destination is evaluated too so the rule stays "every mutated position
+      // is considered" rather than "the ones we guessed could matter".
+      if (source !== null) this.registerStockAlert(session, context, source);
+      if (destination !== null) this.registerStockAlert(session, context, destination);
+
       const [sourcePosition, destinationPosition] = await Promise.all([
         this.readPosition(session, company, variant._id, dto.fromLocation),
         this.readPosition(session, company, variant._id, dto.toLocation),
@@ -623,6 +741,131 @@ export class InventoryWriteService {
         movements: [outMovement, inMovement],
       };
     });
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Reorder policy (Phase 12)                                              */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Sets the reorder point, target and mute flag on one position.
+   *
+   * ==================== NOT A STOCK MUTATION ====================
+   * No transaction, no movement, no idempotency key — nothing here changes how
+   * much stock exists, so none of the machinery that protects the count
+   * applies. What it changes is when the system SPEAKS, which is why it sits
+   * behind its own permission (`inventory:reorder_settings`) rather than
+   * `inventory:adjust`.
+   * ==============================================================
+   *
+   * ==================== WHY IT ALERTS ====================
+   * A policy change can create a low-stock condition without a unit moving:
+   * a point of 100 on a position holding 20 makes it LOW immediately. Not
+   * alerting here would leave a hole rather than avoid noise — the position is
+   * already LOW when the next sale arrives, so `previousStockState` and
+   * `stockState` would match and no later movement would ever announce it. It
+   * would stay silent until it hit zero.
+   *
+   * It is also not a spam risk: this runs once per deliberate human edit, and
+   * the same `stateVersion` deduplication covers a double-tapped save.
+   * =======================================================
+   */
+  async updateReorderSettings(
+    context: CompanyContext,
+    inventoryId: string,
+    dto: ReorderSettingsDto,
+  ): Promise<InventoryDocument> {
+    if (!Types.ObjectId.isValid(inventoryId)) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'That stock position could not be found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    const company = new Types.ObjectId(context.id);
+    const current = await this.inventoryModel
+      .findOne({ _id: new Types.ObjectId(inventoryId), company })
+      .exec();
+
+    if (current === null) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'That stock position could not be found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    // PATCH semantics: an omitted field keeps its stored value, an explicit
+    // null clears it. `undefined` and `null` mean different things here, so the
+    // comparison is against `undefined` specifically.
+    const reorderPoint = dto.reorderPoint === undefined ? current.reorderPoint : dto.reorderPoint;
+    const reorderTarget =
+      dto.reorderTarget === undefined ? current.reorderTarget : dto.reorderTarget;
+    const isReorderEnabled = dto.isReorderEnabled ?? current.isReorderEnabled;
+
+    // Checked HERE rather than in the DTO because it is a comparison against
+    // the STORED value whenever only one of the two is being changed — sending
+    // just `{ reorderPoint: 80 }` against a stored target of 50 has to fail,
+    // and a DTO cannot see the 50.
+    if (reorderPoint !== null && reorderTarget !== null && reorderTarget < reorderPoint) {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        `Reorder target (${reorderTarget}) must be at least the reorder point (${reorderPoint}). ` +
+          'Restocking to below the level that triggers the alert would raise it again immediately.',
+        // BAD_REQUEST, matching every other `VALIDATION_ERROR` in the codebase
+        // and the global pipe's own rejections. A caller should not have to
+        // learn two status codes for "your input was wrong".
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const updated = await this.inventoryModel
+      .findOneAndUpdate(
+        { _id: current._id, company },
+        reorderPolicyPipeline({ reorderPoint, reorderTarget, isReorderEnabled }),
+        { returnDocument: 'after', updatePipeline: true },
+      )
+      .exec();
+
+    if (updated === null) {
+      // Deleted between the read and the write. Nothing to report but the
+      // truth: it is not there now.
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'That stock position could not be found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+
+    if (
+      updated.isReorderEnabled &&
+      shouldNotifyTransition(updated.previousStockState, updated.stockState)
+    ) {
+      const label = await this.describeVariant(updated.variant);
+
+      // Awaited, unlike the after-commit path, because there is no stock
+      // mutation to protect here — and `announce` never throws, so the settings
+      // update cannot fail because of a notification either way.
+      await this.alerts.announce({
+        companyId: context.id,
+        inventoryId: updated._id.toString(),
+        variantId: updated.variant.toString(),
+        location: String(updated.location),
+        quantity: updated.quantity,
+        reorderPoint: updated.reorderPoint,
+        reorderTarget: updated.reorderTarget,
+        suggestedReplenishment: suggestedReplenishment(updated.quantity, updated.reorderTarget),
+        stateVersion: updated.stateVersion,
+        type:
+          updated.stockState === StockState.OUT_OF_STOCK
+            ? NotificationType.OUT_OF_STOCK
+            : NotificationType.LOW_STOCK,
+        label,
+      });
+    }
+
+    return updated;
   }
 
   /* ---------------------------------------------------------------------- */
@@ -682,6 +925,8 @@ export class InventoryWriteService {
         performedBy: new Types.ObjectId(actor.id),
       });
 
+      this.registerStockAlert(session, context, position);
+
       return { inventory: [position], movements: [movement] };
     });
   }
@@ -701,12 +946,21 @@ export class InventoryWriteService {
     location: InventoryLocation,
     quantity: number,
   ): Promise<InventoryDocument> {
+    /*
+     * A PIPELINE, not `$inc`. The quantity change and the stock-state
+     * derivation are one atomic operation, so the returned document carries a
+     * `previousStockState -> stockState` pair the database computed. See
+     * `stock-state.pipeline.ts` for why that matters under concurrency.
+     */
     const updated = await this.inventoryModel
-      .findOneAndUpdate(
-        { company, variant, location },
-        { $inc: { quantity } },
-        { upsert: true, returnDocument: 'after', session },
-      )
+      .findOneAndUpdate({ company, variant, location }, incrementQuantityPipeline(quantity), {
+        upsert: true,
+        returnDocument: 'after',
+        session,
+        // Mongoose 9 refuses an array update without this, so a pipeline
+        // cannot be passed by accident where a plain update was meant.
+        updatePipeline: true,
+      })
       .exec();
 
     if (updated === null) {
@@ -740,11 +994,14 @@ export class InventoryWriteService {
     location: InventoryLocation,
     quantity: number,
   ): Promise<InventoryDocument> {
+    // The `$gte` guard stays in the FILTER — the pipeline changes how the
+    // document is written, never how it is selected, so the oversell guard is
+    // exactly as strong as it was.
     const updated = await this.inventoryModel
       .findOneAndUpdate(
         { company, variant, location, quantity: { $gte: quantity } },
-        { $inc: { quantity: -quantity } },
-        { returnDocument: 'after', session },
+        incrementQuantityPipeline(-quantity),
+        { returnDocument: 'after', session, updatePipeline: true },
       )
       .exec();
 

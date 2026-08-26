@@ -136,6 +136,19 @@ export const inventorySummarySchema = z.object({
   byLocation: z.array(locationStockSchema),
   zeroStockPositions: z.number().int().nonnegative(),
   variantsWithStock: z.number().int().nonnegative(),
+
+  /*
+   * Reorder health (Phase 12). DEFAULTED so a cached summary written before
+   * this phase still parses — the numbers are then honestly zero rather than a
+   * blank dashboard.
+   *
+   * `reorderPolicyPositions` is what stops `lowStockPositions: 0` being read as
+   * reassurance: with no thresholds configured anywhere, zero low-stock
+   * positions means nobody has said what low is.
+   */
+  lowStockPositions: z.number().int().nonnegative().default(0),
+  outOfStockPositions: z.number().int().nonnegative().default(0),
+  reorderPolicyPositions: z.number().int().nonnegative().default(0),
 });
 
 export const movementSummaryRowSchema = z.object({

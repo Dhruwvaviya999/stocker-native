@@ -15,6 +15,7 @@ import {
   InventoryMovement,
   type InventoryMovementDocument,
 } from '@/modules/inventory/schemas/inventory-movement.schema';
+import { StockState } from '@/modules/inventory/enums/stock-state.enum';
 import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/inventory.schema';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
@@ -101,7 +102,14 @@ export class InventoryReportService {
     const [faceted] = await this.inventoryModel
       .aggregate<{
         byLocation: { _id: InventoryLocation; positions: number; units: number }[];
-        totals: { positions: number; totalUnits: number; zeroStockPositions: number }[];
+        totals: {
+          positions: number;
+          totalUnits: number;
+          zeroStockPositions: number;
+          lowStockPositions: number;
+          outOfStockPositions: number;
+          reorderPolicyPositions: number;
+        }[];
         withStock: { variants: number }[];
       }>([
         { $match: company },
@@ -123,6 +131,22 @@ export class InventoryReportService {
                   positions: { $sum: 1 },
                   totalUnits: { $sum: '$quantity' },
                   zeroStockPositions: { $sum: { $cond: [{ $eq: ['$quantity', 0] }, 1, 0] } },
+                  // Counted from the STORED state (Phase 12), not recomputed
+                  // from quantity and threshold. The report and the alerting
+                  // have to agree about what is low, and they can only be
+                  // guaranteed to agree by reading the same field.
+                  lowStockPositions: {
+                    $sum: { $cond: [{ $eq: ['$stockState', StockState.LOW] }, 1, 0] },
+                  },
+                  outOfStockPositions: {
+                    $sum: { $cond: [{ $eq: ['$stockState', StockState.OUT_OF_STOCK] }, 1, 0] },
+                  },
+                  // How much of the shop is actually watched. A low-stock count
+                  // of zero means something very different when no position has
+                  // a threshold at all, and the dashboard says so.
+                  reorderPolicyPositions: {
+                    $sum: { $cond: [{ $ne: [{ $ifNull: ['$reorderPoint', null] }, null] }, 1, 0] },
+                  },
                 },
               },
             ],
@@ -144,6 +168,9 @@ export class InventoryReportService {
       positions: 0,
       totalUnits: 0,
       zeroStockPositions: 0,
+      lowStockPositions: 0,
+      outOfStockPositions: 0,
+      reorderPolicyPositions: 0,
     };
     const withStock = faceted?.withStock ?? [];
 
@@ -169,6 +196,9 @@ export class InventoryReportService {
       }),
       zeroStockPositions: overall.zeroStockPositions,
       variantsWithStock: withStock[0]?.variants ?? 0,
+      lowStockPositions: overall.lowStockPositions,
+      outOfStockPositions: overall.outOfStockPositions,
+      reorderPolicyPositions: overall.reorderPolicyPositions,
     };
   }
 

@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 
-import { apiGet, apiPost, type RequestOptions } from '@/lib/api';
+import { apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 import type { Page } from '@/features/catalog/api';
 
 import {
@@ -28,6 +28,7 @@ import {
   type InventoryLocation,
   type Movement,
   type MovementFilters,
+  type PersistedStockState,
   type StockMutationResult,
 } from './types';
 
@@ -121,6 +122,68 @@ export async function fetchVariantPositions(variantId: string, options?: Request
 
 export async function fetchInventoryDetail(id: string, options?: RequestOptions): Promise<InventoryDetail> {
   const payload: unknown = await apiGet(`${INVENTORY_BASE}/${id}`, options);
+  return inventoryDetailSchema.parse(payload);
+}
+
+/* -------------------------------------------------------------------------- */
+/* Low stock (Phase 12)                                                       */
+/* -------------------------------------------------------------------------- */
+
+export interface LowStockQuery {
+  page: number;
+  limit: number;
+  /** Absent means both attention states. The server refuses anything else. */
+  state: PersistedStockState | null;
+  location: InventoryLocation | null;
+  search: string;
+}
+
+/**
+ * Positions needing attention, emptiest first.
+ *
+ * A DIFFERENT ENDPOINT rather than `fetchInventory` with a filter, matching the
+ * server: the state restriction is applied there as an argument no query
+ * parameter can widen, which is what stops a "low stock" screen quietly
+ * showing healthy stock.
+ */
+export async function fetchLowStock(
+  query: LowStockQuery,
+  options?: RequestOptions,
+): Promise<Page<Inventory>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}/low-stock${queryString({
+      page: query.page,
+      limit: query.limit,
+      state: query.state,
+      location: query.location,
+      search: query.search,
+    })}`,
+    options,
+  );
+  return paginated(inventorySchema).parse(payload);
+}
+
+/**
+ * The reorder policy for one position.
+ *
+ * ABSENT AND NULL ARE DIFFERENT, exactly as on the server: an omitted field
+ * keeps its stored value, an explicit `null` clears it. The type says so with
+ * `| null` on an optional property.
+ */
+export interface ReorderSettingsInput {
+  reorderPoint?: number | null;
+  reorderTarget?: number | null;
+  isReorderEnabled?: boolean;
+}
+
+export async function updateReorderSettings(
+  inventoryId: string,
+  input: ReorderSettingsInput,
+): Promise<InventoryDetail> {
+  const payload: unknown = await apiPatch(
+    `${INVENTORY_BASE}/${inventoryId}/reorder-settings`,
+    input,
+  );
   return inventoryDetailSchema.parse(payload);
 }
 

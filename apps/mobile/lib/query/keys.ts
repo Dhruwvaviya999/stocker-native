@@ -98,6 +98,17 @@ export const inventoryKeys = {
   movements: (companyId: string) => [...inventoryRoot, companyId, 'movements'] as const,
   movementList: (companyId: string, filters: unknown) =>
     [...inventoryRoot, companyId, 'movements', filters] as const,
+  /**
+   * The low-stock screen (Phase 12).
+   *
+   * UNDER `lists` rather than beside it, so `invalidateQueries(lists(company))`
+   * — which every stock operation already calls — refreshes it too. A movement
+   * that empties a shelf must not leave the low-stock screen showing the shelf
+   * as healthy, and remembering to invalidate a second key is exactly the kind
+   * of thing that gets forgotten.
+   */
+  lowStock: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'list', 'low-stock', filters] as const,
 } as const;
 
 const purchasingRoot = ['purchasing'] as const;
@@ -213,6 +224,30 @@ export const scannerKeys = {
     [...scannerRoot, companyId, 'barcode', barcode] as const,
 } as const;
 
+const notificationRoot = ['notifications'] as const;
+
+/**
+ * Notification-centre keys.
+ *
+ * SCOPED BY COMPANY, like everything else, because the server scopes the
+ * notifications themselves by company: an alert raised in one shop must not
+ * appear — or be counted in a badge — while somebody is working in another.
+ *
+ * `preferences` is the exception and carries NO company: push preferences
+ * belong to the person, not to a membership, which is how the server stores
+ * them. Keying them by company would make one user look like several and would
+ * re-fetch the same row on every switch.
+ */
+export const notificationKeys = {
+  all: notificationRoot,
+  company: (companyId: string) => [...notificationRoot, companyId] as const,
+  lists: (companyId: string) => [...notificationRoot, companyId, 'list'] as const,
+  list: (companyId: string, filters: unknown) =>
+    [...notificationRoot, companyId, 'list', filters] as const,
+  unreadCount: (companyId: string) => [...notificationRoot, companyId, 'unread-count'] as const,
+  preferences: () => [...notificationRoot, 'preferences'] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -225,6 +260,7 @@ export const queryKeys = {
   companies: companyKeys,
   catalog: catalogKeys,
   inventory: inventoryKeys,
+  notifications: notificationKeys,
   purchasing: purchasingKeys,
   reports: reportKeys,
   sales: salesKeys,
@@ -238,6 +274,8 @@ export type AuthMeKey = ReturnType<typeof authKeys.me>;
 export type CatalogKeys = typeof catalogKeys;
 
 export type InventoryKeys = typeof inventoryKeys;
+
+export type NotificationKeys = typeof notificationKeys;
 
 export type PurchasingKeys = typeof purchasingKeys;
 

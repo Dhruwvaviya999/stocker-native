@@ -6,6 +6,7 @@ import { Badge, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
+import { StockStateBadge } from './stock-state-badge';
 import { LOCATION_LABEL, type Inventory } from './types';
 
 /**
@@ -40,12 +41,19 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
       : [product.articleNo, product.sku, ...attributes].filter((part) => part !== '').join(' · ');
 
   const isOut = position.quantity === 0;
+  // Attention is the STORED state, not a comparison done here. See
+  // `StockStateBadge`.
+  const needsAttention = position.stockState !== 'normal';
 
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}`}
+      accessibilityLabel={
+        needsAttention
+          ? `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}, ${position.stockState === 'out_of_stock' ? 'out of stock' : 'low stock'}`
+          : `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}`
+      }
       accessibilityHint="Opens this stock position"
       className={cn(
         'min-h-touch-min flex-row items-center gap-3 border-b border-border px-gutter py-3',
@@ -75,7 +83,21 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
         <Text variant="caption" tone="subtle" numberOfLines={1}>
           {meta}
         </Text>
-        <Badge label={LOCATION_LABEL[position.location]} tone="neutral" className="mt-1" />
+        <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
+          <Badge label={LOCATION_LABEL[position.location]} tone="neutral" />
+          {/*
+            The reorder point, once one is set. Shown next to the location
+            rather than next to the quantity because it is context for the
+            number on the right, not a second number to read.
+          */}
+          {position.reorderPoint !== null ? (
+            <Badge
+              label={`Reorder at ${String(position.reorderPoint)}`}
+              tone="neutral"
+              icon="repeat-outline"
+            />
+          ) : null}
+        </View>
       </View>
 
       <View className="items-end gap-1">
@@ -88,7 +110,12 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
         <Text variant="title" weight="semibold" tone={isOut ? 'destructive' : 'default'}>
           {position.quantity}
         </Text>
-        {isOut ? <Badge label="Out of stock" tone="destructive" /> : null}
+        {/*
+          One badge, from the stored state, replacing the old `quantity === 0`
+          check — which could disagree with the server about a position holding
+          stock that is nonetheless below its reorder point.
+        */}
+        <StockStateBadge state={position.stockState} muted={!position.isReorderEnabled} />
       </View>
     </Pressable>
   );

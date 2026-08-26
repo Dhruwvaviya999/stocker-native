@@ -10,6 +10,7 @@
 export {
   fetchInventory,
   fetchInventoryDetail,
+  fetchLowStock,
   fetchMovements,
   fetchVariantPositions,
   stockAdjust,
@@ -17,11 +18,14 @@ export {
   stockOut,
   stockReturn,
   stockTransfer,
+  updateReorderSettings,
 } from './api';
 export type {
   InventoryPageQuery,
+  LowStockQuery,
   MovementPageQuery,
   Page,
+  ReorderSettingsInput,
   StockAdjustmentInput,
   StockMoveInput,
   StockOperationInput,
@@ -30,8 +34,21 @@ export type {
 
 export { createIdempotencyKey, IDEMPOTENCY_KEY_PATTERN } from './idempotency';
 
+export { attentionSummary, InventoryAttentionCard } from './inventory-attention-card';
+export type { InventoryAttentionCardProps } from './inventory-attention-card';
+
 export { InventoryCard } from './inventory-card';
 export type { InventoryCardProps } from './inventory-card';
+
+export {
+  parseReorderField,
+  ReorderSettingsCard,
+  validateReorderPair,
+} from './reorder-settings-card';
+export type { ReorderSettingsCardProps } from './reorder-settings-card';
+
+export { StockStateBadge, stockStateTone } from './stock-state-badge';
+export type { StockStateBadgeProps } from './stock-state-badge';
 
 export { LocationChips } from './location-chips';
 export type { LocationChipsProps } from './location-chips';
@@ -83,6 +100,10 @@ export {
   INVENTORY_SORTS,
   LOCATION_LABEL,
   LOCATION_OPTIONS,
+  ATTENTION_STOCK_STATES,
+  needsAttention,
+  PERSISTED_STOCK_STATE_LABEL,
+  persistedStockStateSchema,
   STOCK_STATE_LABEL,
   STOCK_STATES,
 } from './types';
@@ -97,25 +118,33 @@ export type {
   MovementFilters,
   MovementReferenceType,
   MovementType,
+  PersistedStockState,
   StockMutationResult,
   StockState,
 } from './types';
 
 export {
+  countActiveLowStockFilters,
+  EMPTY_LOW_STOCK_FILTERS,
   useIdempotencyKey,
   useInventoryDetail,
   useInventoryList,
+  useLowStockList,
   useMovementList,
   useStockAdjust,
   useStockIn,
   useStockOut,
   useStockReturn,
   useStockTransfer,
+  useUpdateReorderSettings,
   useVariantPositions,
 } from './use-inventory';
 export type {
   IdempotencyKeyHandle,
   InventoryListResult,
   InventoryMutationResult,
+  LowStockFilters,
+  LowStockListResult,
   MovementListResult,
+  ReorderSettingsMutation,
 } from './use-inventory';

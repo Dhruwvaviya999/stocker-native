@@ -9,6 +9,7 @@
 import { useMutation, useQueryClient, type UseMutationResult } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
+import { retirePushRegistration } from '@/features/notifications';
 import { getUserMessage, normalizeError } from '@/lib/api';
 import { getRefreshToken } from '@/lib/auth';
 import { markBoot } from '@/lib/boot-timing';
@@ -74,6 +75,14 @@ export function useLogout(): AuthMutationResult<void, void> {
           // either way, which is what actually ends the session on this device.
         }
       }
+
+      // Stops this device receiving alerts for the account signing out. BEFORE
+      // the tokens go, because retiring the address is an authenticated
+      // request — and best effort, because signing out must work offline.
+      // `retirePushRegistration` never throws and clears its local state first,
+      // so a failed request cannot leave the app believing it is still
+      // registered.
+      await retirePushRegistration();
 
       // Cancels anything still in flight BEFORE the credentials go. Without
       // this, a dashboard request started a moment ago resolves after sign-out

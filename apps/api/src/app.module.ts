@@ -21,6 +21,7 @@ import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SalesModule } from './modules/sales/sales.module';
@@ -62,6 +63,15 @@ import { UsersModule } from './modules/users/users.module';
     CatalogModule,
     // Depends on the catalog and nothing else. Purchase and sale modules depend
     // on THIS one rather than the reverse.
+    /*
+     * BEFORE InventoryModule, because inventory imports it.
+     *
+     * Notifications depend on companies and users only. Inventory hands them a
+     * plain `StockTransition` after a mutation commits, so the dependency runs
+     * inventory -> notifications and never the other way — the same direction
+     * purchasing and sales point at inventory.
+     */
+    NotificationsModule,
     InventoryModule,
     // Depends on inventory: receiving a delivery calls the inventory engine
     // inside the purchase transaction. Never the other way round.

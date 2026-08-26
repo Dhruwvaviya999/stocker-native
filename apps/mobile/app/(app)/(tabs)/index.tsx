@@ -5,6 +5,8 @@ import { Pressable, RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
+import { InventoryAttentionCard } from '@/features/inventory';
+import { NotificationBell } from '@/features/notifications';
 import { Card, Divider, Text, type IoniconName } from '@/components/ui';
 import { formatPaise } from '@/features/catalog/money';
 import {
@@ -255,12 +257,23 @@ export default function DashboardScreen() {
         />
       }
     >
-      <View className="px-gutter">
-        <Header
-          large
-          title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
-          subtitle={activeCompany?.company.name ?? undefined}
-        />
+      <View className="flex-row items-start justify-between gap-2 px-gutter">
+        <View className="flex-1">
+          <Header
+            large
+            title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
+            subtitle={activeCompany?.company.name ?? undefined}
+          />
+        </View>
+        {/*
+          The bell lives on the dashboard rather than on a tab of its own.
+          Notifications are a place you go when something has happened, not one
+          of the five things this app is for — and a sixth tab would take space
+          from the five that are.
+        */}
+        <View className="pt-2">
+          <NotificationBell />
+        </View>
       </View>
 
       {reliability.showingSavedData ? (
@@ -412,6 +425,30 @@ export default function DashboardScreen() {
               byLocation={inventory.byLocation}
               totalUnits={inventory.totalUnits}
             />
+
+            {/*
+              ================== INVENTORY ATTENTION ==================
+              The one number on this dashboard that is about a decision rather
+              than a result. Everything else here reports what happened; this
+              says what somebody should do today.
+
+              It is a LINK, not a figure: the count is useless without the list
+              behind it, and a person who sees "4 running low" is going to want
+              to know which four.
+
+              When nothing needs attention, the card says whether that is
+              because everything is fine or because nobody has set a threshold.
+              A reassuring zero that means "we are not watching" is the worst
+              thing this card could show.
+              =========================================================
+            */}
+            <InventoryAttentionCard
+              lowStockPositions={inventory.lowStockPositions}
+              outOfStockPositions={inventory.outOfStockPositions}
+              reorderPolicyPositions={inventory.reorderPolicyPositions}
+              onPress={() => router.push('/inventory/low-stock')}
+            />
+
             {inventory.zeroStockPositions > 0 ? (
               <Text variant="caption" tone="subtle">
                 {formatCount(inventory.zeroStockPositions)} position
