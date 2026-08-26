@@ -34,6 +34,8 @@ jest.mock('expo-router', () => {
     Redirect: ({ href }: { href: string }) => React.createElement(Text, null, `redirect:${href}`),
     Stack: () => React.createElement(Text, null, 'stack'),
     Tabs,
+    // Read by the app layout's error boundary, which resets on navigation.
+    usePathname: () => '/',
   };
 });
 

@@ -13,7 +13,7 @@
 
 import { z } from 'zod';
 
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, type RequestOptions } from '@/lib/api';
 import type { Page } from '@/features/catalog/api';
 
 import {
@@ -66,7 +66,7 @@ export interface InventoryPageQuery extends InventoryFilters {
   limit: number;
 }
 
-export async function fetchInventory(query: InventoryPageQuery): Promise<Page<Inventory>> {
+export async function fetchInventory(query: InventoryPageQuery, options?: RequestOptions): Promise<Page<Inventory>> {
   const payload: unknown = await apiGet(
     `${INVENTORY_BASE}${queryString({
       page: query.page,
@@ -78,6 +78,7 @@ export async function fetchInventory(query: InventoryPageQuery): Promise<Page<In
       stockState: query.stockState,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(inventorySchema).parse(payload);
 }
@@ -87,7 +88,7 @@ export interface MovementPageQuery extends MovementFilters {
   limit: number;
 }
 
-export async function fetchMovements(query: MovementPageQuery): Promise<Page<Movement>> {
+export async function fetchMovements(query: MovementPageQuery, options?: RequestOptions): Promise<Page<Movement>> {
   const payload: unknown = await apiGet(
     `${INVENTORY_BASE}/movements${queryString({
       page: query.page,
@@ -101,6 +102,7 @@ export async function fetchMovements(query: MovementPageQuery): Promise<Page<Mov
       to: query.to,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(movementSchema).parse(payload);
 }
@@ -112,13 +114,13 @@ export async function fetchMovements(query: MovementPageQuery): Promise<Page<Mov
  * quantity — availability has to come from the server, not from a number the
  * screen happened to be showing when it was opened.
  */
-export async function fetchVariantPositions(variantId: string): Promise<Inventory[]> {
-  const payload: unknown = await apiGet(`${INVENTORY_BASE}/variants/${variantId}/positions`);
+export async function fetchVariantPositions(variantId: string, options?: RequestOptions): Promise<Inventory[]> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/variants/${variantId}/positions`, options);
   return z.array(inventorySchema).parse(payload);
 }
 
-export async function fetchInventoryDetail(id: string): Promise<InventoryDetail> {
-  const payload: unknown = await apiGet(`${INVENTORY_BASE}/${id}`);
+export async function fetchInventoryDetail(id: string, options?: RequestOptions): Promise<InventoryDetail> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/${id}`, options);
   return inventoryDetailSchema.parse(payload);
 }
 

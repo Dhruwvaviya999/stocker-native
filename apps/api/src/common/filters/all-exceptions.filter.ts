@@ -11,6 +11,7 @@ import type { Request, Response } from 'express';
 import { ErrorCode, httpStatusToErrorCode } from '../enums/error-code.enum';
 import { AppException } from '../exceptions/app.exception';
 import { isValidationExceptionBody, VALIDATION_FAILED_MESSAGE } from '../pipes/validation.options';
+import { attachRequestId } from '../request-id';
 import type { ApiError, ApiErrorDetail, ApiErrorResponse } from '../types/api-response';
 
 /** Never leak internals: this is all a client learns about a server fault. */
@@ -130,8 +131,14 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const response = ctx.getResponse<Response>();
     const path = request.originalUrl || request.url || '';
 
+    // Resolved here as well as in the middleware, because a request rejected
+    // before the middleware chain completed still deserves an id on its
+    // failure — and `attachRequestId` returns the existing one when there is
+    // one, so the two never disagree.
+    const requestId = attachRequestId(request, response);
+
     const resolved = this.resolve(exception);
-    this.log(resolved, request.method, path, exception);
+    this.log(resolved, request.method, path, exception, requestId);
 
     const error: ApiError = { code: resolved.code, message: resolved.message };
     if (resolved.details !== undefined && resolved.details.length > 0) {
@@ -143,6 +150,7 @@ export class AllExceptionsFilter implements ExceptionFilter {
       error,
       timestamp: new Date().toISOString(),
       path,
+      requestId,
     };
 
     response.status(resolved.status).json(body);
@@ -240,8 +248,16 @@ export class AllExceptionsFilter implements ExceptionFilter {
     return { status, code, message };
   }
 
-  private log(resolved: ResolvedError, method: string, path: string, exception: unknown): void {
-    const context = `${method} ${path} -> ${String(resolved.status)} ${resolved.code}`;
+  private log(
+    resolved: ResolvedError,
+    method: string,
+    path: string,
+    exception: unknown,
+    requestId: string,
+  ): void {
+    // The id is the whole point of the line: it is what ties this entry to the
+    // one the client printed on the phone.
+    const context = `[${requestId}] ${method} ${path} -> ${String(resolved.status)} ${resolved.code}`;
 
     if (resolved.status >= HttpStatus.INTERNAL_SERVER_ERROR) {
       const cause = exception instanceof Error ? exception.message : String(exception);

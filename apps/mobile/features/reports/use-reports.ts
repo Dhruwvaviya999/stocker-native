@@ -25,6 +25,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
+import type { RequestOptions } from '@/lib/api';
 import { reportKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';
 
@@ -78,17 +79,26 @@ import type {
  */
 const REPORT_STALE_TIME = 60_000;
 
+/**
+ * `fetch` takes the request options rather than closing over nothing, so every
+ * report query is cancellable.
+ *
+ * That matters more here than anywhere else in the app: the period picker
+ * changes the query key on every tap, and a user sweeping through "7 days, 30
+ * days, this month, last month" would otherwise leave four server-side
+ * aggregations running against a screen showing the fifth.
+ */
 function useReportQuery<TData>(
   report: string,
   scope: unknown,
-  queryFn: () => Promise<TData>,
+  fetch: (options: RequestOptions) => Promise<TData>,
   enabled = true,
 ): UseQueryResult<TData, Error> {
   const companyId = useActiveCompanyId();
 
   return useQuery({
     queryKey: reportKeys.view(companyId ?? 'none', report, scope),
-    queryFn,
+    queryFn: ({ signal }) => fetch({ signal }),
     staleTime: REPORT_STALE_TIME,
     enabled: companyId !== null && enabled,
   });
@@ -99,7 +109,7 @@ function useReportQuery<TData>(
 /* -------------------------------------------------------------------------- */
 
 export function useDashboard(range: ReportRange): UseQueryResult<Dashboard, Error> {
-  return useReportQuery('dashboard', rangeKey(range), () => fetchDashboard(range));
+  return useReportQuery('dashboard', rangeKey(range), (options) => fetchDashboard(range, options));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -107,7 +117,7 @@ export function useDashboard(range: ReportRange): UseQueryResult<Dashboard, Erro
 /* -------------------------------------------------------------------------- */
 
 export function useSalesSummary(range: ReportRange): UseQueryResult<SalesKpi, Error> {
-  return useReportQuery('sales-summary', rangeKey(range), () => fetchSalesSummary(range));
+  return useReportQuery('sales-summary', rangeKey(range), (options) => fetchSalesSummary(range, options));
 }
 
 /**
@@ -129,7 +139,7 @@ export function useSalesTrend(
   return useReportQuery(
     'sales-trend',
     rangeKey(range),
-    () => fetchSalesTrend(range),
+    (options) => fetchSalesTrend(range, options),
     options.enabled ?? true,
   );
 }
@@ -139,15 +149,15 @@ export function useSalesTrend(
 /* -------------------------------------------------------------------------- */
 
 export function usePurchaseSummary(range: ReportRange): UseQueryResult<PurchaseKpi, Error> {
-  return useReportQuery('purchase-summary', rangeKey(range), () => fetchPurchaseSummary(range));
+  return useReportQuery('purchase-summary', rangeKey(range), (options) => fetchPurchaseSummary(range, options));
 }
 
 export function usePurchaseTrend(range: ReportRange): UseQueryResult<PurchaseTrend, Error> {
-  return useReportQuery('purchase-trend', rangeKey(range), () => fetchPurchaseTrend(range));
+  return useReportQuery('purchase-trend', rangeKey(range), (options) => fetchPurchaseTrend(range, options));
 }
 
 export function useOverviewTrend(range: ReportRange): UseQueryResult<OverviewTrend, Error> {
-  return useReportQuery('overview-trend', rangeKey(range), () => fetchOverviewTrend(range));
+  return useReportQuery('overview-trend', rangeKey(range), (options) => fetchOverviewTrend(range, options));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -165,7 +175,7 @@ export function useTopProducts(
   return useReportQuery(
     'top-products',
     { range: rangeKey(range), ...query },
-    () => fetchTopProducts(range, query),
+    (options) => fetchTopProducts(range, query, options),
     enabled,
   );
 }
@@ -179,7 +189,7 @@ export function useTopCustomers(
   return useReportQuery(
     'top-customers',
     { range: rangeKey(range), ...query },
-    () => fetchTopCustomers(range, query),
+    (options) => fetchTopCustomers(range, query, options),
     enabled,
   );
 }
@@ -197,19 +207,19 @@ export function useInventorySummary(): UseQueryResult<InventorySummary, Error> {
   // Wrapped rather than passed directly: React Query calls a query function
   // with its own context object, and a fetcher handed that as its first
   // argument would silently receive it the day it grows a parameter.
-  return useReportQuery('inventory-summary', 'current', () => fetchInventorySummary());
+  return useReportQuery('inventory-summary', 'current', (options) => fetchInventorySummary(options));
 }
 
 export function useTopStocked(): UseQueryResult<StockedVariant[], Error> {
-  return useReportQuery('top-stocked', 'current', () => fetchTopStocked());
+  return useReportQuery('top-stocked', 'current', (options) => fetchTopStocked(options));
 }
 
 export function useMovementSummary(range: ReportRange): UseQueryResult<MovementSummary, Error> {
-  return useReportQuery('movement-summary', rangeKey(range), () => fetchMovementSummary(range));
+  return useReportQuery('movement-summary', rangeKey(range), (options) => fetchMovementSummary(range, options));
 }
 
 export function useMovementTrend(range: ReportRange): UseQueryResult<MovementTrend, Error> {
-  return useReportQuery('movement-trend', rangeKey(range), () => fetchMovementTrend(range));
+  return useReportQuery('movement-trend', rangeKey(range), (options) => fetchMovementTrend(range, options));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -217,11 +227,11 @@ export function useMovementTrend(range: ReportRange): UseQueryResult<MovementTre
 /* -------------------------------------------------------------------------- */
 
 export function useProductSummary(range: ReportRange): UseQueryResult<ProductKpi, Error> {
-  return useReportQuery('product-summary', rangeKey(range), () => fetchProductSummary(range));
+  return useReportQuery('product-summary', rangeKey(range), (options) => fetchProductSummary(range, options));
 }
 
 export function useCustomerSummary(range: ReportRange): UseQueryResult<CustomerKpi, Error> {
-  return useReportQuery('customer-summary', rangeKey(range), () => fetchCustomerSummary(range));
+  return useReportQuery('customer-summary', rangeKey(range), (options) => fetchCustomerSummary(range, options));
 }
 
 /* -------------------------------------------------------------------------- */
@@ -245,7 +255,7 @@ export function useActivity(
   return useReportQuery(
     'activity',
     { range: rangeKey(range), page, limit, kind },
-    () => fetchActivity(range, { page, limit, kind }),
+    (options) => fetchActivity(range, { page, limit, kind }, options),
     options.enabled ?? true,
   );
 }

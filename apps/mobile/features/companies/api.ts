@@ -11,7 +11,7 @@
  * passing a different id.
  */
 
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 
 import {
   companyMemberSchema,
@@ -26,13 +26,13 @@ import {
 const COMPANIES_BASE = '/api/v1/companies';
 
 /** The companies the caller has an active membership in. Drives the selector. */
-export async function fetchMyCompanies(): Promise<CompanyMembership[]> {
-  const payload: unknown = await apiGet(`${COMPANIES_BASE}/mine`);
+export async function fetchMyCompanies(options?: RequestOptions): Promise<CompanyMembership[]> {
+  const payload: unknown = await apiGet(`${COMPANIES_BASE}/mine`, options);
   return companyMembershipSchema.array().parse(payload);
 }
 
-export async function fetchCompany(companyId: string): Promise<Company> {
-  const payload: unknown = await apiGet(`${COMPANIES_BASE}/${companyId}`);
+export async function fetchCompany(companyId: string, options?: RequestOptions): Promise<Company> {
+  const payload: unknown = await apiGet(`${COMPANIES_BASE}/${companyId}`, options);
   return companySchema.parse(payload);
 }
 
@@ -41,8 +41,8 @@ export async function updateCompany(companyId: string, name: string): Promise<Co
   return companySchema.parse(payload);
 }
 
-export async function fetchCompanyMembers(companyId: string): Promise<CompanyMember[]> {
-  const payload: unknown = await apiGet(`${COMPANIES_BASE}/${companyId}/members`);
+export async function fetchCompanyMembers(companyId: string, options?: RequestOptions): Promise<CompanyMember[]> {
+  const payload: unknown = await apiGet(`${COMPANIES_BASE}/${companyId}/members`, options);
   return companyMemberSchema.array().parse(payload);
 }
 

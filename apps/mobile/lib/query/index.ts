@@ -1,4 +1,23 @@
-export { createQueryClient } from './query-client';
+export { createQueryClient, queryRetryPolicy } from './query-client';
+
+export { QueryCachePersistence } from './cache-persistence';
+
+export { useRefreshHandle } from './use-refresh';
+export type { RefreshHandle } from './use-refresh';
+
+export { useReliableQuery } from './use-reliable-query';
+export type { ReliableQuery, ReliableQueryInput } from './use-reliable-query';
+
+export {
+  clearPersistedCaches,
+  persistenceLimits,
+  PERSIST_VERSION,
+  restorePersistedCache,
+  shouldPersistQuery,
+  startCachePersistence,
+  writePersistedCache,
+} from './persist';
+
 export {
   authKeys,
   catalogKeys,

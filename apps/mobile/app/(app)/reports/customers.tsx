@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Text } from '@/components/ui';
 import { formatPaise } from '@/features/catalog/money';
@@ -20,6 +21,7 @@ import {
   type ReportRange,
 } from '@/features/reports';
 import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
 
@@ -63,9 +65,22 @@ export default function CustomerReportScreen() {
 
   const refreshing = summary.isRefetching || ranking.isRefetching;
 
-  const refresh = useCallback(() => {
-    void Promise.all([summary.refetch(), ranking.refetch()]);
+  const refetchAll = useCallback(async () => {
+    await Promise.all([summary.refetch(), ranking.refetch()]);
   }, [summary, ranking]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: summary.dataUpdatedAt,
+    hasData: summary.data !== undefined,
+  });
 
   const rows = useMemo<RankingRow[]>(() => {
     if (ranking.data === undefined) return [];
@@ -102,8 +117,8 @@ export default function CustomerReportScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -113,6 +128,14 @@ export default function CustomerReportScreen() {
       <View className="px-gutter">
         <Header title="Customer report" onBack={goBack} />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={setRange} />

@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Divider, Text, type IoniconName } from '@/components/ui';
 import { formatPaise } from '@/features/catalog/money';
@@ -29,6 +30,7 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompany, useHasPermission } from '@/store/company-store';
@@ -169,17 +171,30 @@ export default function DashboardScreen() {
   const refreshing =
     dashboard.isRefetching || trend.isRefetching || products.isRefetching || activity.isRefetching;
 
-  const refresh = useCallback(() => {
+  const refetchAll = useCallback(async () => {
     // Every section together, because pulling down means "make all of this
     // current" — refreshing one and leaving the others is a screen that
     // disagrees with itself.
-    void Promise.all([
+    await Promise.all([
       dashboard.refetch(),
       trend.refetch(),
       products.refetch(),
       activity.refetch(),
     ]);
   }, [dashboard, trend, products, activity]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: dashboard.dataUpdatedAt,
+    hasData: dashboard.data !== undefined,
+  });
 
   const trendPoints = useMemo(() => {
     if (trend.data === undefined) return [];
@@ -232,8 +247,8 @@ export default function DashboardScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -247,6 +262,14 @@ export default function DashboardScreen() {
           subtitle={activeCompany?.company.name ?? undefined}
         />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <PeriodPicker value={range} onChange={setRange} />
 

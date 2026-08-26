@@ -1,4 +1,4 @@
-import { apiGet } from '@/lib/api';
+import { apiGet, type RequestOptions } from '@/lib/api';
 
 import { barcodeLookupSchema, type BarcodeLookup } from './types';
 
@@ -24,9 +24,10 @@ const PRODUCTS_BASE = '/api/v1/products';
  * server validates the segment independently; this is about the request going
  * where it was meant to go in the first place.
  */
-export async function fetchVariantByBarcode(barcode: string): Promise<BarcodeLookup> {
+export async function fetchVariantByBarcode(barcode: string, options?: RequestOptions): Promise<BarcodeLookup> {
   const payload: unknown = await apiGet(
     `${PRODUCTS_BASE}/barcode/${encodeURIComponent(barcode)}`,
+    options,
   );
   return barcodeLookupSchema.parse(payload);
 }

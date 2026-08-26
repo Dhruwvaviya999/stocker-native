@@ -633,7 +633,7 @@ const ALL_STATES: readonly ScannerState[] = [
   { status: 'resolving', barcode: BARCODE },
   { status: 'invalid', barcode: 'AB12' },
   { status: 'not_found', barcode: BARCODE },
-  { status: 'failed', barcode: BARCODE, message: 'You are offline' },
+  { status: 'failed', barcode: BARCODE, message: 'You are offline', offline: true },
   { status: 'resolved', barcode: BARCODE, lookup: LOOKUP },
 ];
 
@@ -668,7 +668,7 @@ const ALL_EVENTS: readonly ScannerEvent[] = [
   { type: 'MANUAL_INVALID', barcode: 'AB12' },
   { type: 'RESOLVED', barcode: BARCODE, lookup: LOOKUP },
   { type: 'NOT_FOUND', barcode: BARCODE },
-  { type: 'LOOKUP_FAILED', barcode: BARCODE, message: 'You are offline' },
+  { type: 'LOOKUP_FAILED', barcode: BARCODE, message: 'You are offline', offline: true },
   { type: 'RESUME' },
   { type: 'STOPPED' },
   { type: 'RETRY_CAMERA' },
@@ -809,8 +809,13 @@ describe('scannerReducer', () => {
       barcode: BARCODE,
     });
     expect(
-      scannerReducer(resolving, { type: 'LOOKUP_FAILED', barcode: BARCODE, message: 'Offline' }),
-    ).toEqual({ status: 'failed', barcode: BARCODE, message: 'Offline' });
+      scannerReducer(resolving, {
+        type: 'LOOKUP_FAILED',
+        barcode: BARCODE,
+        message: 'Offline',
+        offline: true,
+      }),
+    ).toEqual({ status: 'failed', barcode: BARCODE, message: 'Offline', offline: true });
   });
 
   it('drops a late answer that belongs to a different barcode', () => {
@@ -824,7 +829,12 @@ describe('scannerReducer', () => {
     );
     expect(scannerReducer(resolving, { type: 'NOT_FOUND', barcode: OTHER })).toBe(resolving);
     expect(
-      scannerReducer(resolving, { type: 'LOOKUP_FAILED', barcode: OTHER, message: 'Offline' }),
+      scannerReducer(resolving, {
+        type: 'LOOKUP_FAILED',
+        barcode: OTHER,
+        message: 'Offline',
+        offline: true,
+      }),
     ).toBe(resolving);
   });
 
@@ -837,7 +847,12 @@ describe('scannerReducer', () => {
       );
       expect(scannerReducer(state, { type: 'NOT_FOUND', barcode: BARCODE })).toBe(state);
       expect(
-        scannerReducer(state, { type: 'LOOKUP_FAILED', barcode: BARCODE, message: 'Offline' }),
+        scannerReducer(state, {
+          type: 'LOOKUP_FAILED',
+          barcode: BARCODE,
+          message: 'Offline',
+          offline: true,
+        }),
       ).toBe(state);
     }
   });

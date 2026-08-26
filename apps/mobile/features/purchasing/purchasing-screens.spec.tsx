@@ -323,6 +323,7 @@ describe('SuppliersScreen', () => {
     await waitFor(() => {
       expect(api.fetchSuppliers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: false }),
+        expect.anything(),
       );
     });
   });
@@ -358,6 +359,7 @@ describe('SupplierDetailScreen', () => {
 
     expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
       expect.objectContaining({ supplierId: 'sup-1' }),
+      expect.anything(),
     );
   });
 
@@ -424,6 +426,7 @@ describe('PurchasesScreen', () => {
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'PARTIALLY_RECEIVED' }),
+        expect.anything(),
       );
     });
   });
@@ -437,6 +440,7 @@ describe('PurchasesScreen', () => {
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'DRAFT' }),
+        expect.anything(),
       );
     });
 
@@ -444,6 +448,7 @@ describe('PurchasesScreen', () => {
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: null }),
+        expect.anything(),
       );
     });
   });
@@ -643,6 +648,7 @@ describe('NewPurchaseScreen', () => {
       expect(api.fetchSuppliers).toHaveBeenCalledWith(
         // Only ACTIVE suppliers can take a new order.
         expect.objectContaining({ isActive: true }),
+        expect.anything(),
       );
     });
   });
@@ -895,7 +901,9 @@ describe('ReceiveScreen', () => {
     await fireEvent.press(screen.getByLabelText('Confirm receipt'));
 
     await waitFor(() => {
-      expect(screen.getByText('No connection. Check your internet and try again.')).toBeTruthy();
+      // NOT "failed": a request that got no answer may still have been carried
+      // out, and the app is not allowed to guess which.
+      expect(screen.getByText("Couldn't confirm the receipt")).toBeTruthy();
     });
     expect(api.receivePurchaseOrder).toHaveBeenCalledTimes(1);
   });

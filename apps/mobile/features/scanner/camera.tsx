@@ -1,6 +1,8 @@
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Linking, Platform, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
+import { Linking, Platform, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
+
+import { getAppStateStatus, subscribeToAppState } from '@/lib/app-state';
 
 import { PRODUCT_BARCODE_FORMATS, type NormalizedBarcode, type ProductBarcodeFormat } from './types';
 
@@ -166,17 +168,20 @@ const BACKGROUND_STATES: readonly AppStateStatus[] = ['background', 'inactive'];
  */
 export function useAppForeground(): boolean {
   const [foreground, setForeground] = useState(
-    () => !BACKGROUND_STATES.includes(AppState.currentState),
+    () => !BACKGROUND_STATES.includes(getAppStateStatus()),
   );
 
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (status: AppStateStatus) => {
-      setForeground(!BACKGROUND_STATES.includes(status));
-    });
-    return () => {
-      subscription.remove();
-    };
-  }, []);
+  useEffect(
+    () =>
+      // Through `@/lib/app-state`, not `AppState` directly: one native
+      // subscription serves the camera, the query layer's focus manager and the
+      // network monitor, so the number of listeners is a property of the app
+      // rather than of how many things happen to be mounted.
+      subscribeToAppState((status) => {
+        setForeground(!BACKGROUND_STATES.includes(status));
+      }),
+    [],
+  );
 
   return foreground;
 }

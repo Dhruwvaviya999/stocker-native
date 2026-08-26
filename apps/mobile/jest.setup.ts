@@ -9,6 +9,22 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 
 /**
+ * The reliability singletons are required LAZILY, inside `beforeEach`.
+ *
+ * Importing them at the top of this file would load `lib/network/monitor` — and
+ * everything it imports — before any spec's `jest.mock` factories have been
+ * registered, so a spec that mocks the `/health` probe would find the monitor
+ * already holding the real one. Requiring them after the spec module has been
+ * evaluated puts the mock registry in charge, which is the whole point of it.
+ */
+function resetReliabilitySingletons(): void {
+  const appState = require('@/lib/app-state') as typeof import('@/lib/app-state');
+  const monitor = require('@/lib/network/monitor') as typeof import('@/lib/network/monitor');
+  monitor.resetNetworkMonitorForTests();
+  appState.resetAppStateForTests();
+}
+
+/**
  * expo-secure-store is a native keychain module with no JS implementation under
  * Jest. This in-memory stand-in has the same contract, which lets the token
  * storage layer and everything above it be exercised end to end.
@@ -52,7 +68,62 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
  */
 jest.mock('expo-camera', () => require('./camera-mock'));
 
+/**
+ * Connectivity.
+ *
+ * Same reasoning as the camera: a native module with no JS under Jest, replaced
+ * by a stand-in that behaves like the real one — it holds a state, it notifies
+ * listeners, and it counts its subscriptions so the leak tests have something
+ * to assert on.
+ */
+jest.mock('expo-network', () => require('./network-mock'));
+
+/**
+ * AsyncStorage ships its own in-memory Jest mock, so the persistence layer runs
+ * for real against something with the same contract.
+ */
+jest.mock(
+  '@react-native-async-storage/async-storage',
+  () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+/**
+ * The mock is a CommonJS module, so `requireMock` hands back the module object
+ * itself on some resolutions and an ESM-style `{ default }` wrapper on others.
+ * Unwrapping once here keeps every caller from having to know which.
+ */
+interface AsyncStorageLike {
+  clear: () => Promise<void>;
+}
+
+export function resetAsyncStorage(): Promise<void> {
+  const mock = jest.requireMock('@react-native-async-storage/async-storage') as
+    | AsyncStorageLike
+    | { default: AsyncStorageLike };
+  const storage = 'clear' in mock ? mock : mock.default;
+  return storage.clear();
+}
+
 export type { MockCameraState, MockScanResult } from './camera-mock';
+export type { MockNetworkState } from './network-mock';
+
+/** The fake network's control surface, reached through the mock's own module. */
+export function getMockNetwork(): typeof import('./network-mock') {
+  return jest.requireMock('expo-network') as typeof import('./network-mock');
+}
+
+/**
+ * Puts the device on, or off, the network — and notifies every listener, as the
+ * OS would.
+ */
+export function setNetworkState(next: import('./network-mock').NetworkState): void {
+  getMockNetwork().__setNetworkState(next);
+}
+
+/** Live `expo-network` subscriptions. Zero is what a clean teardown looks like. */
+export function networkListenerCount(): number {
+  return getMockNetwork().__state.listeners.size;
+}
 
 /** The fake camera's control surface, reached through the mock's own module. */
 export function getMockCamera(): import('./camera-mock').MockCameraState {
@@ -86,6 +157,13 @@ export function resetSecureStore(): void {
 
 beforeEach(() => {
   resetSecureStore();
+
+  // Every suite starts online, with no listeners and an empty cache. A test
+  // that cares about being offline says so; every other test gets a working
+  // network without arranging one.
+  (jest.requireMock('expo-network') as typeof import('./network-mock')).__reset();
+  resetReliabilitySingletons();
+  void resetAsyncStorage();
 
   // The camera starts granted, unblocked and with no history. A test that
   // cares says otherwise before rendering; every other test gets a working

@@ -1,7 +1,13 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
-import { AllExceptionsFilter, ResponseInterceptor, validationPipeOptions } from './common';
+import {
+  AllExceptionsFilter,
+  RequestContextMiddleware,
+  RequestLoggingInterceptor,
+  ResponseInterceptor,
+  validationPipeOptions,
+} from './common';
 import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -72,8 +78,21 @@ import { UsersModule } from './modules/users/users.module';
       provide: APP_PIPE,
       useFactory: (): ValidationPipe => new ValidationPipe(validationPipeOptions),
     },
+    // ORDER MATTERS. Nest runs interceptors outermost-first in registration
+    // order, so the logger wraps the responder and its duration covers the
+    // whole handler rather than a fraction of it.
+    { provide: APP_INTERCEPTOR, useClass: RequestLoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * The request id is assigned in middleware rather than in an interceptor so
+   * that a request rejected by body-parser — an oversized payload, malformed
+   * JSON — still has one. Those are exactly the failures that need correlating.
+   */
+  configure(consumer: MiddlewareConsumer): void {
+    consumer.apply(RequestContextMiddleware).forRoutes('*');
+  }
+}

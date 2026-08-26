@@ -332,7 +332,7 @@ describe('ScanScreen — the viewfinder', () => {
     await detect(`​0${BARCODE}\r\n`);
 
     await waitFor(() => {
-      expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(`0${BARCODE}`);
+      expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(`0${BARCODE}`, expect.anything());
     });
     expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledTimes(1);
   });
@@ -357,7 +357,7 @@ describe('ScanScreen — one scan per intention', () => {
 
     expect(await screen.findByText(SCANNED_LABEL)).toBeTruthy();
     expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledTimes(1);
-    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE);
+    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE, expect.anything());
   });
 
   it('hands the preview no detection handler at all while it is resolving', async () => {
@@ -411,7 +411,7 @@ describe('ScanScreen — one scan per intention', () => {
     await waitFor(() => {
       expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledTimes(2);
     });
-    expect(scannerApi.fetchVariantByBarcode).toHaveBeenLastCalledWith(OTHER_BARCODE);
+    expect(scannerApi.fetchVariantByBarcode).toHaveBeenLastCalledWith(OTHER_BARCODE, expect.anything());
   });
 });
 
@@ -468,7 +468,10 @@ describe('ScanScreen — when a scan cannot be used', () => {
 
     await detect(BARCODE);
 
-    expect(await screen.findByText('Could not load the product')).toBeTruthy();
+    // Titled for the CAUSE the user can act on. A network failure is an
+    // ordinary condition in a stockroom, not a broken scanner, and it is
+    // presented in the warning tone rather than the destructive one.
+    expect(await screen.findByText('No connection')).toBeTruthy();
     // The difference between "clean the label" and "check the signal".
     expect(
       screen.getByText(
@@ -567,7 +570,7 @@ describe('ScanScreen — typing the barcode', () => {
 
     expect(await screen.findByText(SCANNED_LABEL)).toBeTruthy();
     expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledTimes(1);
-    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE);
+    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE, expect.anything());
   });
 
   it('rejects a typed code with the same message the catalog uses', async () => {
@@ -594,7 +597,7 @@ describe('ScanScreen — typing the barcode', () => {
     await typeBarcode(BARCODE);
 
     await waitFor(() => {
-      expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE);
+      expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE, expect.anything());
     });
   });
 

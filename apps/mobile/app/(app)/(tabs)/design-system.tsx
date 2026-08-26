@@ -8,12 +8,18 @@ import {
   ErrorState,
   LoadingState,
   Skeleton,
+  OfflineBanner,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
   SuccessState,
+  UnknownResultNotice,
 } from '@/components/feedback';
 import { Field, FormField, SearchInput, TextInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { BottomSheet, Modal } from '@/components/overlay';
 import { Avatar, Badge, Button, Card, Divider, IconButton, Text } from '@/components/ui';
+import { INITIAL_NETWORK_STATUS } from '@/lib/network';
 import { emailSchema, nonNegativeInt, requiredString, z, zodResolver } from '@/lib/validation';
 
 /** Demo schema for the form section — deliberately generic, not a business model. */
@@ -136,6 +142,14 @@ export default function DesignSystemScreen() {
   // and clears itself as soon as the value becomes valid.
   const [email, setEmail] = useState('ops@stocker');
   const [password, setPassword] = useState('');
+  /*
+   * A fixed sample time, captured once.
+   *
+   * `Date.now()` in the render body is an impure call — it would produce a
+   * different value on every render and, on this screen, a "last updated" label
+   * that ticked forward while nothing had been updated at all.
+   */
+  const [sampleUpdatedAt] = useState(() => Date.now() - 12 * 60_000);
   const [modalVisible, setModalVisible] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
 
@@ -576,6 +590,62 @@ export default function DesignSystemScreen() {
                   description="The count has been recorded."
                   actionLabel="Done"
                   onAction={() => setLastAction('Success state action')}
+                />
+              </Card>
+            </View>
+          </Section>
+
+          {/*
+            Section 74: the reliability vocabulary, side by side.
+            Every one of these is warning-toned rather than destructive — being
+            offline is a state, not a failure, and a red panel for it teaches
+            people to ignore red panels.
+          */}
+          <Section
+            title="Reliability states"
+            description="Offline, stale, unknown-result and recovery, in one place."
+          >
+            <View className="gap-4">
+              <OfflineBanner
+                status={{
+                  ...INITIAL_NETWORK_STATUS,
+                  state: 'offline',
+                  isOnline: false,
+                  isOffline: true,
+                  fault: 'no-network',
+                }}
+              />
+              <OfflineBanner
+                status={{
+                  ...INITIAL_NETWORK_STATUS,
+                  state: 'reconnecting',
+                  isOnline: false,
+                  isReconnecting: true,
+                  fault: 'api-unreachable',
+                }}
+              />
+
+              <Card variant="outlined" padding="lg" className="gap-3">
+                <StaleNotice updatedAt={sampleUpdatedAt} />
+                <RefreshNotice message="You're offline. This is the last saved copy." />
+                <RefreshNotice
+                  tone="warning"
+                  message="Stock changes are recorded on the server, so this needs a connection."
+                />
+              </Card>
+
+              <Card variant="outlined" padding="lg">
+                <UnknownResultNotice
+                  operation="stock out"
+                  advice="Your connection was interrupted before the server answered. Trying again is safe — this operation will not be recorded twice."
+                  onRetry={() => setLastAction('Unknown result retry')}
+                />
+              </Card>
+
+              <Card variant="outlined" padding="lg">
+                <OfflineEmptyState
+                  subject="products"
+                  onRetry={() => setLastAction('Offline empty state retry')}
                 />
               </Card>
             </View>

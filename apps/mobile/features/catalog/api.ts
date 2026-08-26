@@ -7,7 +7,7 @@
  * tenant's catalog by passing a different value.
  */
 
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 
 import {
   brandSchema,
@@ -61,8 +61,8 @@ export interface TaxonomyQuery {
   limit?: number;
 }
 
-export async function fetchCategories(query: TaxonomyQuery = {}): Promise<Page<Category>> {
-  const payload: unknown = await apiGet(`${CATEGORIES_BASE}${queryString({ ...query })}`);
+export async function fetchCategories(query: TaxonomyQuery = {}, options?: RequestOptions): Promise<Page<Category>> {
+  const payload: unknown = await apiGet(`${CATEGORIES_BASE}${queryString({ ...query })}`, options);
   return paginatedSchema(categorySchema).parse(payload);
 }
 
@@ -91,8 +91,8 @@ export async function setCategoryStatus(id: string, isActive: boolean): Promise<
 /* Brands                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export async function fetchBrands(query: TaxonomyQuery = {}): Promise<Page<Brand>> {
-  const payload: unknown = await apiGet(`${BRANDS_BASE}${queryString({ ...query })}`);
+export async function fetchBrands(query: TaxonomyQuery = {}, options?: RequestOptions): Promise<Page<Brand>> {
+  const payload: unknown = await apiGet(`${BRANDS_BASE}${queryString({ ...query })}`, options);
   return paginatedSchema(brandSchema).parse(payload);
 }
 
@@ -126,7 +126,7 @@ export interface ProductPageQuery extends ProductFilters {
   limit: number;
 }
 
-export async function fetchProducts(query: ProductPageQuery): Promise<Page<ProductListItem>> {
+export async function fetchProducts(query: ProductPageQuery, options?: RequestOptions): Promise<Page<ProductListItem>> {
   const payload: unknown = await apiGet(
     `${PRODUCTS_BASE}${queryString({
       page: query.page,
@@ -139,12 +139,13 @@ export async function fetchProducts(query: ProductPageQuery): Promise<Page<Produ
       maxPricePaise: query.maxPricePaise,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginatedSchema(productListItemSchema).parse(payload);
 }
 
-export async function fetchProduct(id: string): Promise<ProductDetail> {
-  const payload: unknown = await apiGet(`${PRODUCTS_BASE}/${id}`);
+export async function fetchProduct(id: string, options?: RequestOptions): Promise<ProductDetail> {
+  const payload: unknown = await apiGet(`${PRODUCTS_BASE}/${id}`, options);
   return productDetailSchema.parse(payload);
 }
 

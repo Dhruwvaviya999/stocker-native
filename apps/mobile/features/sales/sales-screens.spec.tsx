@@ -315,6 +315,7 @@ describe('SalesScreen', () => {
     await waitFor(() => {
       expect(api.fetchSales).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'FULFILLED' }),
+        expect.anything(),
       );
     });
   });
@@ -326,12 +327,12 @@ describe('SalesScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Draft'));
     await waitFor(() => {
-      expect(api.fetchSales).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT' }));
+      expect(api.fetchSales).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT' }), expect.anything());
     });
 
     await fireEvent.press(screen.getByLabelText('Draft'));
     await waitFor(() => {
-      expect(api.fetchSales).toHaveBeenLastCalledWith(expect.objectContaining({ status: null }));
+      expect(api.fetchSales).toHaveBeenLastCalledWith(expect.objectContaining({ status: null }), expect.anything());
     });
   });
 
@@ -544,6 +545,7 @@ describe('NewSaleScreen', () => {
     await waitFor(() => {
       expect(api.fetchCustomers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: true }),
+        expect.anything(),
       );
     });
   });
@@ -797,7 +799,9 @@ describe('FulfilScreen', () => {
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
 
     await waitFor(() => {
-      expect(screen.getByText('No connection. Check your internet and try again.')).toBeTruthy();
+      // NOT "failed": a request that got no answer may still have been carried
+      // out, and the app is not allowed to guess which.
+      expect(screen.getByText("Couldn't confirm the fulfil sale")).toBeTruthy();
     });
     expect(api.fulfilSale).toHaveBeenCalledTimes(1);
   });
@@ -897,6 +901,7 @@ describe('CustomersScreen', () => {
     await waitFor(() => {
       expect(api.fetchCustomers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: false }),
+        expect.anything(),
       );
     });
   });
@@ -929,7 +934,7 @@ describe('CustomerDetailScreen', () => {
     await renderWithProviders(<CustomerDetailScreen />);
     await screen.findByText('+91 98200 12345');
 
-    expect(api.fetchCustomerSales).toHaveBeenCalledWith('cus-1', 1, 20);
+    expect(api.fetchCustomerSales).toHaveBeenCalledWith('cus-1', 1, 20, expect.anything());
   });
 
   it('says a name alone is enough when nothing else is on file', async () => {

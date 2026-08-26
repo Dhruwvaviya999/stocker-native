@@ -7,7 +7,7 @@
  * the `data` payload; `parse` is what turns it from `unknown` into a real type.
  */
 
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, type RequestOptions } from '@/lib/api';
 
 import { type LoginValues, type RegisterValues } from './schemas';
 import {
@@ -57,7 +57,7 @@ export async function logoutRequest(refreshToken: string): Promise<void> {
  * The single source of session truth: one call at launch, one after a sign-in,
  * and one per company switch. No screen calls this — they read the stores.
  */
-export async function fetchMe(): Promise<CurrentUser> {
-  const payload: unknown = await apiGet(`${AUTH_BASE}/me`);
+export async function fetchMe(options?: RequestOptions): Promise<CurrentUser> {
+  const payload: unknown = await apiGet(`${AUTH_BASE}/me`, options);
   return currentUserSchema.parse(payload);
 }

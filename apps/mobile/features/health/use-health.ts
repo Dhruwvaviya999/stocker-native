@@ -13,7 +13,7 @@ const HEALTH_STALE_TIME = 30_000;
 export function useHealth() {
   return useQuery({
     queryKey: queryKeys.health.status(),
-    queryFn: fetchHealth,
+    queryFn: ({ signal }) => fetchHealth({ signal }),
     staleTime: HEALTH_STALE_TIME,
   });
 }

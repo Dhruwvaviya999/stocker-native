@@ -19,7 +19,7 @@ import { z } from 'zod';
 
 import type { Page } from '@/features/catalog/api';
 import type { InventoryLocation } from '@/features/inventory/types';
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 
 import {
   customerSchema,
@@ -71,7 +71,7 @@ export interface CustomerPageQuery extends CustomerFilters {
   limit: number;
 }
 
-export async function fetchCustomers(query: CustomerPageQuery): Promise<Page<Customer>> {
+export async function fetchCustomers(query: CustomerPageQuery, options?: RequestOptions): Promise<Page<Customer>> {
   const payload: unknown = await apiGet(
     `${CUSTOMERS_BASE}${queryString({
       page: query.page,
@@ -80,12 +80,13 @@ export async function fetchCustomers(query: CustomerPageQuery): Promise<Page<Cus
       isActive: query.isActive,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(customerSchema).parse(payload);
 }
 
-export async function fetchCustomer(id: string): Promise<Customer> {
-  const payload: unknown = await apiGet(`${CUSTOMERS_BASE}/${id}`);
+export async function fetchCustomer(id: string, options?: RequestOptions): Promise<Customer> {
+  const payload: unknown = await apiGet(`${CUSTOMERS_BASE}/${id}`, options);
   return customerSchema.parse(payload);
 }
 
@@ -94,9 +95,11 @@ export async function fetchCustomerSales(
   id: string,
   page = 1,
   limit = 20,
+  options?: RequestOptions,
 ): Promise<Page<SaleListItem>> {
   const payload: unknown = await apiGet(
     `${CUSTOMERS_BASE}/${id}/sales${queryString({ page, limit })}`,
+    options,
   );
   return paginated(saleListItemSchema).parse(payload);
 }
@@ -144,7 +147,7 @@ export interface SalePageQuery extends SaleFilters {
   limit: number;
 }
 
-export async function fetchSales(query: SalePageQuery): Promise<Page<SaleListItem>> {
+export async function fetchSales(query: SalePageQuery, options?: RequestOptions): Promise<Page<SaleListItem>> {
   const payload: unknown = await apiGet(
     `${SALES_BASE}${queryString({
       page: query.page,
@@ -156,12 +159,13 @@ export async function fetchSales(query: SalePageQuery): Promise<Page<SaleListIte
       to: query.to,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(saleListItemSchema).parse(payload);
 }
 
-export async function fetchSale(id: string): Promise<SaleDetail> {
-  const payload: unknown = await apiGet(`${SALES_BASE}/${id}`);
+export async function fetchSale(id: string, options?: RequestOptions): Promise<SaleDetail> {
+  const payload: unknown = await apiGet(`${SALES_BASE}/${id}`, options);
   return saleDetailSchema.parse(payload);
 }
 

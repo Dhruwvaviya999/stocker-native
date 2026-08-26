@@ -15,6 +15,15 @@ export interface ApiErrorOptions {
   status?: number | undefined;
   details?: ApiErrorDetail[] | undefined;
   cause?: unknown;
+  /**
+   * Whether the app already believed it was offline when this request was
+   * dispatched.
+   *
+   * The single fact that turns "we do not know what happened" into "nothing
+   * happened": a request that never left a device with no connection cannot
+   * have moved stock. See `mutationCertainty`.
+   */
+  dispatchedOffline?: boolean | undefined;
 }
 
 export class ApiError extends Error {
@@ -22,6 +31,8 @@ export class ApiError extends Error {
   /** HTTP status, or undefined when the request never reached the server. */
   readonly status: number | undefined;
   readonly details: ApiErrorDetail[] | undefined;
+  /** See {@link ApiErrorOptions.dispatchedOffline}. */
+  readonly dispatchedOffline: boolean;
 
   constructor(message: string, options: ApiErrorOptions) {
     super(message);
@@ -29,6 +40,7 @@ export class ApiError extends Error {
     this.code = options.code;
     this.status = options.status;
     this.details = options.details;
+    this.dispatchedOffline = options.dispatchedOffline ?? false;
     if (options.cause !== undefined) {
       this.cause = options.cause;
     }
@@ -47,6 +59,21 @@ export class ApiError extends Error {
 
   get isUnauthorized(): boolean {
     return this.code === 'UNAUTHORIZED' || this.status === 401;
+  }
+
+  /**
+   * True when the app itself cancelled the request — a superseded search, a
+   * screen that unmounted, a scanner sheet that closed.
+   *
+   * NOT a failure, and never something to show: the caller asked for this.
+   */
+  get isCancelled(): boolean {
+    return this.code === 'CANCELLED';
+  }
+
+  /** Nothing came back at all: no status, no body. */
+  get isTransportFailure(): boolean {
+    return this.status === undefined && (this.isNetworkError || this.isTimeout);
   }
 }
 
@@ -111,9 +138,11 @@ export function normalizeError(error: unknown): ApiError {
 
     // A deliberate abort (React Query cancelling a superseded query, a screen
     // unmounting) is not a failure. Reporting it as NETWORK_ERROR would show
-    // "No connection" for something the app itself caused.
+    // "No connection" for something the app itself caused, and reporting it as
+    // UNKNOWN would make it indistinguishable from a real fault in the retry
+    // and network-monitor rules that now branch on it.
     if (axios.isCancel(error) || error.code === 'ERR_CANCELED') {
-      return new ApiError('The request was cancelled.', { code: 'UNKNOWN', cause: error });
+      return new ApiError('The request was cancelled.', { code: 'CANCELLED', cause: error });
     }
 
     // No response at all: DNS failure, offline, connection refused.
@@ -224,6 +253,10 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
 
   NETWORK_ERROR: 'No connection. Check your internet and try again.',
   TIMEOUT: 'That took too long to respond. Please try again.',
+  // Rendered essentially never: the UI treats a cancellation as "nothing
+  // happened" rather than as an error. The entry exists so the mapping stays
+  // exhaustive over ApiErrorCode.
+  CANCELLED: 'That request was cancelled.',
   UNKNOWN: 'Something went wrong. Please try again.',
 };
 

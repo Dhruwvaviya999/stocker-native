@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { Pressable, RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
 import {
@@ -18,6 +19,7 @@ import {
   type ReportRange,
 } from '@/features/reports';
 import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 
 const PAGE_SIZE = 20;
@@ -81,14 +83,30 @@ export default function ActivityReportScreen() {
 
   const meta = feed.data?.meta;
 
+  /*
+   * Same reliability handle as every other report. The activity feed is the one
+   * most likely to be read on a bad connection — it is what somebody checks to
+   * find out whether the thing they just did actually happened — so saying how
+   * old it is matters more here than anywhere.
+   */
+  const refetchAll = useCallback(async () => {
+    await feed.refetch();
+  }, [feed]);
+
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: feed.dataUpdatedAt,
+    hasData: feed.data !== undefined,
+  });
+
   return (
     <Screen
       scroll
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={feed.isRefetching}
-          onRefresh={() => void feed.refetch()}
+          refreshing={feed.isRefetching || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -102,6 +120,14 @@ export default function ActivityReportScreen() {
           onBack={goBack}
         />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={changeRange} />

@@ -569,7 +569,7 @@ describe('scanning onto a purchase order', () => {
 
     await scanOnce(AIR_MAX_BARCODE);
 
-    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(AIR_MAX_BARCODE);
+    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(AIR_MAX_BARCODE, expect.anything());
   });
 
   it('names the item and its running quantity in the sheet, without closing it', async () => {
@@ -834,6 +834,7 @@ describe('the picker path', () => {
     // The catalog was searched on the SERVER — never loaded to be filtered here.
     expect(catalogApi.fetchProducts).toHaveBeenCalledWith(
       expect.objectContaining({ isActive: true }),
+      expect.anything(),
     );
     expectNoStockMoved();
   });

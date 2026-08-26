@@ -33,6 +33,14 @@ export interface ApiErrorResponse {
   error: ApiError;
   timestamp: string;
   path: string;
+  /**
+   * The id this request was logged under.
+   *
+   * On failures ONLY. A user who reports "it said something went wrong" can
+   * quote this and the exact server-side line is one search away — which is the
+   * entire reason the id exists. Success needs no such handle.
+   */
+  requestId?: string;
 }
 
 export type ApiResponse<T> = ApiSuccessResponse<T> | ApiErrorResponse;

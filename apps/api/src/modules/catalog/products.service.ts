@@ -49,6 +49,16 @@ const BARCODE_EXISTS_MESSAGE = 'A variant with this barcode already exists.';
 const PRICE_RANGE_MESSAGE = 'The minimum price cannot be greater than the maximum price.';
 
 /**
+ * Ceiling on how many ids a search may resolve on each side.
+ *
+ * These ids go into an `$in` on the product query, so an unbounded resolution
+ * here is an unbounded query there — see `buildSearchClauses`. Two hundred is
+ * far more than any page of results needs and far less than a one-letter search
+ * across a large catalog would otherwise produce.
+ */
+const MAX_SEARCH_MATCHES = 200;
+
+/**
  * Sort options, resolved through this map rather than interpolated.
  *
  * `_id` is the tiebreaker on every one of them. Without it, two products with
@@ -680,12 +690,33 @@ export class ProductsService {
     company: Types.ObjectId,
     search: RegExp,
   ): Promise<Record<string, unknown>[]> {
+    /*
+     * EVERY ONE OF THESE IS BOUNDED.
+     *
+     * Each resolves ids that then travel into an `$in` on the product query, so
+     * an unbounded result here is an unbounded query there: a one-letter search
+     * across a large catalog would build an `$in` with thousands of ids and
+     * make a cheap indexed lookup expensive. The cap costs nothing in practice
+     * — nobody scrolls past the first page of a search that broad — and it puts
+     * a ceiling on the worst case rather than trusting that it will not happen.
+     */
     const [brands, categories, variants] = await Promise.all([
-      this.brandModel.find({ company, name: search }).select('_id').lean().exec(),
-      this.categoryModel.find({ company, name: search }).select('_id').lean().exec(),
+      this.brandModel
+        .find({ company, name: search })
+        .select('_id')
+        .limit(MAX_SEARCH_MATCHES)
+        .lean()
+        .exec(),
+      this.categoryModel
+        .find({ company, name: search })
+        .select('_id')
+        .limit(MAX_SEARCH_MATCHES)
+        .lean()
+        .exec(),
       this.variantModel
         .find({ company, $or: [{ sku: search }, { barcode: search }] })
         .select('product')
+        .limit(MAX_SEARCH_MATCHES)
         .lean()
         .exec(),
     ]);

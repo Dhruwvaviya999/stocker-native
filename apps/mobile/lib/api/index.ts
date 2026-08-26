@@ -13,9 +13,11 @@ export {
   setCompanyProvider,
   setTokenRefresher,
   setUnauthorizedHandler,
+  TIMEOUTS,
 } from './client';
 export type {
   CompanyProvider,
+  RequestOptions,
   TokenProvider,
   TokenRefresher,
   UnauthorizedHandler,
@@ -23,3 +25,11 @@ export type {
 
 export { ApiError, getUserMessage, normalizeError } from './errors';
 export type { ApiErrorOptions } from './errors';
+
+export {
+  isUnknownMutationResult,
+  mutationCertainty,
+  mutationOutcomeTitle,
+  unknownResultAdvice,
+} from './outcome';
+export type { MutationCertainty } from './outcome';

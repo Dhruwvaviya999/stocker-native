@@ -176,9 +176,12 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
 
         {state.status === 'failed' ? (
           <ScanNotice
-            icon="cloud-offline-outline"
-            tone="destructive"
-            title="Could not load the product"
+            icon={state.offline ? 'cloud-offline-outline' : 'alert-circle-outline'}
+            // Warning, not destructive, when the network is the problem. Being
+            // out of signal in a stockroom is an ordinary condition, and a red
+            // panel for it is how people learn to ignore red panels.
+            tone={state.offline ? 'warning' : 'destructive'}
+            title={state.offline ? 'No connection' : 'Could not load the product'}
             // The barcode WAS read. Saying so matters: the failure is the
             // lookup, not the scan, and the difference decides whether somebody
             // cleans the label or checks the signal.

@@ -231,6 +231,7 @@ describe('InventoryScreen', () => {
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenCalledWith(
         expect.objectContaining({ location: 'GODOWN' }),
+        expect.anything(),
       );
     });
   });
@@ -244,6 +245,7 @@ describe('InventoryScreen', () => {
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenCalledWith(
         expect.objectContaining({ stockState: 'out' }),
+        expect.anything(),
       );
     });
 
@@ -251,6 +253,7 @@ describe('InventoryScreen', () => {
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenLastCalledWith(
         expect.objectContaining({ stockState: null }),
+        expect.anything(),
       );
     });
   });
@@ -372,7 +375,7 @@ describe('StockOperationScreen', () => {
     await renderWithProviders(<StockOperationScreen />);
 
     await waitFor(() => {
-      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1');
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
     });
     expect(await screen.findByText('Currently 23 at Shop')).toBeTruthy();
   });
@@ -656,7 +659,9 @@ describe('StockOperationScreen', () => {
     await fireEvent.press(screen.getByLabelText('Add stock'));
 
     await waitFor(() => {
-      expect(screen.getByText('No connection. Check your internet and try again.')).toBeTruthy();
+      // NOT "failed": a request that got no answer may still have been carried
+      // out, and the app is not allowed to guess which.
+      expect(screen.getByText("Couldn't confirm the add stock")).toBeTruthy();
     });
     expect(api.stockIn).toHaveBeenCalledTimes(1);
   });
@@ -709,6 +714,7 @@ describe('MovementHistoryScreen', () => {
 
     expect(api.fetchMovements).toHaveBeenCalledWith(
       expect.objectContaining({ variantId: 'var-1' }),
+      expect.anything(),
     );
   });
 
@@ -722,6 +728,7 @@ describe('MovementHistoryScreen', () => {
     await waitFor(() => {
       expect(api.fetchMovements).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'ADJUSTMENT' }),
+        expect.anything(),
       );
     });
   });

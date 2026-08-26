@@ -1,10 +1,17 @@
 /**
  * The single Axios instance.
  *
- * Three responsibilities beyond transport:
+ * Six responsibilities beyond transport:
  *   1. unwrap the API envelope so callers receive the payload directly;
  *   2. convert every failure into an `ApiError` before it escapes;
- *   3. refresh an expired access token once, then replay the failed request.
+ *   3. refresh an expired access token once, then replay the failed request;
+ *   4. stamp every request with an id the server logs, so one line in a phone's
+ *      console and one line in the API's can be matched up;
+ *   5. tell the network monitor what actually happened on the wire — this is
+ *      where the app's real connectivity knowledge comes from;
+ *   6. record whether the device was already known to be offline when a request
+ *      was dispatched, which is what lets a failed mutation be reported as
+ *      "nothing happened" rather than "we cannot tell".
  */
 
 import axios, {
@@ -15,9 +22,50 @@ import axios, {
 } from 'axios';
 
 import { env } from '@/lib/env';
+import { createLogger } from '@/lib/logger';
+import { getNetworkStatus, reportApiFailure, reportApiSuccess } from '@/lib/network/monitor';
+import { randomToken } from '@/lib/random';
 import { isApiSuccessEnvelope } from '@/types/api';
 
 import { ApiError, normalizeError } from './errors';
+
+const log = createLogger('api');
+
+/**
+ * Request timeouts, in milliseconds.
+ *
+ * `default` is the app-wide value from the environment (15s unless overridden),
+ * chosen against a 3G-in-a-warehouse baseline rather than an office Wi-Fi one:
+ * short enough that a dead server is obvious within one breath, long enough
+ * that a slow-but-working network is not cut off mid-answer. Note that what a
+ * user actually waits is this multiplied by the retry count, so this number —
+ * not the backoff — is the one to change if a failure feels slow.
+ *
+ * The two overrides exist because two request classes have genuinely different
+ * shapes, not because somebody wanted more headroom:
+ *
+ *   `boot`     the startup `/auth/me`. It holds the splash screen, so it gets a
+ *              tighter budget — a user on a dead network should reach a usable
+ *              (offline) app quickly rather than stare at a logo.
+ *   `report`   server-side aggregations over a date range. These legitimately
+ *              take longer than a document read, and cutting one off at 15s
+ *              would make the reports screen unusable on real data while the
+ *              server was still working.
+ *
+ * Nothing here is minutes long. A request that cannot answer within half a
+ * minute is one the user should be told about, not one to wait out.
+ */
+export const TIMEOUTS = {
+  default: env.apiTimeoutMs,
+  boot: Math.min(env.apiTimeoutMs, 8_000),
+  report: Math.max(env.apiTimeoutMs, 30_000),
+} as const;
+
+/** Header the API echoes into its own logs. See the API's `RequestIdMiddleware`. */
+const REQUEST_ID_HEADER = 'X-Request-Id';
+
+/** 16 alphanumerics: short enough to read aloud, wide enough not to collide. */
+const REQUEST_ID_LENGTH = 16;
 
 /**
  * Auth seam. The session layer calls `setAuthTokenProvider(() => token)` once
@@ -89,6 +137,15 @@ export function clearTokenRefresher(): void {
  */
 interface RetryableRequestConfig extends InternalAxiosRequestConfig {
   __stockerAuthRetry?: boolean;
+  /**
+   * Whether the app already believed it had no connection when this request was
+   * handed to axios.
+   *
+   * Survives `mergeConfig` for the same reason the retry marker does, which
+   * matters here: the replay after a token refresh must carry the dispatch
+   * conditions of the attempt that actually failed.
+   */
+  __stockerDispatchedOffline?: boolean;
 }
 
 /**
@@ -120,6 +177,19 @@ export const apiClient: AxiosInstance = axios.create({
 const COMPANY_HEADER = 'X-Company-Id';
 
 apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  // Recorded BEFORE the attempt, because afterwards the answer has changed: a
+  // request that fails and flips the monitor to offline would otherwise look as
+  // though it had been sent while offline, and be wrongly reported as one that
+  // never left the device.
+  const dispatched: RetryableRequestConfig = config;
+  dispatched.__stockerDispatchedOffline = getNetworkStatus().isOffline;
+
+  // Correlates this request with the server's log line for it. Generated per
+  // attempt, so a replay after a token refresh is visibly its own request.
+  if (!config.headers.has(REQUEST_ID_HEADER)) {
+    config.headers.set(REQUEST_ID_HEADER, randomToken(REQUEST_ID_LENGTH));
+  }
+
   if (tokenProvider) {
     try {
       const token = await tokenProvider();
@@ -129,7 +199,7 @@ apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) =>
     } catch (providerError) {
       // Send the request unauthenticated rather than rejecting with something
       // that is not an ApiError; the server's 401 is the meaningful signal.
-      console.error('[api] auth token provider threw', providerError);
+      log.error('auth token provider threw', { error: providerError });
     }
   }
 
@@ -146,7 +216,7 @@ apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) =>
         config.headers.set(COMPANY_HEADER, companyId);
       }
     } catch (providerError) {
-      console.error('[api] company provider threw', providerError);
+      log.error('company provider threw', { error: providerError });
     }
   }
 
@@ -195,6 +265,26 @@ function shouldAttemptRefresh(error: ApiError, config: InternalAxiosRequestConfi
   return !isAuthEndpointRequest(config);
 }
 
+/**
+ * Re-stamps an error with the dispatch conditions its config recorded.
+ *
+ * `normalizeError` is shared with callers that have no config to consult, so
+ * the flag is applied here rather than threaded through it. Returns the same
+ * instance when there is nothing to add, so identity is preserved on the common
+ * path.
+ */
+function withDispatchState(error: ApiError, dispatchedOffline: boolean): ApiError {
+  if (!dispatchedOffline || error.dispatchedOffline) return error;
+
+  return new ApiError(error.message, {
+    code: error.code,
+    status: error.status,
+    details: error.details,
+    cause: error.cause,
+    dispatchedOffline: true,
+  });
+}
+
 async function notifyUnauthorized(error: ApiError): Promise<void> {
   if (!unauthorizedHandler) return;
   // The handler is application code (sign-out, navigation). If it fails, the
@@ -204,12 +294,17 @@ async function notifyUnauthorized(error: ApiError): Promise<void> {
   try {
     await unauthorizedHandler(error);
   } catch (handlerError) {
-    console.error('[api] unauthorized handler threw', handlerError);
+    log.error('unauthorized handler threw', { error: handlerError });
   }
 }
 
 apiClient.interceptors.response.use(
   (response: AxiosResponse<unknown>) => {
+    // The server answered, so the network works. This is the app's cheapest and
+    // most reliable connectivity signal: it costs nothing extra and it is a
+    // fact, rather than an opinion held by the operating system.
+    reportApiSuccess();
+
     // Unwrap `{ success: true, data }` so callers get the payload. Anything
     // that is not enveloped (a health probe returning plain text, a redirect)
     // passes through untouched.
@@ -219,8 +314,34 @@ apiClient.interceptors.response.use(
     return response;
   },
   async (error: unknown) => {
-    const apiError = normalizeError(error);
     const config = axios.isAxiosError(error) ? error.config : undefined;
+    const dispatchedOffline =
+      (config as RetryableRequestConfig | undefined)?.__stockerDispatchedOffline === true;
+
+    const apiError = withDispatchState(normalizeError(error), dispatchedOffline);
+
+    // A 500 is still an answer: the packet made it there and back, so this is
+    // reported as contact rather than as a network failure. Only a transport
+    // failure — no status at all — is evidence about connectivity, and a
+    // cancellation is evidence about nothing, because the app caused it.
+    if (apiError.status !== undefined) {
+      reportApiSuccess();
+    } else if (apiError.isTransportFailure) {
+      reportApiFailure();
+    }
+
+    // The shape of the failure and the id that ties it to the server's own log
+    // line — and nothing else. No URL with an id in it, no body, no headers.
+    // A cancellation is not a failure and is not worth a line.
+    if (!apiError.isCancelled) {
+      log.debug('request failed', {
+        code: apiError.code,
+        status: apiError.status,
+        method: config?.method,
+        requestId: config?.headers?.get?.(REQUEST_ID_HEADER),
+      });
+    }
+
     const refresher = tokenRefresher;
 
     if (refresher && config && shouldAttemptRefresh(apiError, config)) {
@@ -228,7 +349,7 @@ apiClient.interceptors.response.use(
       try {
         refreshed = await refreshOnce(refresher);
       } catch (refreshError) {
-        console.error('[api] token refresh threw', refreshError);
+        log.error('token refresh threw', { error: refreshError });
       }
 
       if (refreshed) {
@@ -255,39 +376,70 @@ apiClient.interceptors.response.use(
 /* Typed helpers — each resolves to the unwrapped payload.                     */
 /* -------------------------------------------------------------------------- */
 
-export async function apiGet<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
-  const response = await apiClient.get<T>(url, config);
+/**
+ * The only per-request knobs a feature module may turn.
+ *
+ * Deliberately NOT `AxiosRequestConfig`. Handing feature code the whole axios
+ * surface is how headers, base URLs and `validateStatus` start being set from
+ * seventy call sites; these two options are the only ones a caller has ever
+ * legitimately needed, and both are about time rather than about transport.
+ */
+export interface RequestOptions {
+  /**
+   * Aborts the request.
+   *
+   * React Query hands one to every `queryFn`, and passing it through is what
+   * makes a superseded search, an unmounted screen or a closed scanner sheet
+   * stop costing bandwidth — and, more importantly, stop being able to resolve
+   * into a context that has moved on.
+   */
+  signal?: AbortSignal | undefined;
+  /** Overrides {@link TIMEOUTS}.default for this request only. */
+  timeoutMs?: number | undefined;
+}
+
+function toConfig(options?: RequestOptions): AxiosRequestConfig | undefined {
+  if (options === undefined) return undefined;
+
+  const config: AxiosRequestConfig = {};
+  if (options.signal !== undefined) config.signal = options.signal;
+  if (options.timeoutMs !== undefined) config.timeout = options.timeoutMs;
+  return config;
+}
+
+export async function apiGet<T>(url: string, options?: RequestOptions): Promise<T> {
+  const response = await apiClient.get<T>(url, toConfig(options));
   return response.data;
 }
 
 export async function apiPost<T, TBody = unknown>(
   url: string,
   body?: TBody,
-  config?: AxiosRequestConfig,
+  options?: RequestOptions,
 ): Promise<T> {
-  const response = await apiClient.post<T>(url, body, config);
+  const response = await apiClient.post<T>(url, body, toConfig(options));
   return response.data;
 }
 
 export async function apiPut<T, TBody = unknown>(
   url: string,
   body?: TBody,
-  config?: AxiosRequestConfig,
+  options?: RequestOptions,
 ): Promise<T> {
-  const response = await apiClient.put<T>(url, body, config);
+  const response = await apiClient.put<T>(url, body, toConfig(options));
   return response.data;
 }
 
 export async function apiPatch<T, TBody = unknown>(
   url: string,
   body?: TBody,
-  config?: AxiosRequestConfig,
+  options?: RequestOptions,
 ): Promise<T> {
-  const response = await apiClient.patch<T>(url, body, config);
+  const response = await apiClient.patch<T>(url, body, toConfig(options));
   return response.data;
 }
 
-export async function apiDelete<T>(url: string, config?: AxiosRequestConfig): Promise<T> {
-  const response = await apiClient.delete<T>(url, config);
+export async function apiDelete<T>(url: string, options?: RequestOptions): Promise<T> {
+  const response = await apiClient.delete<T>(url, toConfig(options));
   return response.data;
 }

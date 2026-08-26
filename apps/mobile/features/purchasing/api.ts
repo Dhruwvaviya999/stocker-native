@@ -15,7 +15,7 @@
 import { z } from 'zod';
 
 import type { Page } from '@/features/catalog/api';
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 
 import {
   paginationMetaSchema,
@@ -70,7 +70,7 @@ export interface SupplierPageQuery extends SupplierFilters {
   limit: number;
 }
 
-export async function fetchSuppliers(query: SupplierPageQuery): Promise<Page<Supplier>> {
+export async function fetchSuppliers(query: SupplierPageQuery, options?: RequestOptions): Promise<Page<Supplier>> {
   const payload: unknown = await apiGet(
     `${SUPPLIERS_BASE}${queryString({
       page: query.page,
@@ -79,12 +79,13 @@ export async function fetchSuppliers(query: SupplierPageQuery): Promise<Page<Sup
       isActive: query.isActive,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(supplierSchema).parse(payload);
 }
 
-export async function fetchSupplier(id: string): Promise<Supplier> {
-  const payload: unknown = await apiGet(`${SUPPLIERS_BASE}/${id}`);
+export async function fetchSupplier(id: string, options?: RequestOptions): Promise<Supplier> {
+  const payload: unknown = await apiGet(`${SUPPLIERS_BASE}/${id}`, options);
   return supplierSchema.parse(payload);
 }
 
@@ -142,6 +143,7 @@ export interface PurchaseOrderPageQuery extends PurchaseOrderFilters {
 
 export async function fetchPurchaseOrders(
   query: PurchaseOrderPageQuery,
+  options?: RequestOptions,
 ): Promise<Page<PurchaseOrderListItem>> {
   const payload: unknown = await apiGet(
     `${ORDERS_BASE}${queryString({
@@ -154,12 +156,13 @@ export async function fetchPurchaseOrders(
       to: query.to,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginated(purchaseOrderListItemSchema).parse(payload);
 }
 
-export async function fetchPurchaseOrder(id: string): Promise<PurchaseOrderDetail> {
-  const payload: unknown = await apiGet(`${ORDERS_BASE}/${id}`);
+export async function fetchPurchaseOrder(id: string, options?: RequestOptions): Promise<PurchaseOrderDetail> {
+  const payload: unknown = await apiGet(`${ORDERS_BASE}/${id}`, options);
   return purchaseOrderDetailSchema.parse(payload);
 }
 
@@ -167,9 +170,11 @@ export async function fetchReceipts(
   orderId: string,
   page = 1,
   limit = 20,
+  options?: RequestOptions,
 ): Promise<Page<PurchaseReceipt>> {
   const payload: unknown = await apiGet(
     `${ORDERS_BASE}/${orderId}/receipts${queryString({ page, limit })}`,
+    options,
   );
   return paginated(purchaseReceiptSchema).parse(payload);
 }

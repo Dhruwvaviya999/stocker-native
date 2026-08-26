@@ -103,6 +103,10 @@ export const API_ERROR_CODES = [
   // Client-side only — produced by `normalizeError`, never by the server.
   'NETWORK_ERROR',
   'TIMEOUT',
+  // The app aborted its own request: a superseded search, an unmounted screen,
+  // a closed scanner sheet. Distinct from every other code because it is the
+  // one that must NEVER be shown to anybody.
+  'CANCELLED',
   'UNKNOWN',
 ] as const;
 
@@ -128,6 +132,8 @@ export interface ApiFailure {
     message: string;
     details?: ApiErrorDetail[];
   };
+  /** The id the server logged this failure under. See `apiFailureSchema`. */
+  requestId?: string;
   timestamp: string;
   path: string;
 }
@@ -154,6 +160,14 @@ export const apiFailureSchema = z.object({
   }),
   timestamp: z.string(),
   path: z.string(),
+  /**
+   * The id the server logged this failure under, echoed so a user can quote it.
+   *
+   * Optional because an older server does not send one, and a client that
+   * refused a perfectly good error envelope over a missing diagnostic field
+   * would turn a useful message into "something went wrong".
+   */
+  requestId: z.string().optional(),
 });
 
 /** `apiSuccessSchema(userSchema)` -> schema for `ApiSuccess<User>`. */

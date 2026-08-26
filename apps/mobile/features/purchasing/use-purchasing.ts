@@ -93,8 +93,8 @@ export function useSupplierList(filters: SupplierFilters): SupplierListResult {
 
   const query = useInfiniteQuery({
     queryKey: purchasingKeys.supplierList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchSuppliers({ ...filters, page: pageParam, limit: SUPPLIER_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchSuppliers({ ...filters, page: pageParam, limit: SUPPLIER_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<Supplier>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -118,7 +118,7 @@ export function useSupplier(supplierId: string | undefined): UseQueryResult<Supp
 
   return useQuery({
     queryKey: purchasingKeys.supplierDetail(companyId ?? 'none', supplierId ?? 'none'),
-    queryFn: () => fetchSupplier(supplierId ?? ''),
+    queryFn: ({ signal }) => fetchSupplier(supplierId ?? '', { signal }),
     enabled: companyId !== null && supplierId !== undefined && supplierId !== '',
   });
 }
@@ -199,8 +199,8 @@ export function usePurchaseOrderList(filters: PurchaseOrderFilters): PurchaseOrd
 
   const query = useInfiniteQuery({
     queryKey: purchasingKeys.orderList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchPurchaseOrders({ ...filters, page: pageParam, limit: ORDER_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchPurchaseOrders({ ...filters, page: pageParam, limit: ORDER_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<PurchaseOrderListItem>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -226,7 +226,7 @@ export function usePurchaseOrder(
 
   return useQuery({
     queryKey: purchasingKeys.orderDetail(companyId ?? 'none', orderId ?? 'none'),
-    queryFn: () => fetchPurchaseOrder(orderId ?? ''),
+    queryFn: ({ signal }) => fetchPurchaseOrder(orderId ?? '', { signal }),
     enabled: companyId !== null && orderId !== undefined && orderId !== '',
   });
 }
@@ -238,7 +238,7 @@ export function useReceipts(
 
   return useQuery({
     queryKey: purchasingKeys.receipts(companyId ?? 'none', orderId ?? 'none'),
-    queryFn: () => fetchReceipts(orderId ?? '', 1, RECEIPT_PAGE_SIZE),
+    queryFn: ({ signal }) => fetchReceipts(orderId ?? '', 1, RECEIPT_PAGE_SIZE, { signal }),
     enabled: companyId !== null && orderId !== undefined && orderId !== '',
   });
 }

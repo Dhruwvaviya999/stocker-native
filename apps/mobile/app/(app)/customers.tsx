@@ -1,9 +1,16 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
@@ -16,6 +23,8 @@ import {
   type CustomerFilters,
 } from '@/features/sales';
 import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
+import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
@@ -57,17 +66,35 @@ export default function CustomersScreen() {
 
   const { customers, total, query } = useCustomerList(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: customers.length > 0,
+  });
+
   const openCustomer = useCallback(
     (customerId: string) =>
       router.push({ pathname: '/customers/[id]', params: { id: customerId } }),
     [router],
   );
 
+  /*
+   * One cached press handler per row id.
+   *
+   * Every card here is wrapped in `React.memo`, and an inline
+   * `onPress={() => open(item.id)}` defeats it completely — a new function on
+   * every call means the memo comparison fails and all ten visible rows
+   * re-render on every keystroke in the search box. See `usePerItemHandler`.
+   */
+  const pressHandler = usePerItemHandler(openCustomer);
+
   const renderItem = useCallback(
     ({ item }: { item: Customer }) => (
-      <CustomerCard customer={item} onPress={() => openCustomer(item.id)} />
+      <CustomerCard customer={item} onPress={pressHandler(item.id)} />
     ),
-    [openCustomer],
+    [pressHandler],
   );
 
   const keyExtractor = useCallback((item: Customer) => item.id, []);
@@ -144,9 +171,28 @@ export default function CustomersScreen() {
         </View>
       </View>
 
-      {query.isPending ? <LoadingState label="Loading customers" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <LoadingState label="Loading customers" />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState subject="customers" onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load customers"
           description={getSalesErrorMessage(query.error)}
@@ -156,6 +202,10 @@ export default function CustomersScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState subject="customers" onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
           data={customers}
@@ -163,6 +213,12 @@ export default function CustomersScreen() {
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
             customers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }

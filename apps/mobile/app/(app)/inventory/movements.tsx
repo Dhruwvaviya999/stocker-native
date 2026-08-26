@@ -1,9 +1,16 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { Header } from '@/components/layout';
 import { Text } from '@/components/ui';
 import {
@@ -18,6 +25,7 @@ import {
   type MovementType,
 } from '@/features/inventory';
 import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 
 const TYPE_OPTIONS: readonly MovementType[] = [
   'PURCHASE',
@@ -60,6 +68,14 @@ export default function MovementHistoryScreen() {
   );
 
   const { movements, total, query } = useMovementList(appliedFilters);
+
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: movements.length > 0,
+  });
 
   const scopedToVariant = params.variantId !== undefined && params.variantId !== '';
 
@@ -153,9 +169,28 @@ export default function MovementHistoryScreen() {
         ) : null}
       </View>
 
-      {query.isPending ? <LoadingState label="Loading history" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <LoadingState label="Loading history" />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState subject="the movement history" onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load history"
           description={getStockErrorMessage(query.error)}
@@ -165,6 +200,10 @@ export default function MovementHistoryScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState subject="the movement history" onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
           data={movements}
@@ -172,6 +211,12 @@ export default function MovementHistoryScreen() {
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           contentContainerStyle={
             movements.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
           }

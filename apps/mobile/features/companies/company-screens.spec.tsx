@@ -212,7 +212,7 @@ describe('CompanyMembersScreen', () => {
 
     expect(await screen.findByText('Ada Lovelace')).toBeOnTheScreen();
     expect(screen.getByText('Grace Hopper')).toBeOnTheScreen();
-    expect(companyApi.fetchCompanyMembers).toHaveBeenCalledWith('company-a');
+    expect(companyApi.fetchCompanyMembers).toHaveBeenCalledWith('company-a', expect.anything());
   });
 
   it('adds a member at a chosen role', async () => {

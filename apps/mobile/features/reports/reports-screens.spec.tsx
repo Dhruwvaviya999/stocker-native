@@ -635,10 +635,11 @@ describe('InventoryReportScreen', () => {
     await renderWithProviders(<InventoryReportScreen />);
     await screen.findByText('On the shelves now');
 
-    // Called with nothing at all — the hook wraps the fetcher so React Query's
-    // own context cannot reach it, and there is no period to pass anyway.
+    // ONE argument, and it is the request options that carry the abort signal.
+    // The point of the assertion is the absence of a second one: there is no
+    // period to pass, and the endpoint refuses a range if it is given one.
     expect(api.fetchInventorySummary).toHaveBeenCalledTimes(1);
-    expect(api.fetchInventorySummary.mock.calls[0]).toEqual([]);
+    expect(api.fetchInventorySummary.mock.calls[0]).toHaveLength(1);
   });
 });
 
@@ -668,6 +669,7 @@ describe('ProductReportScreen', () => {
       expect(api.fetchTopProducts).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ groupBy: 'variant' }),
+        expect.anything(),
       );
     });
   });
@@ -712,6 +714,7 @@ describe('CustomerReportScreen', () => {
       expect(api.fetchTopCustomers).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ sortBy: 'units' }),
+        expect.anything(),
       );
     });
   });
@@ -763,6 +766,7 @@ describe('ActivityReportScreen', () => {
       expect(api.fetchActivity).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ kind: 'PURCHASE' }),
+        expect.anything(),
       );
     });
   });

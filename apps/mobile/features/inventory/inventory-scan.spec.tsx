@@ -414,12 +414,12 @@ describe('scanning into inventory', () => {
 
     await scanIntoInventory();
 
-    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE);
+    expect(scannerApi.fetchVariantByBarcode).toHaveBeenCalledWith(BARCODE, expect.anything());
 
     // Availability is NOT part of the barcode lookup — it is read from the
     // inventory module, by variant, so it can never be a cached figure.
     await waitFor(() => {
-      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1');
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
     });
 
     expect(await screen.findByLabelText('Shop, 23')).toBeTruthy();
@@ -497,7 +497,7 @@ describe('stock in from a scan', () => {
     // Prefilled from the variant the scan resolved, and the availability figure
     // comes from the server rather than from the panel that opened this.
     expect(await screen.findByText('Nike Air Max')).toBeTruthy();
-    expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1');
+    expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
 
     await fireEvent.press(screen.getByLabelText('Shop'));
     expect(await screen.findByText('Currently 23 at Shop')).toBeTruthy();
@@ -551,7 +551,7 @@ describe('stock out from a scan', () => {
     await renderWithProviders(<StockOperationScreen />, { queryClient });
 
     expect(await screen.findByText('Nike Air Max')).toBeTruthy();
-    expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1');
+    expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
 
     await fireEvent.press(screen.getByLabelText('Shop'));
     expect(await screen.findByText('Currently 23 at Shop')).toBeTruthy();

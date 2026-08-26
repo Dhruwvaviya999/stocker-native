@@ -1,10 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
@@ -19,6 +26,8 @@ import {
   type SaleListItem,
 } from '@/features/sales';
 import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
+import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
@@ -58,16 +67,34 @@ export default function SalesScreen() {
 
   const { sales, total, query } = useSaleList(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: sales.length > 0,
+  });
+
   const openSale = useCallback(
     (saleId: string) => router.push({ pathname: '/sales/[id]', params: { id: saleId } }),
     [router],
   );
 
+  /*
+   * One cached press handler per row id.
+   *
+   * Every card here is wrapped in `React.memo`, and an inline
+   * `onPress={() => open(item.id)}` defeats it completely — a new function on
+   * every call means the memo comparison fails and all ten visible rows
+   * re-render on every keystroke in the search box. See `usePerItemHandler`.
+   */
+  const pressHandler = usePerItemHandler(openSale);
+
   const renderItem = useCallback(
     ({ item }: { item: SaleListItem }) => (
-      <SaleCard sale={item} onPress={() => openSale(item.id)} />
+      <SaleCard sale={item} onPress={pressHandler(item.id)} />
     ),
-    [openSale],
+    [pressHandler],
   );
 
   const keyExtractor = useCallback((item: SaleListItem) => item.id, []);
@@ -182,9 +209,28 @@ export default function SalesScreen() {
         ) : null}
       </View>
 
-      {query.isPending ? <LoadingState label="Loading sales" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <LoadingState label="Loading sales" />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState subject="sales" onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load sales"
           description={getSalesErrorMessage(query.error)}
@@ -194,6 +240,10 @@ export default function SalesScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState subject="sales" onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
           data={sales}
@@ -201,6 +251,12 @@ export default function SalesScreen() {
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
             sales.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }

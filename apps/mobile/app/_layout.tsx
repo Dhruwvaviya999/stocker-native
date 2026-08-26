@@ -7,8 +7,11 @@ import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { useAuthBootstrap } from '@/features/auth';
-import { createQueryClient } from '@/lib/query';
+import { ErrorBoundary, OfflineBannerHost } from '@/components/feedback';
+import { useAuthBootstrap, useSessionRevalidation } from '@/features/auth';
+import { markBoot } from '@/lib/boot-timing';
+import { NetworkStatusProvider } from '@/lib/network';
+import { createQueryClient, QueryCachePersistence } from '@/lib/query';
 import { ThemeProvider } from '@/lib/theme';
 
 // Called at module scope so the native splash is held from the very first frame,
@@ -24,13 +27,23 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
  * the login screen appearing for a frame in front of a user who is already
  * signed in — the group layouts never get to act on an answer that does not
  * exist yet, because they are not mounted while the status is 'loading'.
+ *
+ * WHAT THE SPLASH WAITS FOR, exactly: a keychain read, a snapshot read, and —
+ * only when there is a network — one `/auth/me` on an eight-second budget. It
+ * does not wait for products, inventory, the dashboard or any other screen's
+ * data. Those load when their screen does.
  */
 function RootNavigator() {
   const status = useAuthBootstrap();
   const ready = status !== 'loading';
 
+  // The other half of the offline start: confirm the restored session the
+  // moment the API is reachable again. See `useSessionRevalidation`.
+  useSessionRevalidation();
+
   useEffect(() => {
     if (!ready) return;
+    markBoot('firstScreen');
     // Runs after the commit that rendered the real navigator, so the splash is
     // replaced by content rather than by a blank screen.
     void SplashScreen.hideAsync().catch(() => undefined);
@@ -48,9 +61,22 @@ function RootNavigator() {
 }
 
 /**
- * The single composition root. Provider order matters: gestures and safe-area
- * insets must wrap everything, the query cache must be available to the theme
- * layer's children, and navigation is innermost so screens can consume all of it.
+ * The single composition root.
+ *
+ * Provider order is load-bearing, outermost first:
+ *
+ *   GestureHandlerRootView   must wrap everything it will ever handle.
+ *   SafeAreaProvider         insets are read by the offline banner as well as
+ *                            by every screen, so it goes above both.
+ *   NetworkStatusProvider    owns the one connectivity listener. Above the
+ *                            query client because the query client's
+ *                            `onlineManager` binding reads from it.
+ *   QueryClientProvider      the cache, plus the persistence that mirrors it.
+ *   ErrorBoundary            the last line: a crash above this point is a white
+ *                            screen, so nothing that can throw goes above it.
+ *   ThemeProvider            palette for everything below.
+ *   OfflineBannerHost        claims the top inset when offline, so it must sit
+ *                            above the screens that would otherwise claim it.
  */
 export default function RootLayout() {
   // Created inside the component (not at module scope) so Fast Refresh cannot
@@ -60,11 +86,26 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <QueryClientProvider client={queryClient}>
-          <ThemeProvider>
-            <RootNavigator />
-          </ThemeProvider>
-        </QueryClientProvider>
+        <NetworkStatusProvider>
+          <QueryClientProvider client={queryClient}>
+            {/* Renders nothing; restores and mirrors the cache for the active company. */}
+            <QueryCachePersistence />
+            <ThemeProvider>
+              {/*
+                The root boundary. Its only job is that a render crash anywhere
+                below produces a screen with a button on it rather than white
+                nothing — the group and screen boundaries below catch the same
+                errors closer to where they happen, and this one is what catches
+                a crash in the navigator itself.
+              */}
+              <ErrorBoundary label="the app">
+                <OfflineBannerHost>
+                  <RootNavigator />
+                </OfflineBannerHost>
+              </ErrorBoundary>
+            </ThemeProvider>
+          </QueryClientProvider>
+        </NetworkStatusProvider>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

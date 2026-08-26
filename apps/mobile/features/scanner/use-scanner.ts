@@ -146,6 +146,23 @@ export function useScanner({
    */
   const gate = useMemo(() => createScanGate(), []);
 
+  /**
+   * Unmount teardown.
+   *
+   * Separate from the `live` effect above because unmounting is not the same
+   * event: a sheet that is merely hidden goes through `live`, while a route
+   * being popped skips straight to here. Both have to release the request, or
+   * navigating away mid-lookup leaves a socket open for the request timeout.
+   */
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      cancelScanFeedback();
+    },
+    [],
+  );
+
   /* ---------------------------------------------------------------------- */
   /* Permission and lifecycle                                               */
   /* ---------------------------------------------------------------------- */
@@ -158,6 +175,10 @@ export function useScanner({
       // An answer for a scanner that has been closed, blurred or backgrounded
       // belongs to nobody. Without this it would still add a sale line.
       pendingRef.current = null;
+      // And the REQUEST behind it belongs to nobody either. Phase 9 stopped the
+      // answer being acted on; this stops the phone paying for it.
+      abortRef.current?.abort();
+      abortRef.current = null;
       unusableRef.current = null;
       gate.reset();
       cancelScanFeedback();
@@ -224,8 +245,25 @@ export function useScanner({
    */
   const pendingRef = useRef<string | null>(null);
 
+  /**
+   * Aborts the request behind `pendingRef`.
+   *
+   * `pendingRef` already stops a stale ANSWER from being acted on. This stops
+   * the stale REQUEST: closing a sheet over a dead network used to leave a
+   * lookup holding a socket for the full request timeout, and sweeping a shelf
+   * left one in flight per code. Guarding the effect and cancelling the work
+   * are different jobs, and this app now does both.
+   */
+  const abortRef = useRef<AbortController | null>(null);
+
   const resolve = useCallback(
     (barcode: string, origin: 'camera' | 'manual'): void => {
+      // Whatever was in flight is now obsolete by definition: this is a new
+      // code, or the same code being asked about again.
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       pendingRef.current = barcode;
       unusableRef.current = null;
       dispatch(
@@ -234,9 +272,13 @@ export function useScanner({
           : { type: 'MANUAL_SUBMITTED', barcode },
       );
 
-      void lookup(barcode).then((outcome) => {
+      void lookup(barcode, { signal: controller.signal }).then((outcome) => {
         let usable = true;
         switch (outcome.kind) {
+          case 'cancelled':
+            // Nobody is waiting. No buzz, no notice, no dispatch — the state
+            // machine was already moved on by whatever did the cancelling.
+            return;
           case 'found':
             // THE SAME GUARD THE REDUCER APPLIES, APPLIED HERE TOO.
             //
@@ -274,7 +316,12 @@ export function useScanner({
             if (pendingRef.current !== barcode) return;
             pendingRef.current = null;
             signalScanFailure();
-            dispatch({ type: 'LOOKUP_FAILED', barcode, message: outcome.message });
+            dispatch({
+              type: 'LOOKUP_FAILED',
+              barcode,
+              message: outcome.message,
+              offline: outcome.offline,
+            });
             break;
         }
       });

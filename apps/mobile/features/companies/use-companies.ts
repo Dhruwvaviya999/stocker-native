@@ -57,7 +57,7 @@ export function useCompanyMembers(enabled: boolean): UseQueryResult<CompanyMembe
 
   return useQuery({
     queryKey: companyKeys.members(companyId ?? 'none'),
-    queryFn: () => fetchCompanyMembers(companyId ?? ''),
+    queryFn: ({ signal }) => fetchCompanyMembers(companyId ?? '', { signal }),
     enabled: enabled && companyId !== null,
   });
 }

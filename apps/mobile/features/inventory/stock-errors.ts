@@ -7,7 +7,7 @@
  * somebody to stop, while "Only 4 available at Shop" tells them what to do next.
  */
 
-import { getUserMessage, normalizeError, type ApiError } from '@/lib/api';
+import { getUserMessage, mutationCertainty, normalizeError, type ApiError } from '@/lib/api';
 
 import { LOCATION_LABEL, type InventoryLocation } from './types';
 
@@ -79,21 +79,18 @@ export function getStockErrorMessage(error: unknown): string {
 /**
  * Whether a refusal means "nothing was changed".
  *
- * Worth stating explicitly on the screen for these, because the difference
- * between "refused" and "possibly half-applied" is the difference between
- * trying again and going to count the shelf. All four are decided BEFORE any
- * write, or inside a transaction that rolled back.
+ * Delegates to the shared `mutationCertainty`, which knows two things this file
+ * used to have to enumerate:
+ *
+ *   - every 4xx is a refusal the server decided before doing any work, so the
+ *     domain codes below no longer need listing one by one;
+ *   - a request DISPATCHED WHILE OFFLINE never left the device, which is the
+ *     one transport failure that can be reported as definitely unapplied.
+ *
+ * That second point is the Phase 10 addition and it matters at the shelf: "no
+ * connection, nothing was changed" is actionable, while "we cannot be sure"
+ * sends somebody to go and count.
  */
 export function isDefinitelyUnapplied(error: unknown): boolean {
-  const code = normalizeError(error).code;
-  return (
-    code === 'INSUFFICIENT_STOCK' ||
-    code === 'TRANSACTION_UNAVAILABLE' ||
-    code === 'VARIANT_INACTIVE' ||
-    code === 'SAME_LOCATION_TRANSFER' ||
-    code === 'INVENTORY_CONFLICT' ||
-    code === 'VALIDATION_ERROR' ||
-    code === 'PERMISSION_DENIED' ||
-    code === 'FORBIDDEN'
-  );
+  return mutationCertainty(error) === 'unapplied';
 }

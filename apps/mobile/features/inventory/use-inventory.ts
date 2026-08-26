@@ -181,8 +181,8 @@ export function useInventoryList(filters: InventoryFilters): InventoryListResult
 
   const query = useInfiniteQuery({
     queryKey: inventoryKeys.list(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchInventory({ ...filters, page: pageParam, limit: INVENTORY_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchInventory({ ...filters, page: pageParam, limit: INVENTORY_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<Inventory>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -215,8 +215,8 @@ export function useMovementList(filters: MovementFilters): MovementListResult {
 
   const query = useInfiniteQuery({
     queryKey: inventoryKeys.movementList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchMovements({ ...filters, page: pageParam, limit: MOVEMENT_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchMovements({ ...filters, page: pageParam, limit: MOVEMENT_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<Movement>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -242,7 +242,7 @@ export function useInventoryDetail(
 
   return useQuery({
     queryKey: inventoryKeys.detail(companyId ?? 'none', inventoryId ?? 'none'),
-    queryFn: () => fetchInventoryDetail(inventoryId ?? ''),
+    queryFn: ({ signal }) => fetchInventoryDetail(inventoryId ?? '', { signal }),
     enabled: companyId !== null && inventoryId !== undefined && inventoryId !== '',
   });
 }
@@ -262,7 +262,7 @@ export function useVariantPositions(
 
   return useQuery({
     queryKey: inventoryKeys.positions(companyId ?? 'none', variantId ?? 'none'),
-    queryFn: () => fetchVariantPositions(variantId ?? ''),
+    queryFn: ({ signal }) => fetchVariantPositions(variantId ?? '', { signal }),
     enabled: companyId !== null && variantId !== undefined && variantId !== '',
     staleTime: 0,
     refetchOnMount: 'always',
