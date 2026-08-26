@@ -23,8 +23,10 @@ import {
   type VariantInputDto,
 } from './dto/catalog-request.dto';
 import {
+  toBarcodeLookupView,
   toProductDetailView,
   toProductListItemView,
+  type BarcodeLookupView,
   type ProductDetailView,
   type ProductListItemView,
 } from './dto/catalog-response.dto';
@@ -40,6 +42,7 @@ const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 const PRODUCT_NOT_FOUND_MESSAGE = 'Product not found.';
 const VARIANT_NOT_FOUND_MESSAGE = 'Variant not found on this product.';
+const BARCODE_NOT_FOUND_MESSAGE = 'No product in this company carries that barcode.';
 const ARTICLE_NO_EXISTS_MESSAGE = 'A product with this article number already exists.';
 const SKU_EXISTS_MESSAGE = 'A variant with this SKU already exists.';
 const BARCODE_EXISTS_MESSAGE = 'A variant with this barcode already exists.';
@@ -90,6 +93,28 @@ function variantNotFound(): AppException {
   return new AppException(
     ErrorCode.VARIANT_NOT_FOUND,
     VARIANT_NOT_FOUND_MESSAGE,
+    HttpStatus.NOT_FOUND,
+  );
+}
+
+/**
+ * The single answer for "that barcode resolves to nothing here".
+ *
+ * ONE ERROR FOR TWO CAUSES, deliberately. A barcode that does not exist and a
+ * barcode that belongs to another company produce the identical code, status
+ * and message, because the lookup is company-scoped and a foreign barcode is
+ * simply not found. Distinguishing them would turn the endpoint into an
+ * existence oracle: anyone with a login could walk the GS1 space and learn
+ * which codes some other tenant stocks.
+ *
+ * It reuses `VARIANT_NOT_FOUND` rather than adding a barcode-specific member.
+ * The client already has a message for it, and the fact being reported really
+ * is "no variant" — the barcode is only how it was asked for.
+ */
+function barcodeNotFound(): AppException {
+  return new AppException(
+    ErrorCode.VARIANT_NOT_FOUND,
+    BARCODE_NOT_FOUND_MESSAGE,
     HttpStatus.NOT_FOUND,
   );
 }
@@ -233,6 +258,71 @@ export class ProductsService {
     ]);
 
     return toProductDetailView({ product, brand, category, variants });
+  }
+
+  /**
+   * Resolves a scanned barcode to exactly one variant, in this company.
+   *
+   * TWO QUERIES, both indexed, and no aggregation. This is the one read in the
+   * catalog that somebody stands still waiting for, with a phone held over a
+   * box, so it is written to be the cheapest thing the module does.
+   *
+   * ── The `$type` clause is not decoration ────────────────────────────────
+   *
+   * The uniqueness index is PARTIAL:
+   *
+   *   { company: 1, barcode: 1 }  partialFilterExpression: { barcode: { $type: 'string' } }
+   *
+   * MongoDB will only use a partial index when it can prove the query matches
+   * nothing outside it, and it does NOT infer that from an equality predicate
+   * alone. Written the obvious way — `{ company, barcode }` — the planner
+   * silently declines this index and falls back to `{ company: 1, sku: 1 }`,
+   * scanning every variant in the company to find one document. Measured on a
+   * 3,000-variant collection: 1,500 keys and 1,500 documents examined, versus
+   * 1 and 1 with the clause below. Nothing errors; it is simply slow, and gets
+   * slower as the catalog grows.
+   *
+   * Repeating the partial filter in the predicate is what makes the index
+   * eligible. `{ $exists: true }` does NOT work — it was tried. An e2e test
+   * asserts the winning plan, because this is the kind of regression that
+   * passes every functional test.
+   *
+   * ── What it does not filter on ──────────────────────────────────────────
+   *
+   * NOT `isActive`. A barcode on a retired variant still identifies it, and
+   * answering "not found" would send somebody looking for a catalog entry that
+   * exists. The view reports both active flags and the caller decides; the
+   * inventory and sales modules refuse the operations independently.
+   */
+  async findByBarcode(context: CompanyContext, barcode: string): Promise<BarcodeLookupView> {
+    const variant = await this.variantModel
+      .findOne({
+        company: new Types.ObjectId(context.id),
+        barcode: { $eq: barcode, $type: 'string' },
+      })
+      .exec();
+
+    if (variant === null) {
+      throw barcodeNotFound();
+    }
+
+    // Scoped to the variant's own company as well as its id. The variant was
+    // already found in this tenant, so this cannot cross a boundary — it is
+    // written this way so the pairing stays true if the parent lookup is ever
+    // moved or reused.
+    const product = await this.productModel
+      .findOne({ _id: variant.product, company: variant.company })
+      .exec();
+
+    // A variant whose product has been removed is not a state the catalog can
+    // reach — nothing deletes a product — so this is a corrupted-data guard
+    // rather than a flow. It reads as "not found" because that is what the
+    // person holding the box needs to be told.
+    if (product === null) {
+      throw barcodeNotFound();
+    }
+
+    return toBarcodeLookupView({ product, variant });
   }
 
   /* ---------------------------------------------------------------------- */

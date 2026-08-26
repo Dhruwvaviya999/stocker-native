@@ -38,6 +38,8 @@ export {
 } from './product-filter-sheet';
 
 export {
+  BARCODE_MESSAGE,
+  BARCODE_PATTERN,
   EMPTY_VARIANT_FORM,
   productFormSchema,
   taxonomySchema,

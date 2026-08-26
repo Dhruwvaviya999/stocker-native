@@ -17,6 +17,7 @@ import {
   type ProductFilters,
   type ProductListItem,
 } from '@/features/catalog';
+import { ScanIconButton } from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -118,15 +119,27 @@ export default function ProductsScreen() {
           title="Products"
           subtitle={query.isSuccess ? `${String(total)} in the catalog` : undefined}
           right={
-            canCreate ? (
-              <Button
-                label="New"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/products/new')}
-                accessibilityHint="Opens the new product form"
+            <>
+              {/*
+                Scanning here answers "what is this thing in my hand?" — a shop
+                assistant checking a price or a size. It opens the product the
+                barcode belongs to, using the same detail screen everything else
+                does.
+              */}
+              <ScanIconButton
+                accessibilityLabel="Scan to find a product"
+                onPress={() => router.push({ pathname: '/scan', params: { context: 'lookup' } })}
               />
-            ) : undefined
+              {canCreate ? (
+                <Button
+                  label="New"
+                  size="sm"
+                  leftIcon="add"
+                  onPress={() => router.push('/products/new')}
+                  accessibilityHint="Opens the new product form"
+                />
+              ) : null}
+            </>
           }
         />
 

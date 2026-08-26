@@ -19,6 +19,7 @@ import { RequirePermissions } from '@/modules/authz/decorators/require-permissio
 import { BrandsService } from './brands.service';
 import { CategoriesService } from './categories.service';
 import {
+  BarcodeParamDto,
   CatalogTaxonomyQueryDto,
   CreateBrandDto,
   CreateCategoryDto,
@@ -34,6 +35,7 @@ import {
 import {
   toBrandView,
   toCategoryView,
+  type BarcodeLookupView,
   type BrandView,
   type CategoryView,
   type ProductDetailView,
@@ -207,6 +209,32 @@ export class ProductsController {
     @Query() query: ProductQueryDto,
   ): Promise<PaginatedResult<ProductListItemView>> {
     return this.productsService.list(company, query);
+  }
+
+  /**
+   * Resolves a scanned barcode to one variant and its product (Phase 9).
+   *
+   * DECLARED BEFORE `:id`, following the same rule as the inventory
+   * controller's literal segments. Two path segments cannot in fact be matched
+   * by the single-segment `:id` pattern, so this particular route is safe
+   * wherever it sits — but the ordering is the convention, and the next
+   * literal route added here may well be one segment.
+   *
+   * `product:read` and nothing new. Reading the catalog by barcode is reading
+   * the catalog; a `scanner:*` permission would be a second name for an
+   * authority that already has one, and every role that can open the product
+   * list would have to be granted it to keep working.
+   *
+   * The parameter is taken as a DTO rather than a string so the global
+   * ValidationPipe applies — see {@link BarcodeParamDto}.
+   */
+  @RequirePermissions('product:read')
+  @Get('barcode/:barcode')
+  findByBarcode(
+    @CurrentCompany() company: CompanyContext,
+    @Param() params: BarcodeParamDto,
+  ): Promise<BarcodeLookupView> {
+    return this.productsService.findByBarcode(company, params.barcode);
   }
 
   @RequirePermissions('product:read')

@@ -24,7 +24,25 @@ const ATTRIBUTE_MAX_LENGTH = 40;
 
 /** Mirrors the server: letters, digits, and . _ / - after the first character. */
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]*$/;
-const BARCODE_PATTERN = /^\d{6,64}$/;
+
+/**
+ * What this application accepts as a barcode: digits only, 6 to 64 of them.
+ *
+ * EXPORTED, because Phase 9's scanner validates against it too. There is one
+ * definition of a valid barcode on the client and this is it — a scanner with
+ * its own regex would either refuse codes the catalog holds or send codes the
+ * server rejects, and the two would drift the first time either changed.
+ *
+ * Mirrors the server's `BARCODE_PATTERN` in
+ * `apps/api/src/modules/catalog/schemas/product-variant.schema.ts`, which
+ * remains authoritative. Wide enough for EAN-8/13, UPC-A/E and ITF-14, and
+ * deliberately no check-digit verification — plenty of shops print their own
+ * in-house codes, which have none.
+ */
+export const BARCODE_PATTERN = /^\d{6,64}$/;
+
+/** The single sentence shown wherever a barcode fails that rule. */
+export const BARCODE_MESSAGE = 'Barcode must be 6 to 64 digits.';
 
 const IDENTIFIER_MESSAGE = 'Use letters, numbers and . _ / - only, starting with a letter or number.';
 
@@ -75,7 +93,7 @@ export const variantFormSchema = z.object({
     .string()
     .trim()
     .refine((value) => value === '' || BARCODE_PATTERN.test(value), {
-      error: 'Barcode must be 6 to 64 digits.',
+      error: BARCODE_MESSAGE,
     }),
   size: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Size is too long.' }),
   color: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Colour is too long.' }),

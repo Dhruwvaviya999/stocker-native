@@ -10,7 +10,7 @@
  * Those are the difference between a retry and a second stock movement.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import InventoryDetailScreen from '@/app/(app)/inventory/[id]';
 import MovementHistoryScreen from '@/app/(app)/inventory/movements';
@@ -215,8 +215,10 @@ describe('InventoryScreen', () => {
 
     await renderWithProviders(<InventoryScreen />);
 
-    expect(await screen.findByText('Out of stock')).toBeTruthy();
-    expect(screen.getByLabelText('Nike Air Max, 0 at Shop')).toBeTruthy();
+    // Scoped to the ROW. "Out of stock" is also the label of the filter chip
+    // above the list, so an unscoped query matches two elements and throws.
+    const row = await screen.findByLabelText('Nike Air Max, 0 at Shop');
+    expect(within(row).getByText('Out of stock')).toBeTruthy();
   });
 
   it('filters by location through the server, not on the client', async () => {

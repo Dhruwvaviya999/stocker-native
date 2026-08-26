@@ -249,3 +249,116 @@ export function toProductDetailView({
 
   return view;
 }
+
+/* -------------------------------------------------------------------------- */
+/* Barcode lookup (Phase 9)                                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The variant half of a barcode lookup.
+ *
+ * `barcode` is REQUIRED here alone, unlike {@link ProductVariantView} where it
+ * is optional — a variant reached BY its barcode necessarily has one, and
+ * making the client re-check for a field that cannot be absent would invite a
+ * fallback branch that can never run.
+ *
+ * Deliberately carries the EFFECTIVE prices and not the overrides: a scanner
+ * needs the number to put on a line, and `override ?? base` computed on a
+ * phone is a second place for a price to be wrong. See the note on
+ * {@link ProductVariantView.effectiveSellingPricePaise}.
+ */
+export interface BarcodeVariantView {
+  id: string;
+  sku: string;
+  barcode: string;
+  size?: string;
+  color?: string;
+  effectiveSellingPricePaise: number;
+  effectivePurchasePricePaise: number;
+  isActive: boolean;
+}
+
+/**
+ * The product half of a barcode lookup.
+ *
+ * SMALLER THAN {@link ProductDetailView} on purpose. Brand and category are
+ * absent because resolving them is two more queries for two names nothing on
+ * the scan screen acts on — the scanner exists to identify an item and move
+ * stock, and a lookup that takes four round trips is a lookup somebody stops
+ * using. `description` and the full image list are absent for the same reason.
+ */
+export interface BarcodeProductView {
+  id: string;
+  articleNo: string;
+  articleName: string;
+  unit: ProductUnit;
+  primaryImage: ProductImageView | null;
+  isActive: boolean;
+}
+
+/**
+ * What `GET /products/barcode/:barcode` answers with.
+ *
+ * BOTH `isActive` FLAGS ARE PUBLISHED, and the lookup succeeds even when they
+ * are false. A barcode that resolves to a retired variant is a real and useful
+ * answer — "this is the discontinued black size 9" is what somebody holding
+ * the box needs to hear, and reporting it as "not found" would send them
+ * looking for a catalog entry that exists. The client disables the operational
+ * actions; the server refuses them independently.
+ *
+ * There is no stock figure here. Availability belongs to the inventory module,
+ * is gated by `inventory:read` rather than `product:read`, and must never be
+ * served from a cache — the scan-result screen fetches it separately from
+ * `GET /inventory/variants/:variantId/positions`.
+ */
+export interface BarcodeLookupView {
+  variant: BarcodeVariantView;
+  product: BarcodeProductView;
+}
+
+export interface BarcodeLookupInput {
+  product: ProductDocument;
+  variant: ProductVariantDocument;
+}
+
+export function toBarcodeLookupView({
+  product,
+  variant,
+}: BarcodeLookupInput): BarcodeLookupView {
+  const base: ProductBasePrices = {
+    basePurchasePricePaise: product.basePurchasePricePaise,
+    baseSellingPricePaise: product.baseSellingPricePaise,
+  };
+
+  const variantView: BarcodeVariantView = {
+    id: variant._id.toString(),
+    sku: variant.sku,
+    // Non-null by construction: the query that found this document matched on
+    // `barcode` being a string, so the field is present. The fallback keeps the
+    // mapper total rather than asserting, and can only be reached by calling it
+    // with a variant that was not found this way.
+    barcode: variant.barcode ?? '',
+    effectiveSellingPricePaise:
+      variant.sellingPriceOverridePaise ?? base.baseSellingPricePaise,
+    effectivePurchasePricePaise:
+      variant.purchasePriceOverridePaise ?? base.basePurchasePricePaise,
+    isActive: variant.isActive,
+  };
+
+  if (variant.size !== undefined) variantView.size = variant.size;
+  if (variant.color !== undefined) variantView.color = variant.color;
+
+  const firstImage = product.images[0];
+
+  return {
+    variant: variantView,
+    product: {
+      id: product._id.toString(),
+      articleNo: product.articleNo,
+      articleName: product.articleName,
+      unit: product.unit,
+      primaryImage: firstImage === undefined ? null : toImageView(firstImage),
+      isActive: product.isActive,
+    },
+  };
+}

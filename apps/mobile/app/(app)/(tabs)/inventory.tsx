@@ -18,6 +18,7 @@ import {
   type InventoryFilters,
   type StockState,
 } from '@/features/inventory';
+import { ScanButton, ScanIconButton } from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -96,21 +97,41 @@ export default function InventoryScreen() {
           title="Inventory"
           subtitle={query.isSuccess ? `${String(total)} stock positions` : undefined}
           right={
-            canViewHistory ? (
-              <Pressable
-                onPress={() => router.push('/inventory/movements')}
-                accessibilityRole="button"
-                accessibilityLabel="Movement history"
-                accessibilityHint="Opens every recorded stock movement"
-                className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-              >
-                <Ionicons name="time-outline" size={22} color={colors.foreground} />
-              </Pressable>
-            ) : undefined
+            <>
+              <ScanIconButton
+                accessibilityLabel="Scan a barcode"
+                onPress={() =>
+                  router.push({ pathname: '/scan', params: { context: 'inventory' } })
+                }
+              />
+              {canViewHistory ? (
+                <Pressable
+                  onPress={() => router.push('/inventory/movements')}
+                  accessibilityRole="button"
+                  accessibilityLabel="Movement history"
+                  accessibilityHint="Opens every recorded stock movement"
+                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
+                >
+                  <Ionicons name="time-outline" size={22} color={colors.foreground} />
+                </Pressable>
+              ) : null}
+            </>
           }
         />
 
         <View className="gap-3 pb-3">
+          {/*
+            Scanning is the faster way in and searching is the fallback, so scan
+            leads. It is a full-width button rather than only the header icon
+            because this is the screen where somebody is standing at a shelf
+            with a phone in one hand — the header is the hardest place on a
+            large phone for a thumb to reach.
+          */}
+          <ScanButton
+            fullWidth
+            onPress={() => router.push({ pathname: '/scan', params: { context: 'inventory' } })}
+            label="Scan barcode"
+          />
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}

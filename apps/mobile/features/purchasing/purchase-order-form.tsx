@@ -5,6 +5,13 @@ import { Pressable, View } from 'react-native';
 import { TextInput } from '@/components/form';
 import { Button, Card, Divider, Text } from '@/components/ui';
 import { formatPaise, inputToPaise, paiseToInput } from '@/features/catalog/money';
+import {
+  describeScan,
+  isOperable,
+  ScanButton,
+  ScannerSheet,
+  type BarcodeLookup,
+} from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
@@ -14,6 +21,18 @@ import type { PurchaseOrderInput } from './api';
 import { VariantPicker, type PickedVariant } from './variant-picker';
 
 const ICON_SIZE = 18;
+
+/**
+ * The most lines either document may carry.
+ *
+ * MIRRORS THE SERVER, which caps the items array at 200
+ * (`@ArrayMaxSize` on the create and update DTOs). Without a matching ceiling
+ * here a scanned basket sails past it and fails wholesale at submit, after
+ * everything has been scanned — the one moment where an unactionable rejection
+ * costs the most work. Enforced where the line is added, so the refusal lands
+ * on the scan that would have broken it.
+ */
+const MAX_LINES = 200;
 
 /** One line as it is being edited. Strings, so a half-typed value is valid. */
 interface DraftLine {
@@ -84,28 +103,67 @@ export function PurchaseOrderForm({
   const [reference, setReference] = useState(order?.supplierReference ?? '');
   const [notes, setNotes] = useState(order?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [touched, setTouched] = useState(false);
 
-  function addLine(picked: PickedVariant): void {
+  /**
+   * Puts a variant on the order, or adds one to the line already there.
+   *
+   * ADD-OR-INCREMENT, for exactly the reason the sale form does it — lines are
+   * keyed by `variantId`, so a second line for the same variant would share a
+   * React key and every edit would hit both. Until Phase 9 the picker's
+   * exclusion list was the only guard; the scanner has none, and scanning the
+   * same carton twice means "order two", not "make a mistake".
+   *
+   * A non-numeric in-progress quantity counts as zero and the scan takes it to
+   * one, rather than refusing a real event over a half-typed field.
+   *
+   * NOTHING HERE MOVES STOCK. An order is a commitment to a supplier; the goods
+   * arrive at receiving, which is a separate operation with its own permission.
+   */
+  function addOrIncrementLine(picked: PickedVariant): void {
     const attributes = [picked.size, picked.color].filter(
       (part): part is string => part !== undefined && part !== '',
     );
 
-    setLines((current) => [
-      ...current,
-      {
-        variantId: picked.variantId,
-        label:
-          attributes.length === 0
-            ? picked.articleName
-            : `${picked.articleName} · ${attributes.join(' / ')}`,
-        subLabel: `${picked.articleNo} · ${picked.sku}`,
-        quantity: '1',
-        // Prefilled from the catalog, and freely editable — the catalog default
-        // is a starting point, not the agreed price.
-        unitPrice: paiseToInput(picked.purchasePricePaise),
-      },
-    ]);
+    setLines((current) => {
+      // A repeat of something already on the order changes a quantity, not the
+      // number of lines, so it is never refused by the ceiling.
+      if (
+        !current.some((line) => line.variantId === picked.variantId) &&
+        current.length >= MAX_LINES
+      ) {
+        return current;
+      }
+
+      if (current.some((line) => line.variantId === picked.variantId)) {
+        return current.map((line) => {
+          if (line.variantId !== picked.variantId) return line;
+          const parsed = /^\d+$/.test(line.quantity.trim())
+            ? Number.parseInt(line.quantity.trim(), 10)
+            : 0;
+          // The price is left alone — it may be a negotiated figure, and a
+          // second scan is not a request to restore the catalog default.
+          return { ...line, quantity: String(parsed + 1) };
+        });
+      }
+
+      return [
+        ...current,
+        {
+          variantId: picked.variantId,
+          label:
+            attributes.length === 0
+              ? picked.articleName
+              : `${picked.articleName} · ${attributes.join(' / ')}`,
+          subLabel: `${picked.articleNo} · ${picked.sku}`,
+          quantity: '1',
+          // Prefilled from the catalog, and freely editable — the catalog default
+          // is a starting point, not the agreed price.
+          unitPrice: paiseToInput(picked.purchasePricePaise),
+        },
+      ];
+    });
   }
 
   function updateLine(variantId: string, patch: Partial<DraftLine>): void {
@@ -198,7 +256,16 @@ export function PurchaseOrderForm({
           <Text variant="label" weight="semibold" tone="muted">
             2 · ITEMS ({lines.length})
           </Text>
-          <Button label="Add item" size="sm" leftIcon="add" onPress={() => setPickerOpen(true)} />
+          <View className="flex-row items-center gap-2">
+            <ScanButton size="sm" onPress={() => setScannerOpen(true)} />
+            <Button
+              label="Add item"
+              size="sm"
+              variant="outline"
+              leftIcon="add"
+              onPress={() => setPickerOpen(true)}
+            />
+          </View>
         </View>
 
         {lines.length === 0 ? (
@@ -344,9 +411,85 @@ export function PurchaseOrderForm({
       <VariantPicker
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        onPick={addLine}
+        onPick={addOrIncrementLine}
         excludeVariantIds={lines.map((line) => line.variantId)}
       />
+
+      {/* A sheet, not a route — the draft order stays mounted behind it. */}
+      <ScannerSheet
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        context="purchase"
+        onScanned={(lookup) => {
+          if (!isOperable(lookup)) return;
+          addOrIncrementLine(toPickedVariant(lookup));
+        }}
+        renderResult={(state) => (
+          <ScannedOrderLine
+            lookup={state.lookup}
+            quantity={
+              lines.find((line) => line.variantId === state.lookup.variant.id)?.quantity ?? '1'
+            }
+          />
+        )}
+      />
+    </View>
+  );
+}
+
+/**
+ * The scanner's answer, in the shape the order form already accepts.
+ *
+ * The PURCHASE price, not the selling price — this is the figure the company
+ * pays, and `effectivePurchasePricePaise` is the server's resolution of
+ * override-or-base. It mirrors `VariantPicker`, which is the only other way a
+ * line gets created, so both paths prefill identically.
+ */
+function toPickedVariant(lookup: BarcodeLookup): PickedVariant {
+  const picked: PickedVariant = {
+    variantId: lookup.variant.id,
+    sku: lookup.variant.sku,
+    articleNo: lookup.product.articleNo,
+    articleName: lookup.product.articleName,
+    purchasePricePaise: lookup.variant.effectivePurchasePricePaise,
+  };
+  if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
+  if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  return picked;
+}
+
+/** What the scanner shows after a scan lands on an order. Small, and it does
+ *  not interrupt — the next carton is already in the other hand. */
+function ScannedOrderLine({ lookup, quantity }: { lookup: BarcodeLookup; quantity: string }) {
+  if (!isOperable(lookup)) {
+    return (
+      <View className="gap-1 px-gutter py-4">
+        <Text variant="subheading">{describeScan(lookup)}</Text>
+        <Text variant="bodySm" tone="destructive">
+          This item is inactive and cannot be ordered, so it was not added.
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View className="flex-row items-center justify-between gap-3 px-gutter py-4">
+      <View className="flex-1 gap-0.5">
+        <Text variant="subheading" numberOfLines={1}>
+          {describeScan(lookup)}
+        </Text>
+        <Text variant="caption" tone="subtle" numberOfLines={1}>
+          {lookup.variant.sku}
+        </Text>
+      </View>
+      <View className="items-end">
+        <Text variant="caption" tone="subtle">
+          On this order
+        </Text>
+        <Text variant="title" weight="semibold" tone="success">
+          {quantity}
+        </Text>
+      </View>
     </View>
   );
 }

@@ -5,6 +5,13 @@ import { Pressable, View } from 'react-native';
 import { TextInput } from '@/components/form';
 import { Button, Card, Divider, Text } from '@/components/ui';
 import { formatPaise, inputToPaise, paiseToInput } from '@/features/catalog/money';
+import {
+  describeScan,
+  isOperable,
+  ScanButton,
+  ScannerSheet,
+  type BarcodeLookup,
+} from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
@@ -14,6 +21,18 @@ import { SaleVariantPicker, type PickedSaleVariant } from './sale-variant-picker
 import type { SaleDetail } from './types';
 
 const ICON_SIZE = 18;
+
+/**
+ * The most lines either document may carry.
+ *
+ * MIRRORS THE SERVER, which caps the items array at 200
+ * (`@ArrayMaxSize` on the create and update DTOs). Without a matching ceiling
+ * here a scanned basket sails past it and fails wholesale at submit, after
+ * everything has been scanned — the one moment where an unactionable rejection
+ * costs the most work. Enforced where the line is added, so the refusal lands
+ * on the scan that would have broken it.
+ */
+const MAX_LINES = 200;
 
 /** One line as it is being edited. Strings, so a half-typed value is valid. */
 interface DraftLine {
@@ -107,28 +126,67 @@ export function SaleForm({
   const [lines, setLines] = useState<DraftLine[]>(() => initialLines(sale));
   const [notes, setNotes] = useState(sale?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [touched, setTouched] = useState(false);
 
-  function addLine(picked: PickedSaleVariant): void {
+  /**
+   * Puts a variant on the sale, or adds one to the line already there.
+   *
+   * ADD-OR-INCREMENT, NOT APPEND. Lines are keyed by `variantId` — it is the
+   * React key, and what `updateLine` and `removeLine` match on — so two lines
+   * for one variant would share a key and every edit would hit both. Until
+   * Phase 9 that could not happen, because the only way in was the picker,
+   * which greys out what is already on the sale. A scanner has no such guard:
+   * scanning the same box twice is not a mistake to be prevented, it is how
+   * somebody says "two of these".
+   *
+   * The quantity is a STRING, because a half-typed value must be a valid
+   * intermediate state. So the increment parses first, and treats anything that
+   * is not a whole number as 1 rather than as an error — a scan asserts that at
+   * least one of the item is present, and refusing to count it because the
+   * field currently reads "2." would lose a real event to a formatting detail.
+   */
+  function addOrIncrementLine(picked: PickedSaleVariant): void {
     const attributes = [picked.size, picked.color].filter(
       (part): part is string => part !== undefined && part !== '',
     );
 
-    setLines((current) => [
-      ...current,
-      {
-        variantId: picked.variantId,
-        label:
-          attributes.length === 0
-            ? picked.articleName
-            : `${picked.articleName} · ${attributes.join(' / ')}`,
-        subLabel: `${picked.articleNo} · ${picked.sku}`,
-        quantity: '1',
-        // Prefilled from the catalog, and freely editable — the catalog price is
-        // a starting point, not the price this customer was given.
-        unitPrice: paiseToInput(picked.sellingPricePaise),
-      },
-    ]);
+    setLines((current) => {
+      const existing = current.find((line) => line.variantId === picked.variantId);
+
+      // A repeat of something already on the sale is always allowed: it changes
+      // a quantity, not the number of lines.
+      if (existing === undefined && current.length >= MAX_LINES) return current;
+
+      if (existing !== undefined) {
+        return current.map((line) => {
+          if (line.variantId !== picked.variantId) return line;
+          const parsed = /^\d+$/.test(line.quantity.trim())
+            ? Number.parseInt(line.quantity.trim(), 10)
+            : 0;
+          // The PRICE IS LEFT ALONE. It may have been discounted by hand a
+          // moment ago, and a second scan of the same item is not a request to
+          // put the catalog price back.
+          return { ...line, quantity: String(parsed + 1) };
+        });
+      }
+
+      return [
+        ...current,
+        {
+          variantId: picked.variantId,
+          label:
+            attributes.length === 0
+              ? picked.articleName
+              : `${picked.articleName} · ${attributes.join(' / ')}`,
+          subLabel: `${picked.articleNo} · ${picked.sku}`,
+          quantity: '1',
+          // Prefilled from the catalog, and freely editable — the catalog price is
+          // a starting point, not the price this customer was given.
+          unitPrice: paiseToInput(picked.sellingPricePaise),
+        },
+      ];
+    });
   }
 
   function updateLine(variantId: string, patch: Partial<DraftLine>): void {
@@ -163,9 +221,11 @@ export function SaleForm({
   const validationError =
     lines.length === 0
       ? 'Add at least one item.'
-      : invalidLine !== undefined
-        ? 'Every line needs a whole quantity of at least 1 and a valid price.'
-        : null;
+      : lines.length > MAX_LINES
+        ? `A sale can hold at most ${String(MAX_LINES)} different items.`
+        : invalidLine !== undefined
+          ? 'Every line needs a whole quantity of at least 1 and a valid price.'
+          : null;
 
   const canSubmit = validationError === null && !submitting;
 
@@ -218,7 +278,21 @@ export function SaleForm({
           <Text variant="label" weight="semibold" tone="muted">
             2 · ITEMS ({lines.length})
           </Text>
-          <Button label="Add item" size="sm" leftIcon="add" onPress={() => setPickerOpen(true)} />
+          {/*
+            Scan sits FIRST and looks primary, because on a counter it is the
+            faster of the two by a wide margin — search is the fallback for
+            unlabelled stock, not the other way round.
+          */}
+          <View className="flex-row items-center gap-2">
+            <ScanButton size="sm" onPress={() => setScannerOpen(true)} />
+            <Button
+              label="Add item"
+              size="sm"
+              variant="outline"
+              leftIcon="add"
+              onPress={() => setPickerOpen(true)}
+            />
+          </View>
         </View>
 
         {lines.length === 0 ? (
@@ -258,6 +332,11 @@ export function SaleForm({
                   <View className="flex-1">
                     <TextInput
                       label="Quantity"
+                      // Named per line. `TextInput` falls back to `label`, so
+                      // without this every line's field announces itself as
+                      // "Quantity" — indistinguishable to a screen reader once
+                      // there are two, and unaddressable from a test.
+                      accessibilityLabel={`Quantity for ${label}`}
                       value={quantity}
                       onChangeText={(value) => updateLine(variantId, { quantity: value })}
                       keyboardType="number-pad"
@@ -268,6 +347,7 @@ export function SaleForm({
                   <View className="flex-1">
                     <TextInput
                       label="Unit price (₹)"
+                      accessibilityLabel={`Unit price for ${label}`}
                       value={unitPrice}
                       onChangeText={(value) => updateLine(variantId, { unitPrice: value })}
                       keyboardType="decimal-pad"
@@ -374,9 +454,102 @@ export function SaleForm({
       <SaleVariantPicker
         visible={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        onPick={addLine}
+        onPick={addOrIncrementLine}
         excludeVariantIds={lines.map((line) => line.variantId)}
       />
+
+      {/*
+        A SHEET, not a route. The scanner opens over this form rather than
+        navigating away from it, so the lines, the customer and the half-typed
+        note are all still here when it closes — and a scan can add an item and
+        carry straight on to the next without a navigation in between. That is
+        the whole speed argument for scanning a basket.
+      */}
+      <ScannerSheet
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        context="sale"
+        onScanned={(lookup) => {
+          // Guarded here as well as in the scanner's own action list: the sale
+          // endpoint refuses an inactive variant, and adding a line that can
+          // only fail at save would waste everything typed after it.
+          if (!isOperable(lookup)) return;
+          addOrIncrementLine(toPickedSaleVariant(lookup));
+        }}
+        renderResult={(state) => (
+          <ScannedSaleLine
+            lookup={state.lookup}
+            quantity={
+              lines.find((line) => line.variantId === state.lookup.variant.id)?.quantity ?? '1'
+            }
+          />
+        )}
+      />
+    </View>
+  );
+}
+
+/**
+ * The scanner's answer, in the shape the sale form already accepts.
+ *
+ * Mapped rather than passed through, so the scan path and the picker path
+ * converge on ONE function — `addOrIncrementLine` cannot behave differently
+ * depending on where the variant came from, because it cannot tell.
+ *
+ * `effectiveSellingPricePaise` is the server's resolution of override-or-base;
+ * recomputing it here would be a second place for a price to be wrong.
+ */
+function toPickedSaleVariant(lookup: BarcodeLookup): PickedSaleVariant {
+  const picked: PickedSaleVariant = {
+    variantId: lookup.variant.id,
+    sku: lookup.variant.sku,
+    articleNo: lookup.product.articleNo,
+    articleName: lookup.product.articleName,
+    sellingPricePaise: lookup.variant.effectiveSellingPricePaise,
+  };
+  if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
+  if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  return picked;
+}
+
+/**
+ * What the scanner shows after a scan lands on a sale.
+ *
+ * DELIBERATELY SMALL, and it does not stop the scanner. The person is holding
+ * the next item; a full result panel with buttons would put a dismissal between
+ * every scan. What they need to see is that the right thing was counted and how
+ * many there are now.
+ */
+function ScannedSaleLine({ lookup, quantity }: { lookup: BarcodeLookup; quantity: string }) {
+  if (!isOperable(lookup)) {
+    return (
+      <View className="gap-1 px-gutter py-4">
+        <Text variant="subheading">{describeScan(lookup)}</Text>
+        <Text variant="bodySm" tone="destructive">
+          This item is inactive and cannot be sold, so it was not added.
+        </Text>
+      </View>
+    );
+  }
+
+  return (
+    <View className="flex-row items-center justify-between gap-3 px-gutter py-4">
+      <View className="flex-1 gap-0.5">
+        <Text variant="subheading" numberOfLines={1}>
+          {describeScan(lookup)}
+        </Text>
+        <Text variant="caption" tone="subtle" numberOfLines={1}>
+          {lookup.variant.sku}
+        </Text>
+      </View>
+      <View className="items-end">
+        <Text variant="caption" tone="subtle">
+          On this sale
+        </Text>
+        <Text variant="title" weight="semibold" tone="success">
+          {quantity}
+        </Text>
+      </View>
     </View>
   );
 }
