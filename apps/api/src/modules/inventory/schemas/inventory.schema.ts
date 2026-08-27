@@ -242,8 +242,38 @@ InventorySchema.index({ company: 1, variant: 1, location: 1 }, { unique: true })
  */
 InventorySchema.index({ company: 1, location: 1, updatedAt: -1, _id: -1 });
 
-/** "Where is this variant?", which the detail screen asks for every variant. */
-InventorySchema.index({ company: 1, variant: 1 });
+/**
+ * "Where is this variant?" AND the catalog-scoped list, in the default order.
+ *
+ * ============ WHY THE SORT KEY IS HERE AND NOT ON A SECOND INDEX ============
+ * Two questions, one index. The equality lookup the detail screen makes —
+ * `{ company, variant }` — is answered by the prefix; it does not need the tail.
+ *
+ * The list is what needs the tail. `search`, `category`, `brand` and `product`
+ * all resolve to a set of variants and arrive here as `variant: { $in: [...] }`
+ * with the ordinary `{ updatedAt, _id }` sort on top. Stopping this index at
+ * `variant` left MongoDB no index that covered both, so it read the matches and
+ * SORTED THEM IN MEMORY — the same defect the sort indexes below were fixed for,
+ * surviving on the one path that reaches inventory through the catalog.
+ *
+ * With the sort key in the index, a bounded `$in` is exploded into one scan per
+ * variant and merged in order (SORT_MERGE), which is not a blocking sort:
+ *
+ *     30 variants     SORT<-FETCH<-IXSCAN   61 keys, 60 docs fetched
+ *                 ->  SORT_MERGE            43 keys, 20 docs fetched
+ *     200 variants    IXSCAN on updatedAt  296 keys, 296 docs fetched
+ *                 ->  SORT_MERGE           219 keys, 20 docs fetched
+ *
+ * Past roughly 200 values MongoDB stops exploding the `$in` and scans the
+ * `{ company, updatedAt, _id }` index instead, filtering as it goes — still no
+ * blocking sort, and the scope is capped at MAX_RESOLVED_VARIANTS anyway.
+ *
+ * NOT A NEW INDEX: `{ company, variant }` was a prefix of the unique
+ * `{ company, variant, location }` above and served nothing that index did not.
+ * Extending it costs two more keys and removes the redundancy.
+ * ===========================================================================
+ */
+InventorySchema.index({ company: 1, variant: 1, updatedAt: -1, _id: -1 });
 
 /**
  * The default list order: most recently moved first, which is what an operator

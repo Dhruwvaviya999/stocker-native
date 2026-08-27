@@ -1183,44 +1183,87 @@ describe('Inventory operations workflow (e2e)', () => {
     interface Stage {
       stage: string;
       inputStage?: Stage;
+      /*
+       * A plan is not always a single chain. An `$in` that MongoDB explodes
+       * into one scan per value produces a SORT_MERGE with a BRANCH PER VALUE,
+       * and a version of this walker that only followed `inputStage` would stop
+       * at the merge and report a clean plan for a subtree it never looked at.
+       */
+      inputStages?: Stage[];
     }
 
     function stages(stage: Stage): string[] {
-      return stage.inputStage === undefined
-        ? [stage.stage]
-        : [stage.stage, ...stages(stage.inputStage)];
+      const children = stage.inputStages ?? (stage.inputStage === undefined ? [] : [stage.inputStage]);
+      return [stage.stage, ...children.flatMap(stages)];
     }
+
+    /** The page size these assertions are written against. */
+    const PAGE_SIZE = 20;
+
+    /**
+     * Rows per seeded company.
+     *
+     * Large enough that a blocking sort is unmistakable — it reads every match,
+     * so the key count separates from the page size by two orders of magnitude
+     * — and small enough that a dozen tests can each seed their own tenant.
+     */
+    const BULK_POSITIONS = 1_200;
+    const BULK_MOVEMENTS = 2_400;
 
     async function planOf(
       model: Model<InventoryDocument> | Model<InventoryMovementDocument>,
       filter: Record<string, unknown>,
       sort: Record<string, 1 | -1>,
-    ): Promise<{ chain: string[]; keys: number }> {
+    ): Promise<{ chain: string[]; keys: number; docs: number }> {
       const explained = (await (model as unknown as Model<unknown>)
         .find(filter as never)
         .sort(sort)
-        .limit(20)
+        .limit(PAGE_SIZE)
         .explain('executionStats')) as unknown as {
-        executionStats: { executionStages: Stage; totalKeysExamined: number };
+        executionStats: {
+          executionStages: Stage;
+          totalKeysExamined: number;
+          totalDocsExamined: number;
+        };
       };
 
       return {
         chain: stages(explained.executionStats.executionStages),
         keys: explained.executionStats.totalKeysExamined,
+        docs: explained.executionStats.totalDocsExamined,
       };
     }
 
-    /** Enough rows that a blocking sort is unmistakable in the key count. */
-    async function seedBulk(tenant: Tenant): Promise<void> {
+    /**
+     * Enough rows that a blocking sort is unmistakable in the key count.
+     *
+     * TIMESTAMPS AND QUANTITIES REPEAT HARD — a few dozen distinct values
+     * across a thousand rows. Ties are the whole point: they are what makes the
+     * `_id` tiebreaker load-bearing, and a seed of distinct values would let an
+     * index that cannot serve the real sort look like it can.
+     *
+     * Returns the variants it created, because the catalog-scoped shape —
+     * `search`, `category`, `brand` all arrive as `variant: { $in: [...] }` —
+     * has to be asked for by id.
+     */
+    async function seedBulk(tenant: Tenant): Promise<{ variants: Types.ObjectId[] }> {
       const company = new Types.ObjectId(tenant.companyId);
+      const variants: Types.ObjectId[] = [];
       const positions = [];
       const movements = [];
+      const base = Date.now();
 
-      for (let index = 0; index < 400; index += 1) {
+      // Two positions per variant — SHOP and GODOWN — which is what the unique
+      // `(company, variant, location)` index allows and what a real catalog
+      // looks like. It also makes a catalog scope resolve to twice its own size
+      // in rows, so a page cannot accidentally be the whole match set.
+      for (let index = 0; index < BULK_POSITIONS; index += 1) {
         const quantity = index % 17;
+        if (index % 2 === 0) variants.push(new Types.ObjectId());
+        const variant = variants[Math.floor(index / 2)] as Types.ObjectId;
         positions.push({
           company,
-          variant: new Types.ObjectId(),
+          variant,
           location: index % 2 === 0 ? InventoryLocation.SHOP : InventoryLocation.GODOWN,
           quantity,
           reorderPoint: index % 3 === 0 ? 5 : null,
@@ -1234,10 +1277,13 @@ describe('Inventory operations workflow (e2e)', () => {
                 : StockState.NORMAL,
           previousStockState: StockState.NORMAL,
           stateVersion: 0,
-          createdAt: new Date(),
-          updatedAt: new Date(Date.now() - index * 1000),
+          createdAt: new Date(base),
+          // 24 distinct values over 1,200 rows: fifty rows share each.
+          updatedAt: new Date(base - (index % 24) * 1000),
         });
+      }
 
+      for (let index = 0; index < BULK_MOVEMENTS; index += 1) {
         movements.push({
           company,
           variant: new Types.ObjectId(tenant.variantId),
@@ -1246,10 +1292,11 @@ describe('Inventory operations workflow (e2e)', () => {
           location: index % 2 === 0 ? InventoryLocation.SHOP : InventoryLocation.GODOWN,
           inventoryBefore: index,
           inventoryAfter: index + 1,
-          idempotencyKey: `plan-${String(index)}-${String(Date.now())}`,
+          idempotencyKey: `plan-${String(index)}-${String(base)}`,
           requestFingerprint: 'x'.repeat(16),
           performedBy: company,
-          createdAt: new Date(Date.now() - index * 60_000),
+          // 24 distinct values over 2,400 rows: a hundred rows share each.
+          createdAt: new Date(base - (index % 24) * 60_000),
         });
       }
 
@@ -1257,6 +1304,8 @@ describe('Inventory operations workflow (e2e)', () => {
         inventoryModel.collection.insertMany(positions),
         movementModel.collection.insertMany(movements),
       ]);
+
+      return { variants };
     }
 
     /*
@@ -1280,6 +1329,13 @@ describe('Inventory operations workflow (e2e)', () => {
         { updatedAt: -1, _id: -1 },
         { location: InventoryLocation.SHOP, stockState: StockState.LOW },
       ],
+      ['list, fullest first', { quantity: -1, _id: -1 }, {}],
+      [
+        'low stock, one state, emptiest first',
+        { quantity: 1, _id: 1 },
+        { stockState: StockState.LOW },
+      ],
+      ['in stock only', { updatedAt: -1, _id: -1 }, { quantity: { $gt: 0 } }],
     ];
 
     it.each(INVENTORY_PLANS)('inventory %s needs no blocking sort', async (_label, sort, extra) => {
@@ -1296,7 +1352,8 @@ describe('Inventory operations workflow (e2e)', () => {
       expect(plan.chain).not.toContain('COLLSCAN');
       // Twenty rows should cost about twenty keys. A blocking sort reads every
       // match, so this is the assertion that actually bites.
-      expect(plan.keys).toBeLessThanOrEqual(40);
+      expect(plan.keys).toBeLessThanOrEqual(2 * PAGE_SIZE);
+      expect(plan.docs).toBeLessThanOrEqual(2 * PAGE_SIZE);
     });
 
     const MOVEMENT_PLANS: [string, Record<string, 1 | -1>, Record<string, unknown>][] = [
@@ -1318,7 +1375,8 @@ describe('Inventory operations workflow (e2e)', () => {
 
       expect(plan.chain).not.toContain('SORT');
       expect(plan.chain).not.toContain('COLLSCAN');
-      expect(plan.keys).toBeLessThanOrEqual(40);
+      expect(plan.keys).toBeLessThanOrEqual(2 * PAGE_SIZE);
+      expect(plan.docs).toBeLessThanOrEqual(2 * PAGE_SIZE);
     });
 
     it('one position history needs no blocking sort', async () => {
@@ -1338,7 +1396,352 @@ describe('Inventory operations workflow (e2e)', () => {
       );
 
       expect(plan.chain).not.toContain('SORT');
-      expect(plan.keys).toBeLessThanOrEqual(40);
+      expect(plan.keys).toBeLessThanOrEqual(2 * PAGE_SIZE);
+      expect(plan.docs).toBeLessThanOrEqual(2 * PAGE_SIZE);
+    });
+
+    it('a list narrowed by search, category or brand needs no blocking sort', async () => {
+      /*
+       * ============ THE ONE THIS SUITE ORIGINALLY MISSED ============
+       * `search`, `category`, `brand` and `product` never reach the inventory
+       * query as themselves. They are resolved against the CATALOG first and
+       * arrive here as `variant: { $in: [...] }` — a shape no plan test covered,
+       * and the one path where `{ company, variant }` stopped before the sort
+       * key. Every other list was fixed; this one kept sorting in memory.
+       *
+       * The scope is deliberately larger than a page, so a blocking sort would
+       * have to FETCH more documents than it returns. That is the assertion
+       * that separates a merged index scan from a sort: both examine a similar
+       * number of keys, only one of them reads every matching document.
+       * ==============================================================
+       */
+      const tenant = await createTenant('planscope');
+      const { variants } = await seedBulk(tenant);
+      const scope = variants.slice(0, 3 * PAGE_SIZE);
+
+      const plan = await planOf(
+        inventoryModel,
+        { company: new Types.ObjectId(tenant.companyId), variant: { $in: scope } },
+        { updatedAt: -1, _id: -1 },
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.chain).not.toContain('COLLSCAN');
+      expect(plan.docs).toBeLessThanOrEqual(2 * PAGE_SIZE);
+    });
+
+    it('a catalog-scoped list sorted by quantity stays bounded by the scope', async () => {
+      /*
+       * ============ A BOUND, NOT AN ABSENCE — AND WHY ============
+       * Two narrowings at once — a catalog scope AND a quantity sort — is the
+       * one shape left where MongoDB may still sort in memory. It cannot
+       * explode the `$in` into a merge on `quantity` and honour the state
+       * filter from the same index, so on a SMALL scope it reads the matches
+       * and sorts them.
+       *
+       * That is acceptable, and the reason is the bound rather than the plan:
+       * what it sorts is the resolved variant scope, which the service caps at
+       * MAX_RESOLVED_VARIANTS. It cannot grow with the collection. Past a few
+       * hundred values the planner switches to the quantity index and stops
+       * sorting entirely — the expensive middle does not exist.
+       *
+       * So this asserts the ceiling. A plan that started reading the whole
+       * company here would break it, which is the regression worth catching;
+       * demanding no SORT at all would be demanding something MongoDB will not
+       * do and is not needed.
+       * ===========================================================
+       */
+      const tenant = await createTenant('planscopeqty');
+      const { variants } = await seedBulk(tenant);
+      const scope = variants.slice(0, 3 * PAGE_SIZE);
+
+      const plan = await planOf(
+        inventoryModel,
+        { company: new Types.ObjectId(tenant.companyId), variant: { $in: scope } },
+        { quantity: 1, _id: 1 },
+      );
+
+      // The ceiling is the scope itself: every variant asked for, at both
+      // locations. Nothing here scales with the size of the collection, which
+      // is the property that makes the residual sort acceptable.
+      const positionsInScope = scope.length * 2;
+
+      expect(plan.chain).not.toContain('COLLSCAN');
+      expect(plan.docs).toBeLessThanOrEqual(positionsInScope);
+      expect(plan.keys).toBeLessThanOrEqual(2 * positionsInScope);
+    });
+
+    it('a position history narrowed by type needs no blocking sort', async () => {
+      // The Phase 13 endpoint with its filter applied — the shape the movement
+      // history screen issues once somebody taps a type chip.
+      const tenant = await createTenant('planpostype');
+      await seedBulk(tenant);
+
+      const plan = await planOf(
+        movementModel,
+        {
+          company: new Types.ObjectId(tenant.companyId),
+          variant: new Types.ObjectId(tenant.variantId),
+          location: InventoryLocation.SHOP,
+          type: MovementType.SALE,
+        },
+        { createdAt: -1, _id: -1 },
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.chain).not.toContain('COLLSCAN');
+    });
+
+    it('a movement feed narrowed by date needs no blocking sort', async () => {
+      const tenant = await createTenant('plandate');
+      await seedBulk(tenant);
+
+      const plan = await planOf(
+        movementModel,
+        {
+          company: new Types.ObjectId(tenant.companyId),
+          createdAt: { $gte: new Date(Date.now() - 60 * 60_000) },
+        },
+        { createdAt: -1, _id: -1 },
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.chain).not.toContain('COLLSCAN');
+      expect(plan.docs).toBeLessThanOrEqual(2 * PAGE_SIZE);
+    });
+
+    it('another company cannot be reached by any of these plans', async () => {
+      // Every index in this module starts at `company`, and that is a
+      // correctness property before it is a performance one. A plan that
+      // stopped discriminating by tenant would show up here as rows.
+      const first = await createTenant('planiso1');
+      const second = await createTenant('planiso2');
+      await seedBulk(first);
+      await seedBulk(second);
+
+      const rows = await inventoryModel
+        .find({ company: new Types.ObjectId(first.companyId) })
+        .sort({ updatedAt: -1, _id: -1 })
+        .limit(BULK_POSITIONS + 10)
+        .exec();
+
+      expect(rows).toHaveLength(BULK_POSITIONS);
+      for (const row of rows) {
+        expect(row.company.toString()).toBe(first.companyId);
+      }
+    });
+  });
+
+  /* ======================================================================== */
+  /* Pagination correctness                                                   */
+  /* ======================================================================== */
+
+  describe('pagination is stable, complete and tenant-scoped', () => {
+    /*
+     * ============ WHAT THE PLAN TESTS CANNOT SEE ============
+     * The query-plan tests above prove the database is not sorting in memory.
+     * They say nothing about whether the ANSWER is right, and the two failures
+     * look nothing alike: an unstable sort is fast, indexed, and quietly shows
+     * one row twice while another never appears on any page.
+     *
+     * That is what a tiebreaker prevents, so these tests are written against
+     * data engineered to tie — a hundred and fifty rows sharing three
+     * timestamps and three quantities. On distinct values they would pass
+     * against a sort with no tiebreaker at all, and prove nothing.
+     *
+     * They walk the REAL endpoints over HTTP rather than the model, because the
+     * skip/limit arithmetic, the DTO defaults and the sort allowlist are all
+     * part of what has to be right.
+     * ========================================================
+     */
+    const ROWS = 150;
+
+    async function seedTiedPositions(tenant: Tenant): Promise<Set<string>> {
+      const company = new Types.ObjectId(tenant.companyId);
+      const base = Date.now();
+      const documents = [];
+
+      for (let index = 0; index < ROWS; index += 1) {
+        const quantity = index % 3;
+        documents.push({
+          _id: new Types.ObjectId(),
+          company,
+          variant: new Types.ObjectId(),
+          location: InventoryLocation.SHOP,
+          quantity,
+          reorderPoint: null,
+          reorderTarget: null,
+          isReorderEnabled: true,
+          stockState: quantity === 0 ? StockState.OUT_OF_STOCK : StockState.NORMAL,
+          previousStockState: StockState.NORMAL,
+          stateVersion: 0,
+          createdAt: new Date(base),
+          // Three timestamps for a hundred and fifty rows. Fifty-way ties.
+          updatedAt: new Date(base - (index % 3) * 1000),
+        });
+      }
+
+      await inventoryModel.collection.insertMany(documents);
+      return new Set(documents.map((document) => document._id.toString()));
+    }
+
+    async function seedTiedMovements(tenant: Tenant, location: InventoryLocation): Promise<void> {
+      const company = new Types.ObjectId(tenant.companyId);
+      const base = Date.now();
+      const documents = [];
+
+      for (let index = 0; index < ROWS; index += 1) {
+        documents.push({
+          company,
+          variant: new Types.ObjectId(tenant.variantId),
+          type: MovementType.PURCHASE,
+          quantity: 1,
+          location,
+          inventoryBefore: index,
+          inventoryAfter: index + 1,
+          idempotencyKey: `page-${String(index)}-${String(base)}`,
+          requestFingerprint: 'x'.repeat(16),
+          performedBy: company,
+          createdAt: new Date(base - (index % 3) * 1000),
+        });
+      }
+
+      await movementModel.collection.insertMany(documents);
+    }
+
+    /** Walks every page of a list endpoint, in order, and reports what it saw. */
+    async function walk(
+      tenant: Tenant,
+      path: string,
+      limit: number,
+      query = '',
+    ): Promise<{ ids: string[]; total: number; pages: number }> {
+      const ids: string[] = [];
+      let total = 0;
+      let pages = 0;
+
+      // Bounded so a paging bug becomes a failed assertion rather than a hang.
+      for (let page = 1; page <= 40; page += 1) {
+        const response = await authed(
+          'get',
+          `${path}?page=${String(page)}&limit=${String(limit)}${query}`,
+          tenant.admin,
+          tenant.companyId,
+        );
+        expect(response.status).toBe(200);
+
+        const data = asRecord(successData(response.body));
+        total = num(asRecord(data['meta']), 'total');
+        const rows = items(data);
+        if (rows.length > 0) pages += 1;
+
+        for (const row of rows) ids.push(str(row, 'id'));
+        if (rows.length < limit) break;
+      }
+
+      return { ids, total, pages };
+    }
+
+    it('shows every position exactly once, whatever the page size', async () => {
+      const tenant = await createTenant('page1');
+      const seeded = await seedTiedPositions(tenant);
+
+      const small = await walk(tenant, ROUTES.inventory, 10);
+      const large = await walk(tenant, ROUTES.inventory, 50);
+
+      expect(small.total).toBe(ROWS);
+      expect(small.ids).toHaveLength(ROWS);
+      // Nothing duplicated, and therefore — at this length — nothing skipped.
+      expect(new Set(small.ids).size).toBe(ROWS);
+      for (const id of small.ids) expect(seeded.has(id)).toBe(true);
+
+      // The page SIZE must not change the sequence. It does the moment the sort
+      // is ambiguous, because each page re-sorts the tied block independently.
+      expect(small.ids).toEqual(large.ids);
+      expect(small.pages).toBe(15);
+      expect(large.pages).toBe(3);
+    });
+
+    it('returns the same rows when the same page is asked for twice', async () => {
+      const tenant = await createTenant('page2');
+      await seedTiedPositions(tenant);
+
+      const first = await authed(
+        'get',
+        `${ROUTES.inventory}?page=3&limit=20`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      const second = await authed(
+        'get',
+        `${ROUTES.inventory}?page=3&limit=20`,
+        tenant.admin,
+        tenant.companyId,
+      );
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(items(successData(first.body)).map((row) => str(row, 'id'))).toEqual(
+        items(successData(second.body)).map((row) => str(row, 'id')),
+      );
+    });
+
+    it('pages deterministically when quantities tie', async () => {
+      // `quantity_asc` over three distinct quantities: without `_id` in the
+      // sort every page would be a fresh arbitrary slice of a fifty-way tie.
+      const tenant = await createTenant('page3');
+      await seedTiedPositions(tenant);
+
+      const small = await walk(tenant, ROUTES.inventory, 10, '&sort=quantity_asc');
+      const large = await walk(tenant, ROUTES.inventory, 50, '&sort=quantity_asc');
+
+      expect(small.ids).toHaveLength(ROWS);
+      expect(new Set(small.ids).size).toBe(ROWS);
+      expect(small.ids).toEqual(large.ids);
+    });
+
+    it('pages the movement feed deterministically when timestamps tie', async () => {
+      const tenant = await createTenant('page4');
+      await seedTiedMovements(tenant, InventoryLocation.SHOP);
+
+      const small = await walk(tenant, ROUTES.movements, 10);
+      const large = await walk(tenant, ROUTES.movements, 50);
+
+      expect(small.total).toBe(ROWS);
+      expect(small.ids).toHaveLength(ROWS);
+      expect(new Set(small.ids).size).toBe(ROWS);
+      expect(small.ids).toEqual(large.ids);
+    });
+
+    it("pages one position's history deterministically", async () => {
+      const tenant = await createTenant('page5');
+      const created = await stockIn(tenant, 1, InventoryLocation.SHOP);
+      const positionId = created.inventory[0]?.id ?? '';
+      await seedTiedMovements(tenant, InventoryLocation.SHOP);
+
+      const path = `${ROUTES.inventory}/${positionId}/movements`;
+      const small = await walk(tenant, path, 10);
+      const large = await walk(tenant, path, 50);
+
+      // The stock-in that created the position counts too.
+      expect(small.total).toBe(ROWS + 1);
+      expect(new Set(small.ids).size).toBe(ROWS + 1);
+      expect(small.ids).toEqual(large.ids);
+    });
+
+    it('never puts another company on a page', async () => {
+      const first = await createTenant('pageiso1');
+      const second = await createTenant('pageiso2');
+      const mine = await seedTiedPositions(first);
+      const theirs = await seedTiedPositions(second);
+
+      const walked = await walk(first, ROUTES.inventory, 10);
+
+      expect(walked.total).toBe(ROWS);
+      for (const id of walked.ids) {
+        expect(mine.has(id)).toBe(true);
+        expect(theirs.has(id)).toBe(false);
+      }
     });
   });
 

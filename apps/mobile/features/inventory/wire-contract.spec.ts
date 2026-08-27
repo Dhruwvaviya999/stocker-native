@@ -21,18 +21,50 @@
  * `PersistedStockState` and asserted the schema accepts it would pass whatever
  * the schema said, which is exactly the tautology that let this through.
  *
+ * The payloads go through the REAL transport functions rather than through a
+ * schema this file picked. `fetchInventory` and friends each choose their own
+ * schema; asserting against a schema chosen here would prove that schema
+ * correct while an endpoint quietly used a different one.
+ *
  * When a server enum gains a member, this file fails until somebody copies the
  * new string across. That is the point.
  * ==============================================================
  */
 
+jest.mock('@/lib/api', () => ({
+  ...jest.requireActual<Record<string, unknown>>('@/lib/api'),
+  apiGet: jest.fn(),
+  apiPatch: jest.fn(),
+  apiPost: jest.fn(),
+}));
+
+import { apiGet, apiPatch, apiPost } from '@/lib/api';
+
 import {
+  fetchInventory,
+  fetchInventoryDetail,
+  fetchLowStock,
+  fetchVariantPositions,
+  stockAdjust,
+  stockIn,
+  stockTransfer,
+  updateReorderSettings,
+} from './api';
+import {
+  ATTENTION_STOCK_STATES,
+  EMPTY_INVENTORY_FILTERS,
+  INVENTORY_SORTS,
   inventoryLocationSchema,
   inventorySchema,
   movementReferenceTypeSchema,
   movementTypeSchema,
   persistedStockStateSchema,
+  STOCK_STATES,
 } from './types';
+
+const mockGet = apiGet as jest.MockedFunction<typeof apiGet>;
+const mockPatch = apiPatch as jest.MockedFunction<typeof apiPatch>;
+const mockPost = apiPost as jest.MockedFunction<typeof apiPost>;
 
 /*
  * From `apps/api/src/modules/inventory/enums/stock-state.enum.ts`.
@@ -58,6 +90,90 @@ const SERVER_MOVEMENT_TYPES = [
 
 const SERVER_MOVEMENT_REFERENCE_TYPES = ['PURCHASE', 'SALE'] as const;
 
+/*
+ * From `apps/api/src/modules/inventory/dto/inventory-request.dto.ts`. These are
+ * the REQUEST side and they are lowercase — a different vocabulary from the
+ * persisted state above, and deliberately so: `in_stock` and `attention` are
+ * questions a caller asks, not states a position can be in.
+ *
+ * They belong in this file for the same reason the response values do. Sending
+ * `LOW` where the server's `StockStateFilter` expects `low` is the mirror image
+ * of the Phase 12 defect, equally invisible to a mocked screen test, and it
+ * would come back as a validation error on a filter chip.
+ */
+const SERVER_STOCK_STATE_FILTERS = ['in_stock', 'low', 'attention', 'out'] as const;
+const SERVER_INVENTORY_SORTS = ['recent', 'oldest', 'quantity_asc', 'quantity_desc'] as const;
+
+/** The lowercase spellings that shipped in Phase 12, kept as rejection cases. */
+const PHASE_12_WRONG = ['normal', 'low', 'out_of_stock'] as const;
+
+/* -------------------------------------------------------------------------- */
+/* Server-shaped payloads                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * One position exactly as the API writes it.
+ *
+ * Copied from a response body captured during the Phase 13 walkthrough against
+ * a live API, with ids shortened. `stockState` is a plain `string` so a wrong
+ * value is a RUNTIME failure rather than a compile error — a fixture typed as
+ * `PersistedStockState` could not express the payload this file exists to
+ * reject.
+ */
+function serverPosition(stockState: string, overrides: Record<string, unknown> = {}): unknown {
+  return {
+    id: '68af1a2b3c4d5e6f70819200',
+    location: 'SHOP',
+    quantity: 13,
+    product: {
+      productId: '68af1a2b3c4d5e6f70819100',
+      articleNo: 'P13-1787814314379',
+      articleName: 'Nike Air Max',
+      variantId: '68af1a2b3c4d5e6f70819101',
+      sku: 'P13-1787814314379-9-BLACK',
+      size: '9',
+      color: 'Black',
+    },
+    updatedAt: '2026-08-27T07:05:14.379Z',
+    stockState,
+    reorderPoint: 15,
+    reorderTarget: 40,
+    isReorderEnabled: true,
+    suggestedReplenishment: 27,
+    ...overrides,
+  };
+}
+
+function serverMovement(): unknown {
+  return {
+    id: '68af1a2b3c4d5e6f70819300',
+    type: 'ADJUSTMENT',
+    quantity: -2,
+    location: 'SHOP',
+    inventoryBefore: 15,
+    inventoryAfter: 13,
+    reason: 'Cycle count',
+    idempotencyKey: 'walkthrough-adjust-0001',
+    performedBy: { id: '68af1a2b3c4d5e6f70819001', name: 'Priya' },
+    createdAt: '2026-08-27T07:05:14.379Z',
+    product: null,
+  };
+}
+
+function serverPage(items: unknown[]): unknown {
+  return {
+    items,
+    meta: { page: 1, limit: 20, total: items.length, totalPages: 1, hasMore: false },
+  };
+}
+
+const LIST_QUERY = { ...EMPTY_INVENTORY_FILTERS, page: 1, limit: 20 };
+const LOW_STOCK_QUERY = { page: 1, limit: 20, state: null, location: null, search: '' };
+
+/* -------------------------------------------------------------------------- */
+/* The vocabulary itself                                                      */
+/* -------------------------------------------------------------------------- */
+
 describe('stock state', () => {
   it.each(SERVER_STOCK_STATES)('accepts %s, exactly as the server sends it', (value) => {
     expect(persistedStockStateSchema.parse(value)).toBe(value);
@@ -66,7 +182,7 @@ describe('stock state', () => {
   it('rejects the lowercase spelling that shipped in Phase 12', () => {
     // Not pedantry: silently accepting both would put two vocabularies in the
     // app and let a comparison against the wrong one look correct.
-    for (const wrong of ['normal', 'low', 'out_of_stock']) {
+    for (const wrong of PHASE_12_WRONG) {
       expect(persistedStockStateSchema.safeParse(wrong).success).toBe(false);
     }
   });
@@ -99,35 +215,199 @@ describe('movement type', () => {
   });
 });
 
-describe('a whole inventory position, as the server actually sends one', () => {
-  /*
-   * Copied from a real response body captured during the Phase 13 walkthrough
-   * against a live API, with ids shortened. Parsing THIS is the assertion —
-   * a fixture written from the client's own types would prove nothing.
-   */
-  const WIRE_PAYLOAD = {
-    id: '68af1a2b3c4d5e6f70819200',
-    location: 'SHOP',
-    quantity: 13,
-    product: {
-      productId: '68af1a2b3c4d5e6f70819100',
-      articleNo: 'P13-1787814314379',
-      articleName: 'Nike Air Max',
-      variantId: '68af1a2b3c4d5e6f70819101',
-      sku: 'P13-1787814314379-9-BLACK',
-      size: '9',
-      color: 'Black',
-    },
-    updatedAt: '2026-08-27T07:05:14.379Z',
-    stockState: 'LOW',
-    reorderPoint: 15,
-    reorderTarget: 40,
-    isReorderEnabled: true,
-    suggestedReplenishment: 27,
-  };
+describe('the request side, which is a contract too', () => {
+  it('sends the stock-state FILTER in the server’s lowercase vocabulary', () => {
+    expect([...STOCK_STATES]).toEqual([...SERVER_STOCK_STATE_FILTERS]);
+  });
 
+  it('sends sort keys the server’s allowlist recognises', () => {
+    expect([...INVENTORY_SORTS]).toEqual([...SERVER_INVENTORY_SORTS]);
+  });
+
+  it('sends the low-stock `state` parameter in the PERSISTED vocabulary', () => {
+    /*
+     * The one place the two vocabularies meet. `GET /inventory/low-stock`
+     * validates its `state` against `ATTENTION_STATES` — the persisted enum,
+     * uppercase — while `GET /inventory` validates `stockState` against the
+     * lowercase filter enum. Two parameters, two vocabularies, one screen away
+     * from each other.
+     */
+    expect([...ATTENTION_STOCK_STATES]).toEqual(['LOW', 'OUT_OF_STOCK']);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Every response that carries a stock state                                  */
+/* -------------------------------------------------------------------------- */
+
+describe('every endpoint that returns a stock state parses the real thing', () => {
+  /*
+   * One endpoint proving it parses proves nothing about the others: they do not
+   * share a schema by accident, they share it by choice, and a choice can be
+   * changed one endpoint at a time. So each is driven here, at each of the
+   * three states.
+   */
+  describe.each(SERVER_STOCK_STATES)('with stockState "%s"', (state) => {
+    it('GET /inventory', async () => {
+      mockGet.mockResolvedValueOnce(serverPage([serverPosition(state)]));
+
+      const page = await fetchInventory(LIST_QUERY);
+
+      expect(page.items[0]?.stockState).toBe(state);
+      expect(page.meta.total).toBe(1);
+    });
+
+    it('GET /inventory/low-stock', async () => {
+      mockGet.mockResolvedValueOnce(serverPage([serverPosition(state)]));
+
+      const page = await fetchLowStock(LOW_STOCK_QUERY);
+
+      expect(page.items[0]?.stockState).toBe(state);
+    });
+
+    it('GET /inventory/variants/:id/positions', async () => {
+      mockGet.mockResolvedValueOnce([
+        serverPosition(state),
+        serverPosition(state, { id: '68af1a2b3c4d5e6f70819201', location: 'GODOWN' }),
+      ]);
+
+      const positions = await fetchVariantPositions('68af1a2b3c4d5e6f70819101');
+
+      expect(positions.map((position) => position.stockState)).toEqual([state, state]);
+    });
+
+    it('GET /inventory/:id', async () => {
+      mockGet.mockResolvedValueOnce({
+        inventory: serverPosition(state),
+        recentMovements: [serverMovement()],
+      });
+
+      const detail = await fetchInventoryDetail('68af1a2b3c4d5e6f70819200');
+
+      expect(detail.inventory.stockState).toBe(state);
+      expect(detail.recentMovements).toHaveLength(1);
+    });
+
+    it('PATCH /inventory/:id/reorder-settings', async () => {
+      mockPatch.mockResolvedValueOnce({
+        inventory: serverPosition(state),
+        recentMovements: [],
+      });
+
+      const detail = await updateReorderSettings('68af1a2b3c4d5e6f70819200', {
+        reorderPoint: 15,
+      });
+
+      expect(detail.inventory.stockState).toBe(state);
+    });
+
+    it('POST /inventory/stock-in', async () => {
+      mockPost.mockResolvedValueOnce({
+        inventory: [serverPosition(state)],
+        movements: [serverMovement()],
+        replayed: false,
+      });
+
+      const result = await stockIn({
+        variant: '68af1a2b3c4d5e6f70819101',
+        location: 'SHOP',
+        quantity: 5,
+        idempotencyKey: 'wire-contract-in-0001',
+      });
+
+      expect(result.inventory[0]?.stockState).toBe(state);
+      expect(result.replayed).toBe(false);
+    });
+
+    it('POST /inventory/adjustments', async () => {
+      mockPost.mockResolvedValueOnce({
+        inventory: [serverPosition(state)],
+        movements: [serverMovement()],
+        replayed: false,
+      });
+
+      const result = await stockAdjust({
+        variant: '68af1a2b3c4d5e6f70819101',
+        location: 'SHOP',
+        physicalQuantity: 13,
+        reason: 'Cycle count',
+        idempotencyKey: 'wire-contract-adjust-0001',
+      });
+
+      expect(result.inventory[0]?.stockState).toBe(state);
+    });
+
+    it('POST /inventory/transfers, which answers with BOTH positions', async () => {
+      mockPost.mockResolvedValueOnce({
+        inventory: [
+          serverPosition(state),
+          serverPosition(state, { id: '68af1a2b3c4d5e6f70819201', location: 'GODOWN' }),
+        ],
+        movements: [serverMovement(), serverMovement()],
+        replayed: false,
+      });
+
+      const result = await stockTransfer({
+        variant: '68af1a2b3c4d5e6f70819101',
+        fromLocation: 'SHOP',
+        toLocation: 'GODOWN',
+        quantity: 5,
+        idempotencyKey: 'wire-contract-transfer-0001',
+      });
+
+      expect(result.inventory.map((position) => position.stockState)).toEqual([state, state]);
+    });
+  });
+});
+
+describe('the lowercase spelling is refused wherever it appears', () => {
+  /*
+   * Strictness has to survive the CONTAINERS. A schema that rejects a bare
+   * `'low'` but is reached through an array, a page envelope or a mutation
+   * result that happens to be lenient would still let the wrong vocabulary in.
+   */
+  it.each(PHASE_12_WRONG)('GET /inventory refuses "%s"', async (wrong) => {
+    mockGet.mockResolvedValueOnce(serverPage([serverPosition(wrong)]));
+
+    await expect(fetchInventory(LIST_QUERY)).rejects.toThrow();
+  });
+
+  it.each(PHASE_12_WRONG)('GET /inventory/low-stock refuses "%s"', async (wrong) => {
+    mockGet.mockResolvedValueOnce(serverPage([serverPosition(wrong)]));
+
+    await expect(fetchLowStock(LOW_STOCK_QUERY)).rejects.toThrow();
+  });
+
+  it.each(PHASE_12_WRONG)('GET /inventory/:id refuses "%s"', async (wrong) => {
+    mockGet.mockResolvedValueOnce({
+      inventory: serverPosition(wrong),
+      recentMovements: [],
+    });
+
+    await expect(fetchInventoryDetail('68af1a2b3c4d5e6f70819200')).rejects.toThrow();
+  });
+
+  it.each(PHASE_12_WRONG)('a stock operation refuses "%s"', async (wrong) => {
+    mockPost.mockResolvedValueOnce({
+      inventory: [serverPosition(wrong)],
+      movements: [serverMovement()],
+      replayed: false,
+    });
+
+    await expect(
+      stockIn({
+        variant: '68af1a2b3c4d5e6f70819101',
+        location: 'SHOP',
+        quantity: 5,
+        idempotencyKey: 'wire-contract-in-0002',
+      }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('a whole inventory position, as the server actually sends one', () => {
   it('parses', () => {
-    const parsed = inventorySchema.parse(WIRE_PAYLOAD);
+    const parsed = inventorySchema.parse(serverPosition('LOW'));
 
     expect(parsed.stockState).toBe('LOW');
     expect(parsed.reorderPoint).toBe(15);
@@ -138,8 +418,14 @@ describe('a whole inventory position, as the server actually sends one', () => {
     // The reorder fields default rather than being required, so a persisted
     // cache entry from an earlier build renders as "nothing configured" instead
     // of blanking the screen.
-    const { stockState, reorderPoint, reorderTarget, isReorderEnabled, suggestedReplenishment, ...legacy } =
-      WIRE_PAYLOAD;
+    const {
+      stockState,
+      reorderPoint,
+      reorderTarget,
+      isReorderEnabled,
+      suggestedReplenishment,
+      ...legacy
+    } = serverPosition('LOW') as Record<string, unknown>;
     void stockState;
     void reorderPoint;
     void reorderTarget;

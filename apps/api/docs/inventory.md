@@ -366,7 +366,7 @@ pnpm --filter @stocker/api sync:indexes
 |---|---|---|
 | `inventory` | `{company, variant, location}` **unique** | the integrity rule; the upsert every mutation performs |
 | | `{company, location, updatedAt:-1, _id:-1}` | the location filter, in list order |
-| | `{company, variant}` | "where is this variant?" |
+| | `{company, variant, updatedAt:-1, _id:-1}` | "where is this variant?" AND the list narrowed by search, category or brand |
 | | `{company, updatedAt:-1, _id:-1}` | default list order |
 | | `{company, quantity, _id}` | quantity sort, in/out-of-stock filter |
 | | `{company, stockState, updatedAt:-1, _id:-1}` | the low-stock screen and the dashboard counts (Phase 12) |
@@ -410,6 +410,54 @@ scanning the same index backwards, so one index covers both.
 `inventory-operations.e2e.spec.ts` asserts the plans: no `SORT` stage, no
 `COLLSCAN`, and at most forty keys examined for twenty rows. That is the test
 that would have caught this.
+
+### The one the first sweep missed
+
+`search`, `category`, `brand` and `product` never reach this module as
+themselves. They are resolved against the CATALOG first and arrive as
+`variant: { $in: [...] }` — a shape the original plan tests did not cover,
+because they only asked for lists with no catalog filter. `{company, variant}`
+stopped before the sort key, so that one path kept sorting in memory after every
+other list had been fixed.
+
+Extending it to `{company, variant, updatedAt:-1, _id:-1}` lets MongoDB explode a
+bounded `$in` into one scan per variant and merge them in order — a `SORT_MERGE`,
+which is not a blocking sort:
+
+| Scope | Before | After |
+| --- | --- | --- |
+| 30 variants | `SORT`, 61 keys, **60 documents fetched** | `SORT_MERGE`, 43 keys, 20 fetched |
+| 200 variants | `IXSCAN` on `updatedAt`, 296 keys, **296 fetched** | `SORT_MERGE`, 219 keys, 20 fetched |
+
+Past roughly two hundred values MongoDB stops exploding the `$in` and scans
+`{company, updatedAt, _id}` instead, filtering as it goes — still no blocking
+sort. The scope is capped at `MAX_RESOLVED_VARIANTS` regardless.
+
+That index is not new. `{company, variant}` was a prefix of the unique
+`{company, variant, location}` above it and served nothing that index did not;
+extending it costs two keys and removes a redundancy.
+
+### What is deliberately still allowed to sort
+
+A catalog scope AND a quantity sort together — `?search=x&sort=quantity_asc`, or
+the low-stock screen with a search term — can still sort in memory. MongoDB
+cannot merge on `quantity` while honouring the state filter from the same index,
+so on a small scope it reads the matches and sorts them.
+
+The reason that is acceptable is the BOUND, not the plan: what it sorts is the
+resolved variant scope, capped at `MAX_RESOLVED_VARIANTS` and independent of how
+large the collection grows. Past a few hundred values the planner switches to the
+quantity index and stops sorting at all, so the expensive middle does not exist.
+The e2e suite asserts that ceiling rather than pretending the sort is absent.
+
+### Pagination
+
+Offset pagination — `skip`/`limit` — so page N costs N × limit index keys to
+reach. Measured on 20,000 movements: page 1 is 20 keys, page 751 is 15,020 and
+110ms. That is inherent to offset paging rather than a defect in these indexes,
+and fixing it means a keyset cursor, which is a different API. The exact `total`
+in every page envelope has the same shape of cost: counting 5,000 positions
+examines 5,000 index keys.
 
 ## Search
 
