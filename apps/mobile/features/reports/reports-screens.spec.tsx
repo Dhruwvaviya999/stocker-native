@@ -111,6 +111,11 @@ const INVENTORY_SUMMARY = {
   ],
   zeroStockPositions: 0,
   variantsWithStock: 3,
+  // Phase 12 reorder health. The transport is mocked here, so the schema's
+  // defaults never run — the fixture has to carry them itself.
+  lowStockPositions: 1,
+  outOfStockPositions: 0,
+  reorderPolicyPositions: 3,
 };
 
 const PRODUCT_KPI = {
@@ -609,9 +614,40 @@ describe('InventoryReportScreen', () => {
     signedIn(MANAGER);
     await renderWithProviders(<InventoryReportScreen />);
 
-    expect(await screen.findByText('194')).toBeTruthy();
-    expect(screen.getByText('56')).toBeTruthy();
-    expect(screen.getByText('250')).toBeTruthy();
+    // Per-location positions AND units, from the server's own aggregation. The
+    // bar above shows the shape; somebody planning a stock take needs numbers.
+    expect(await screen.findByText('2 positions · 194 units')).toBeTruthy();
+    expect(screen.getByText('2 positions · 56 units')).toBeTruthy();
+    // 194 + 56. The total is the server's, not a sum computed on screen, and it
+    // legitimately appears twice — in the distribution bar and as a KPI.
+    expect(screen.getAllByText('250').length).toBeGreaterThan(0);
+  });
+
+  it('offers the two attention figures as a way into the low-stock list', async () => {
+    // Every other figure on this screen reports a state; these two are a
+    // to-do list, so they are the only ones that navigate.
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    // Awaited on a figure, not on the section title: the title renders while
+    // the summary is still loading, so anchoring there would assert against a
+    // grid that has not arrived yet.
+    expect(await screen.findByText('Watching 3')).toBeTruthy();
+    expect(screen.getByText('Low stock')).toBeTruthy();
+    expect(screen.getByText('Out of stock')).toBeTruthy();
+  });
+
+  it('says when nothing is being watched, rather than showing a reassuring zero', async () => {
+    signedIn(MANAGER);
+    api.fetchInventorySummary.mockResolvedValue({
+      ...INVENTORY_SUMMARY,
+      lowStockPositions: 0,
+      reorderPolicyPositions: 0,
+    });
+
+    await renderWithProviders(<InventoryReportScreen />);
+
+    expect(await screen.findByText('No reorder points set')).toBeTruthy();
   });
 
   it('counts a transfer once rather than at both ends', async () => {

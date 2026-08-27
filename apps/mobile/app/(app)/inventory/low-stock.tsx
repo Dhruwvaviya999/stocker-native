@@ -30,7 +30,7 @@ import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 
-const STATE_OPTIONS: readonly PersistedStockState[] = ['low', 'out_of_stock'];
+const STATE_OPTIONS: readonly PersistedStockState[] = ['LOW', 'OUT_OF_STOCK'];
 
 interface ChipProps {
   label: string;

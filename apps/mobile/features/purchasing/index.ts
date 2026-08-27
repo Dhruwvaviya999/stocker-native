@@ -36,7 +36,10 @@ export type {
 } from './api';
 
 export { PurchaseOrderForm } from './purchase-order-form';
-export type { PurchaseOrderFormProps } from './purchase-order-form';
+export type {
+  PurchaseOrderFormProps,
+  PurchaseOrderSeedLine,
+} from './purchase-order-form';
 
 export { PurchaseCard } from './purchase-card';
 export type { PurchaseCardProps } from './purchase-card';

@@ -1,23 +1,28 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
 import { ErrorState, LoadingState, RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { unknownResultAdvice } from '@/lib/api';
+import { normalizeError, unknownResultAdvice } from '@/lib/api';
 import { useMutationGate } from '@/lib/network';
 import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
 
 import { LocationChips } from './location-chips';
+import { StockStateBadge } from './stock-state-badge';
 import { formatDelta, MOVEMENT_TYPE_LABEL, movementLocationLabel } from './movement-display';
 import {
   OPERATION_CONFIG,
   predictQuantity,
   type OperationKind,
 } from './operation-config';
-import { getStockErrorMessage, isDefinitelyUnapplied } from './stock-errors';
+import {
+  getStockErrorMessage,
+  isDefinitelyUnapplied,
+  parseStockCountConflict,
+} from './stock-errors';
 import {
   useIdempotencyKey,
   useStockAdjust,
@@ -113,6 +118,32 @@ export function StockOperationForm({
    * accepting a tap it would have to disown later — see `useMutationGate`.
    */
   const gate = useMutationGate();
+
+  /*
+   * A refused count, with the figures needed to review it. Null for every other
+   * kind of failure, which falls through to the ordinary error panel below.
+   */
+  const countConflict = useMemo(
+    () => (mutation.error === null ? null : parseStockCountConflict(normalizeError(mutation.error))),
+    [mutation.error],
+  );
+
+  /**
+   * Fetches the current quantity and clears the refused count.
+   *
+   * `mutation.reset()` matters as much as the refetch: leaving the error in
+   * place would keep the review panel on screen next to figures it no longer
+   * describes, which is a worse lie than the stale count it was reporting.
+   *
+   * The idempotency key is NOT regenerated. The refused request never applied
+   * anything — a 409 is decided before any write — so the key is still unspent,
+   * and holding it means a genuine retry after a lost response is still safe.
+   */
+  const onReload = useCallback(async () => {
+    mutation.reset();
+    setQuantityText('');
+    await positionsQuery.refetch();
+  }, [mutation, positionsQuery]);
 
   /*
    * Two taps inside one React batch both see `isPending === false`, so the
@@ -262,14 +293,46 @@ export function StockOperationForm({
           <Text variant="label" weight="semibold" tone="muted">
             RESULTING STOCK
           </Text>
-          {submitted.inventory.map((position) => (
-            <View key={position.id} className="flex-row items-center justify-between">
-              <Text variant="body">{LOCATION_LABEL[position.location]}</Text>
-              <Text variant="body" weight="semibold">
-                {position.quantity}
-              </Text>
-            </View>
-          ))}
+          {submitted.inventory.map((position) => {
+            /*
+             * The BEFORE figure comes from the movement that touched this
+             * location, not from what the screen was showing when the form
+             * opened. Those can differ — somebody else may have sold one
+             * meanwhile — and the ledger's figure is the one that is true.
+             */
+            const leg = submitted.movements.find(
+              (movement) => movement.location === position.location,
+            );
+
+            return (
+              <View key={position.id} className="gap-1">
+                <View className="flex-row items-center justify-between">
+                  <Text variant="body">{LOCATION_LABEL[position.location]}</Text>
+                  <View className="flex-row items-baseline gap-1.5">
+                    {leg === undefined ? null : (
+                      <Text variant="bodySm" tone="subtle">
+                        {leg.inventoryBefore} →
+                      </Text>
+                    )}
+                    <Text variant="title" weight="semibold">
+                      {position.quantity}
+                    </Text>
+                  </View>
+                </View>
+
+                {/*
+                  The state AFTER, from the server. This is how somebody learns
+                  that the sale they just recorded took the shelf below its
+                  reorder point — at the moment they can still act on it, rather
+                  than when a notification arrives later.
+                */}
+                <StockStateBadge
+                  state={position.stockState}
+                  muted={!position.isReorderEnabled}
+                />
+              </View>
+            );
+          })}
         </Card>
 
         <Card padding="md" className="gap-3">
@@ -445,7 +508,71 @@ export function StockOperationForm({
         </Text>
       )}
 
-      {mutation.isError ? (
+      {/*
+        ================== THE STALE-COUNT REVIEW ==================
+        A count refused because the shelf moved underneath it is NOT a failure
+        to report and dismiss. The number the person physically counted is
+        still perfectly good; only the premise it was taken against has
+        changed.
+
+        So all three figures are laid out side by side and the person decides.
+        There is deliberately NO "apply anyway" button: overwriting a newer
+        quantity with a count taken before it is exactly the silent data loss
+        the compare-and-set exists to prevent. Reloading re-seeds the form with
+        the current figure, and re-submitting is then an honest, informed act.
+        ============================================================
+      */}
+      {countConflict === null ? null : (
+        <Card padding="md" className="gap-3">
+          <Text variant="body" weight="semibold" tone="destructive">
+            Stock changed while you were counting
+          </Text>
+
+          {/*
+            Each row is ONE accessible element rather than two. A screen reader
+            walking "Shown when you started", "12", "Current stock", "8" makes
+            the listener hold four fragments and pair them up; "Shown when you
+            started: 12" is the sentence a person would actually say.
+          */}
+          <View className="gap-1.5">
+            {(
+              [
+                ['Shown when you started', countConflict.expected, 'medium'],
+                ['Current stock', countConflict.current, 'semibold'],
+                ['You counted', countConflict.counted, 'semibold'],
+              ] as const
+            ).map(([label, value, weight]) => (
+              <View
+                key={label}
+                accessible
+                accessibilityLabel={`${label}: ${String(value)}`}
+                className="flex-row justify-between"
+              >
+                <Text variant="bodySm" tone="muted">
+                  {label}
+                </Text>
+                <Text variant="bodySm" weight={weight}>
+                  {value}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <Text variant="caption" tone="muted">
+            Nothing was changed. Reload to count against the current figure, or go
+            back and check the shelf again.
+          </Text>
+
+          <Button
+            label="Reload current stock"
+            variant="secondary"
+            onPress={() => { void onReload(); }}
+            accessibilityHint="Fetches the current quantity and clears this count"
+          />
+        </Card>
+      )}
+
+      {mutation.isError && countConflict === null ? (
         isDefinitelyUnapplied(mutation.error) ? (
           <Card padding="md" className="gap-1">
             <Text variant="bodySm" tone="destructive" weight="semibold">

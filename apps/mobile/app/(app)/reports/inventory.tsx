@@ -168,11 +168,58 @@ export default function InventoryReportScreen() {
                   detail="Variant × location rows"
                 />
                 <KpiCard
+                  label="Total units"
+                  value={formatCount(current.totalUnits)}
+                  detail="Everything on hand"
+                />
+                {/*
+                  ============ THE TWO THAT LEAD SOMEWHERE ============
+                  Every other figure on this screen reports a state. These two
+                  are a to-do list, so they are the only ones that navigate —
+                  straight into the low-stock view, already filtered.
+                  ====================================================
+                */}
+                <KpiCard
+                  label="Low stock"
+                  value={formatCount(current.lowStockPositions)}
+                  detail={
+                    current.reorderPolicyPositions === 0
+                      ? 'No reorder points set'
+                      : `Watching ${formatCount(current.reorderPolicyPositions)}`
+                  }
+                  onPress={() => router.push('/inventory/low-stock')}
+                />
+                <KpiCard
+                  label="Out of stock"
+                  value={formatCount(current.outOfStockPositions)}
+                  detail="Nothing on the shelf"
+                  onPress={() => router.push('/inventory/low-stock')}
+                />
+                <KpiCard
                   label="At zero"
                   value={formatCount(current.zeroStockPositions)}
                   detail="Stocked before, empty now"
                 />
               </KpiGrid>
+
+              {/*
+                Per-location totals, from the server's own aggregation. The bar
+                above shows the SHAPE; a person planning a stock take needs the
+                numbers.
+              */}
+              <View className="gap-1.5">
+                {current.byLocation.map((row) => (
+                  <View key={row.location} className="flex-row justify-between">
+                    <Text variant="bodySm" tone="muted">
+                      {LOCATION_LABEL[row.location]}
+                    </Text>
+                    <Text variant="bodySm" weight="medium">
+                      {formatCount(row.positions)} position
+                      {row.positions === 1 ? '' : 's'} · {formatCount(row.units)} units
+                    </Text>
+                  </View>
+                ))}
+              </View>
               {/* Said explicitly, because "3 at zero" and "12 with stock" look
                   contradictory until you know they count different things. */}
               <Text variant="caption" tone="subtle">

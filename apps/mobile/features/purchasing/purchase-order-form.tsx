@@ -43,9 +43,36 @@ interface DraftLine {
   unitPrice: string;
 }
 
+/**
+ * One line to seed a NEW order with.
+ *
+ * ============ WHERE THIS COMES FROM, AND WHAT IT IS NOT ============
+ * The low-stock screens hand this over so somebody who has just seen "4 left,
+ * reorder at 20" does not have to search the catalog for the thing they are
+ * looking at. It is a starting point, nothing more:
+ *
+ *   - the order is still a DRAFT and still has to be submitted deliberately
+ *   - NO supplier is chosen; there is no authoritative preferred supplier in
+ *     the model, and guessing one would put a name on a commitment nobody made
+ *   - the quantity is the Phase 12 suggestion, and is editable like any other
+ *
+ * Ignored entirely when editing an existing order — an order already has its
+ * lines, and seeding one over them would be destroying somebody's work.
+ * ==================================================================
+ */
+export interface PurchaseOrderSeedLine {
+  variantId: string;
+  label: string;
+  subLabel: string;
+  /** Empty string when nothing sensible can be suggested. */
+  quantity: string;
+}
+
 export interface PurchaseOrderFormProps {
   /** Absent when creating. */
   order?: PurchaseOrderDetail;
+  /** Prefills the first line on a NEW order. See `PurchaseOrderSeedLine`. */
+  seedLine?: PurchaseOrderSeedLine;
   submitLabel: string;
   submitting: boolean;
   errorMessage: string | null;
@@ -53,8 +80,17 @@ export interface PurchaseOrderFormProps {
   onCancel: () => void;
 }
 
-function initialLines(order: PurchaseOrderDetail | undefined): DraftLine[] {
-  if (order === undefined) return [];
+function initialLines(
+  order: PurchaseOrderDetail | undefined,
+  seed: PurchaseOrderSeedLine | undefined,
+): DraftLine[] {
+  if (order === undefined) {
+    // The seed only ever applies to a new order, and only when it names a
+    // variant — a line with no variant could not be submitted anyway.
+    return seed === undefined || seed.variantId === ''
+      ? []
+      : [{ ...seed, unitPrice: '' }];
+  }
 
   return order.items.map((item) => ({
     variantId: item.variant?.variantId ?? '',
@@ -89,6 +125,7 @@ function initialLines(order: PurchaseOrderDetail | undefined): DraftLine[] {
  */
 export function PurchaseOrderForm({
   order,
+  seedLine,
   submitLabel,
   submitting,
   errorMessage,
@@ -99,7 +136,7 @@ export function PurchaseOrderForm({
 
   const [supplierId, setSupplierId] = useState<string | null>(order?.supplier?.id ?? null);
   const [supplierName, setSupplierName] = useState<string | null>(order?.supplier?.name ?? null);
-  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(order));
+  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(order, seedLine));
   const [reference, setReference] = useState(order?.supplierReference ?? '');
   const [notes, setNotes] = useState(order?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);

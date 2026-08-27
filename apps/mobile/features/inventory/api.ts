@@ -125,6 +125,45 @@ export async function fetchInventoryDetail(id: string, options?: RequestOptions)
   return inventoryDetailSchema.parse(payload);
 }
 
+/**
+ * One position's own history, paginated (Phase 13).
+ *
+ * ============ NOT THE SAME AS `fetchMovements` WITH FILTERS ============
+ * The variant and location come from the POSITION ID in the URL, so this
+ * cannot be pointed at another position by a query parameter — and the id is
+ * what gets authorised, so a position in another company 404s before any
+ * movement is read.
+ *
+ * It is also the only history that RECONCILES with a quantity: replay these
+ * entries in order and `inventoryBefore -> inventoryAfter` chains from zero to
+ * exactly the number shown above them. A variant-wide feed interleaves two
+ * locations and chains against neither.
+ *
+ * The cost is that a transfer appears here as ONE leg, because its other leg
+ * belongs to the other position. That leg names its counterpart — "Shop →
+ * Godown" — so it still reads correctly; it simply cannot be grouped into a
+ * pair, and `groupMovements` renders it alone rather than hiding it.
+ * ======================================================================
+ */
+export async function fetchPositionMovements(
+  inventoryId: string,
+  query: MovementPageQuery,
+  options?: RequestOptions,
+): Promise<Page<Movement>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}/${inventoryId}/movements${queryString({
+      page: query.page,
+      limit: query.limit,
+      type: query.type,
+      from: query.from,
+      to: query.to,
+      sort: query.sort,
+    })}`,
+    options,
+  );
+  return paginated(movementSchema).parse(payload);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Low stock (Phase 12)                                                       */
 /* -------------------------------------------------------------------------- */

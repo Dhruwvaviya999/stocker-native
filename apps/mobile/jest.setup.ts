@@ -8,6 +8,28 @@
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 
+import { configure as configureTestingLibrary } from '@testing-library/react-native';
+
+/**
+ * How long `findBy*` and `waitFor` are allowed to wait.
+ *
+ * ============ WHY THE DEFAULT IS NOT ENOUGH ============
+ * The library's default is one second, which is generous for a query that
+ * resolves immediately and marginal for a screen suite sharing a machine with
+ * two other Jest workers, a MongoDB replica set and whatever else is running.
+ *
+ * When it is exceeded the failure names a perfectly correct assertion and
+ * points at code with nothing wrong with it — and it lands on a different suite
+ * each run. That is the worst kind of failing test, because it teaches people
+ * to re-run rather than to read.
+ *
+ * Five seconds does not hide a real hang: a query that never resolves still
+ * fails, five seconds later, with the same message. It only stops a slow
+ * machine being reported as a broken app.
+ * ======================================================
+ */
+configureTestingLibrary({ asyncUtilTimeout: 5000 });
+
 /**
  * The reliability singletons are required LAZILY, inside `beforeEach`.
  *

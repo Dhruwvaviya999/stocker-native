@@ -123,7 +123,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
       color: 'Black',
     },
     updatedAt: '2026-08-24T09:00:00.000Z',
-    stockState: 'low',
+    stockState: 'LOW',
     reorderPoint: 10,
     reorderTarget: 50,
     isReorderEnabled: true,
@@ -353,8 +353,10 @@ describe('LowStockScreen', () => {
     fireEvent.press(screen.getByLabelText('Out of stock'));
 
     await waitFor(() => {
+      // UPPERCASE, exactly as the server's `StockState` enum spells it. See
+      // `wire-contract.spec.ts` for why this is asserted as a literal.
       expect(inventoryApi.fetchLowStock).toHaveBeenLastCalledWith(
-        expect.objectContaining({ state: 'out_of_stock' }),
+        expect.objectContaining({ state: 'OUT_OF_STOCK' }),
         expect.anything(),
       );
     });

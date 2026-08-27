@@ -32,6 +32,7 @@ import {
   fetchInventoryDetail,
   fetchLowStock,
   fetchMovements,
+  fetchPositionMovements,
   fetchVariantPositions,
   stockAdjust,
   stockIn,
@@ -273,6 +274,46 @@ export function useVariantPositions(
     staleTime: 0,
     refetchOnMount: 'always',
   });
+}
+
+/**
+ * One position's own history, paginated (Phase 13).
+ *
+ * A SEPARATE HOOK from `useMovementList` rather than a parameter on it, because
+ * the two answer different questions and must not share a cache entry: this one
+ * is "what happened to this shelf", and its entries chain from zero to the
+ * quantity shown above them.
+ */
+export function usePositionMovements(
+  inventoryId: string | undefined,
+  filters: MovementFilters,
+): MovementListResult {
+  const companyId = useActiveCompanyId();
+
+  const query = useInfiniteQuery({
+    queryKey: inventoryKeys.positionMovements(companyId ?? 'none', inventoryId ?? 'none', filters),
+    queryFn: ({ pageParam, signal }) =>
+      fetchPositionMovements(
+        inventoryId ?? '',
+        { ...filters, page: pageParam, limit: MOVEMENT_PAGE_SIZE },
+        { signal },
+      ),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: Page<Movement>) =>
+      lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
+    enabled: companyId !== null && inventoryId !== undefined && inventoryId !== '',
+  });
+
+  const movements = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+
+  return {
+    movements,
+    total: query.data?.pages[0]?.meta.total ?? 0,
+    query: query as UseInfiniteQueryResult<unknown, Error>,
+  };
 }
 
 /* -------------------------------------------------------------------------- */

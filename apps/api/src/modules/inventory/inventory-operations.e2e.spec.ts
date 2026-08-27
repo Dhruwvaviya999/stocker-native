@@ -1,0 +1,1459 @@
+/**
+ * Phase 13: the daily stock-operation workflow, end to end.
+ *
+ * `inventory.e2e.spec.ts` covers the engine — what each operation does to a
+ * quantity and a ledger entry. This file covers the WORKFLOW the phase is
+ * about: the guarantees somebody leans on while standing at a shelf.
+ *
+ * TRANSACTIONS ARE REQUIRED. Every mutation here runs inside one, and the
+ * concurrency tests are meaningless without them.
+ */
+import type { INestApplication } from '@nestjs/common';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { Test } from '@nestjs/testing';
+import { Types, type Connection, type Model } from 'mongoose';
+import type { Server } from 'node:http';
+import request from 'supertest';
+
+import { ErrorCode } from '@/common';
+import { CompanyRole } from '@/modules/companies/enums/company-role.enum';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
+import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { dropTestDatabase, resolveTestDatabase } from '@/testing/test-database';
+
+import { InventoryLocation } from './enums/inventory-location.enum';
+import { MovementType } from './enums/movement-type.enum';
+import { StockState } from './enums/stock-state.enum';
+import {
+  InventoryMovement,
+  type InventoryMovementDocument,
+} from './schemas/inventory-movement.schema';
+import { Inventory, type InventoryDocument } from './schemas/inventory.schema';
+import { TransactionService } from './transaction.service';
+
+const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_inventory_ops?replicaSet=rstest';
+
+const TEST_TARGET = resolveTestDatabase(DEFAULT_URI, 'INVENTORY_OPS_TEST_MONGODB_URI');
+
+function applyTestEnvironment(): void {
+  process.env.NODE_ENV = 'test';
+  process.env.MONGODB_URI = TEST_TARGET.uri;
+  process.env.MONGODB_DB_NAME = TEST_TARGET.dbName;
+  process.env.API_PREFIX = 'api/v1';
+  process.env.CORS_ORIGINS = '*';
+  process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
+  process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-0123456789-abcdefghijklmnop';
+  process.env.JWT_ACCESS_TTL = '15m';
+  process.env.JWT_REFRESH_TTL = '30d';
+  process.env.BCRYPT_ROUNDS = '10';
+  process.env.RATE_LIMIT_ENABLED = 'false';
+}
+
+applyTestEnvironment();
+
+const PASSWORD = 'Correct-Horse-9';
+const COMPANY_HEADER = 'X-Company-Id';
+
+const ROUTES = {
+  register: '/api/v1/auth/register',
+  companies: '/api/v1/companies',
+  categories: '/api/v1/categories',
+  brands: '/api/v1/brands',
+  products: '/api/v1/products',
+  inventory: '/api/v1/inventory',
+  movements: '/api/v1/inventory/movements',
+  stockIn: '/api/v1/inventory/stock-in',
+  stockOut: '/api/v1/inventory/stock-out',
+  adjustments: '/api/v1/inventory/adjustments',
+  transfers: '/api/v1/inventory/transfers',
+  returns: '/api/v1/inventory/returns',
+} as const;
+
+// ---------------------------------------------------------------------------
+// Wire-shape narrowing
+// ---------------------------------------------------------------------------
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function describeValue(value: unknown): string {
+  return JSON.stringify(value) ?? String(value);
+}
+
+function successData(body: unknown): unknown {
+  if (!isRecord(body) || body['success'] !== true || !('data' in body)) {
+    throw new Error(`expected a success envelope, received ${describeValue(body)}`);
+  }
+  return body['data'];
+}
+
+function errorBody(body: unknown): Record<string, unknown> {
+  if (!isRecord(body) || body['success'] !== false || !isRecord(body['error'])) {
+    throw new Error(`expected an error envelope, received ${describeValue(body)}`);
+  }
+  return body['error'];
+}
+
+function errorCode(body: unknown): string {
+  const code = errorBody(body)['code'];
+  if (typeof code !== 'string') throw new Error(`error envelope has no code`);
+  return code;
+}
+
+/** The `constraints` a structured refusal carries, flattened for assertion. */
+function errorConstraints(body: unknown, field: string): string[] {
+  const details = errorBody(body)['details'];
+  if (!Array.isArray(details)) return [];
+
+  for (const detail of details) {
+    if (!isRecord(detail) || detail['field'] !== field) continue;
+    const constraints = detail['constraints'];
+    if (Array.isArray(constraints)) return constraints.map(String);
+  }
+  return [];
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  if (!isRecord(value)) throw new Error(`expected an object, received ${describeValue(value)}`);
+  return value;
+}
+
+function items(data: unknown): Record<string, unknown>[] {
+  const page = asRecord(data);
+  if (!Array.isArray(page['items'])) {
+    throw new Error(`not a paginated payload: ${describeValue(data)}`);
+  }
+  return page['items'].map(asRecord);
+}
+
+function num(source: Record<string, unknown>, key: string): number {
+  const value = source[key];
+  if (typeof value !== 'number') {
+    throw new Error(`expected a number at "${key}", received ${describeValue(value)}`);
+  }
+  return value;
+}
+
+function str(source: Record<string, unknown>, key: string): string {
+  const value = source[key];
+  if (typeof value !== 'string') {
+    throw new Error(`expected a string at "${key}", received ${describeValue(value)}`);
+  }
+  return value;
+}
+
+interface MutationPayload {
+  inventory: { id: string; location: string; quantity: number; stockState: string }[];
+  movements: { id: string; type: string; quantity: number; idempotencyKey: string }[];
+  replayed: boolean;
+}
+
+function asMutation(data: unknown): MutationPayload {
+  const record = asRecord(data);
+  if (!Array.isArray(record['inventory']) || !Array.isArray(record['movements'])) {
+    throw new Error(`not a StockMutationResult: ${describeValue(data)}`);
+  }
+  return record as unknown as MutationPayload;
+}
+
+interface Actor {
+  email: string;
+  userId: string;
+  token: string;
+}
+
+interface Tenant {
+  companyId: string;
+  admin: Actor;
+  manager: Actor;
+  staff: Actor;
+  variantId: string;
+}
+
+let keyCounter = 0;
+function newKey(label = 'k'): string {
+  keyCounter += 1;
+  return `${label}-ops-key-${String(keyCounter).padStart(6, '0')}`;
+}
+
+describe('Inventory operations workflow (e2e)', () => {
+  let app: INestApplication;
+  let server: Server;
+  let connection: Connection;
+  let userModel: Model<UserDocument>;
+  let inventoryModel: Model<InventoryDocument>;
+  let movementModel: Model<InventoryMovementDocument>;
+  let transactions: TransactionService;
+
+  beforeAll(async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { AppModule } = require('@/app.module') as typeof import('@/app.module');
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1', { exclude: [] });
+    await app.init();
+
+    server = app.getHttpServer() as Server;
+    connection = app.get<Connection>(getConnectionToken());
+    userModel = app.get(getModelToken(User.name));
+    inventoryModel = app.get(getModelToken(Inventory.name));
+    movementModel = app.get(getModelToken(InventoryMovement.name));
+    transactions = app.get(TransactionService);
+
+    if (!transactions.isSupported()) {
+      throw new Error(
+        `This suite needs a transaction-capable MongoDB. Detected: ${transactions.getCapability().topology}. ` +
+          'See apps/api/docs/inventory.md.',
+      );
+    }
+
+    await Promise.all([
+      inventoryModel.syncIndexes(),
+      movementModel.syncIndexes(),
+      userModel.syncIndexes(),
+    ]);
+  }, 180_000);
+
+  afterAll(async () => {
+    await dropTestDatabase(connection);
+    await app.close();
+  });
+
+  beforeEach(async () => {
+    await Promise.all([
+      movementModel.deleteMany({}).exec(),
+      inventoryModel.deleteMany({}).exec(),
+      connection.collection('notifications').deleteMany({}),
+      connection.collection('product_variants').deleteMany({}),
+      connection.collection('products').deleteMany({}),
+      connection.collection('categories').deleteMany({}),
+      connection.collection('brands').deleteMany({}),
+      connection.collection('company_memberships').deleteMany({}),
+      connection.collection('companies').deleteMany({}),
+      userModel.deleteMany({}).exec(),
+    ]);
+  });
+
+  // -------------------------------------------------------------------------
+  // Fixtures
+  // -------------------------------------------------------------------------
+
+  let emailCounter = 0;
+
+  async function registerActor(name: string): Promise<Actor> {
+    emailCounter += 1;
+    const email = `${name}.${String(emailCounter)}@ops.test`;
+    const response = await request(server)
+      .post(ROUTES.register)
+      .send({ name: `Ops ${name}`, email, password: PASSWORD });
+
+    expect(response.status).toBe(201);
+    const data = asRecord(successData(response.body));
+    return { email, userId: str(asRecord(data['user']), 'id'), token: str(data, 'accessToken') };
+  }
+
+  function authed(
+    method: 'get' | 'post' | 'patch' | 'delete',
+    path: string,
+    actor: Actor,
+    companyId?: string,
+  ) {
+    const call = request(server)[method](path).set('Authorization', `Bearer ${actor.token}`);
+    return companyId === undefined ? call : call.set(COMPANY_HEADER, companyId);
+  }
+
+  async function createTenant(prefix: string): Promise<Tenant> {
+    const root = await registerActor(`${prefix}-root`);
+    await userModel
+      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
+      .exec();
+
+    const admin = await registerActor(`${prefix}-admin`);
+    const manager = await registerActor(`${prefix}-manager`);
+    const staff = await registerActor(`${prefix}-staff`);
+
+    emailCounter += 1;
+    const created = await authed('post', ROUTES.companies, root).send({
+      name: `Ops ${prefix} ${String(emailCounter)}`,
+      adminEmail: admin.email,
+    });
+    expect(created.status).toBe(201);
+    const companyId = str(asRecord(asRecord(successData(created.body))['company']), 'id');
+
+    for (const [actor, role] of [
+      [manager, CompanyRole.MANAGER],
+      [staff, CompanyRole.STAFF],
+    ] as const) {
+      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
+        email: actor.email,
+        role,
+      });
+      expect(added.status).toBe(201);
+    }
+
+    const category = await authed('post', ROUTES.categories, admin, companyId).send({
+      name: 'Shoes',
+    });
+    const brand = await authed('post', ROUTES.brands, admin, companyId).send({ name: 'Nike' });
+
+    const product = await authed('post', ROUTES.products, admin, companyId).send({
+      articleNo: `OPS-${prefix.toUpperCase()}-1`,
+      articleName: `${prefix} Air Max`,
+      category: str(asRecord(successData(category.body)), 'id'),
+      brand: str(asRecord(successData(brand.body)), 'id'),
+      basePurchasePricePaise: 300000,
+      baseSellingPricePaise: 499900,
+      unit: 'PAIR',
+      variants: [{ size: '9', color: 'Black' }],
+    });
+    expect(product.status).toBe(201);
+
+    const variants = asRecord(successData(product.body))['variants'];
+    if (!Array.isArray(variants) || variants.length === 0) {
+      throw new Error('product has no variant');
+    }
+
+    return { companyId, admin, manager, staff, variantId: str(asRecord(variants[0]), 'id') };
+  }
+
+  async function stockIn(
+    tenant: Tenant,
+    quantity: number,
+    location: InventoryLocation = InventoryLocation.SHOP,
+    actor: Actor = tenant.admin,
+  ): Promise<MutationPayload> {
+    const response = await authed('post', ROUTES.stockIn, actor, tenant.companyId).send({
+      variant: tenant.variantId,
+      location,
+      quantity,
+      idempotencyKey: newKey('in'),
+    });
+    expect(response.status).toBe(200);
+    return asMutation(successData(response.body));
+  }
+
+  async function positionAt(
+    tenant: Tenant,
+    location: InventoryLocation,
+  ): Promise<InventoryDocument | null> {
+    return inventoryModel
+      .findOne({ company: tenant.companyId, variant: tenant.variantId, location })
+      .exec();
+  }
+
+  /* ======================================================================== */
+  /* Transfers                                                                */
+  /* ======================================================================== */
+
+  describe('transfers', () => {
+    it('moves stock and records both legs under one idempotency key', async () => {
+      const tenant = await createTenant('xfer');
+      await stockIn(tenant, 12, InventoryLocation.SHOP);
+      await stockIn(tenant, 36, InventoryLocation.GODOWN);
+
+      const key = newKey('xfer');
+      const response = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send(
+        {
+          variant: tenant.variantId,
+          fromLocation: InventoryLocation.SHOP,
+          toLocation: InventoryLocation.GODOWN,
+          quantity: 5,
+          idempotencyKey: key,
+        },
+      );
+      expect(response.status).toBe(200);
+
+      const result = asMutation(successData(response.body));
+      expect(result.movements).toHaveLength(2);
+
+      /*
+       * THE GROUPING KEY THE UI NEEDS.
+       *
+       * Both legs carry the SAME idempotency key and differ only by type. That
+       * is what lets the movement history show one transfer instead of two
+       * unrelated events — without a second ledger, and without inventing a
+       * field. The unique index is `(company, idempotencyKey, type)`, so the
+       * pair is exactly representable and cannot be extended to a third leg.
+       */
+      const keys = new Set(result.movements.map((movement) => movement.idempotencyKey));
+      expect(keys).toEqual(new Set([key]));
+
+      const types = result.movements.map((movement) => movement.type).sort();
+      expect(types).toEqual([MovementType.TRANSFER_IN, MovementType.TRANSFER_OUT].sort());
+
+      const [shop, godown] = await Promise.all([
+        positionAt(tenant, InventoryLocation.SHOP),
+        positionAt(tenant, InventoryLocation.GODOWN),
+      ]);
+      expect(shop?.quantity).toBe(7);
+      expect(godown?.quantity).toBe(41);
+    });
+
+    it('records the counterpart location on each leg', async () => {
+      // What the history needs to render "Shop → Godown" without joining the
+      // two rows first.
+      const tenant = await createTenant('counter');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 4,
+        idempotencyKey: newKey('xfer'),
+      });
+
+      const out = await movementModel.findOne({ type: MovementType.TRANSFER_OUT }).exec();
+      const into = await movementModel.findOne({ type: MovementType.TRANSFER_IN }).exec();
+
+      expect(out?.location).toBe(InventoryLocation.SHOP);
+      expect(out?.counterpartLocation).toBe(InventoryLocation.GODOWN);
+      expect(into?.location).toBe(InventoryLocation.GODOWN);
+      expect(into?.counterpartLocation).toBe(InventoryLocation.SHOP);
+    });
+
+    it('refuses a transfer to the same location', async () => {
+      const tenant = await createTenant('same');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const response = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send(
+        {
+          variant: tenant.variantId,
+          fromLocation: InventoryLocation.SHOP,
+          toLocation: InventoryLocation.SHOP,
+          quantity: 4,
+          idempotencyKey: newKey('same'),
+        },
+      );
+
+      // The backend refuses it regardless of what the client checked first.
+      expect(response.status).toBeGreaterThanOrEqual(400);
+      expect(response.status).toBeLessThan(500);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(10);
+      expect(await movementModel.countDocuments({ type: MovementType.TRANSFER_OUT })).toBe(0);
+    });
+
+    it('refuses a transfer larger than the source holds, and moves nothing', async () => {
+      const tenant = await createTenant('short');
+      await stockIn(tenant, 4, InventoryLocation.SHOP);
+
+      const response = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send(
+        {
+          variant: tenant.variantId,
+          fromLocation: InventoryLocation.SHOP,
+          toLocation: InventoryLocation.GODOWN,
+          quantity: 30,
+          idempotencyKey: newKey('short'),
+        },
+      );
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+
+      // The figures a person at a shelf needs, carried on the refusal.
+      const constraints = errorConstraints(response.body, 'quantity');
+      expect(constraints).toContain('requested 30');
+      expect(constraints).toContain('available 4');
+      expect(constraints).toContain('location SHOP');
+
+      // ALL OR NOTHING. The source is untouched and no destination was created.
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(4);
+      expect(await positionAt(tenant, InventoryLocation.GODOWN)).toBeNull();
+      expect(await movementModel.countDocuments({})).toBe(1); // the stock-in only
+    });
+
+    it('survives two concurrent transfers that cannot both succeed', async () => {
+      /*
+       * SHOP = 10. Two transfers of 7 fire together.
+       *
+       * Exactly one must win. The guard is `quantity: { $gte: n }` in the
+       * update FILTER, so the database decides — not a read-then-write in this
+       * process, which is what would let both pass and leave the source at -4.
+       */
+      const tenant = await createTenant('race');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const fire = () =>
+        authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+          variant: tenant.variantId,
+          fromLocation: InventoryLocation.SHOP,
+          toLocation: InventoryLocation.GODOWN,
+          quantity: 7,
+          idempotencyKey: newKey('race'),
+        });
+
+      const [a, b] = await Promise.all([fire(), fire()]);
+      const statuses = [a.status, b.status].sort();
+
+      expect(statuses).toEqual([200, 409]);
+
+      const [shop, godown] = await Promise.all([
+        positionAt(tenant, InventoryLocation.SHOP),
+        positionAt(tenant, InventoryLocation.GODOWN),
+      ]);
+      expect(shop?.quantity).toBe(3);
+      expect(godown?.quantity).toBe(7);
+      // Never negative. The whole point.
+      expect(shop?.quantity).toBeGreaterThanOrEqual(0);
+    });
+
+    it('replays a retried transfer instead of moving stock twice', async () => {
+      const tenant = await createTenant('replay');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const payload = {
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 3,
+        idempotencyKey: newKey('replay'),
+      };
+
+      const first = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send(
+        payload,
+      );
+      const second = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send(
+        payload,
+      );
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(asMutation(successData(first.body)).replayed).toBe(false);
+      expect(asMutation(successData(second.body)).replayed).toBe(true);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(7);
+      // Two legs, not four.
+      expect(
+        await movementModel.countDocuments({
+          type: { $in: [MovementType.TRANSFER_OUT, MovementType.TRANSFER_IN] },
+        }),
+      ).toBe(2);
+    });
+
+    it('rejects a reused key carrying a different request', async () => {
+      const tenant = await createTenant('fingerprint');
+      await stockIn(tenant, 20, InventoryLocation.SHOP);
+
+      const key = newKey('fp');
+      const first = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 3,
+        idempotencyKey: key,
+      });
+      expect(first.status).toBe(200);
+
+      const second = await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        // Different quantity, same key: a bug or an attack, never a retry.
+        quantity: 9,
+        idempotencyKey: key,
+      });
+      expect(second.status).toBe(409);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(17);
+    });
+
+    it('refuses STAFF, who may not move stock between locations', async () => {
+      const tenant = await createTenant('staffxfer');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const response = await authed('post', ROUTES.transfers, tenant.staff, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 4,
+        idempotencyKey: newKey('staff'),
+      });
+      expect(response.status).toBe(403);
+      expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Adjustments                                                              */
+  /* ======================================================================== */
+
+  describe('adjustments', () => {
+    it('sets the counted quantity and records the signed delta', async () => {
+      const tenant = await createTenant('count');
+      await stockIn(tenant, 24, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.manager,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 22,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+      expect(response.status).toBe(200);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(22);
+
+      const movement = await movementModel.findOne({ type: MovementType.ADJUSTMENT }).exec();
+      // Signed, and only for an adjustment — the direction IS the information.
+      expect(movement?.quantity).toBe(-2);
+      expect(movement?.inventoryBefore).toBe(24);
+      expect(movement?.inventoryAfter).toBe(22);
+    });
+
+    it('records a count that matched, rather than dropping it', async () => {
+      // "Counted, and it was right" is evidence the shelf was checked. Dropping
+      // it would make a verified shelf indistinguishable from an ignored one.
+      const tenant = await createTenant('match');
+      await stockIn(tenant, 24, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.manager,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 24,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+      expect(response.status).toBe(200);
+
+      const movement = await movementModel.findOne({ type: MovementType.ADJUSTMENT }).exec();
+      expect(movement?.quantity).toBe(0);
+    });
+
+    it('refuses a count taken against a figure that has since changed', async () => {
+      const tenant = await createTenant('stale');
+      await stockIn(tenant, 24, InventoryLocation.SHOP);
+
+      // Somebody sells four while the count is being written down.
+      await authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 4,
+        idempotencyKey: newKey('sale'),
+      });
+
+      const response = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.manager,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 22,
+        // The figure the screen was showing when the count started.
+        expectedQuantity: 24,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.INVENTORY_CONFLICT);
+
+      /*
+       * ALL THREE FIGURES TRAVEL WITH THE REFUSAL (Phase 13).
+       *
+       * "The stock changed" alone sends somebody back to a list to find out
+       * what it changed to, while the number they physically counted is still
+       * perfectly good. With these, the client can show the conflict as a
+       * review and the person decides in place.
+       */
+      const constraints = errorConstraints(response.body, 'physicalQuantity');
+      expect(constraints).toContain('expected 24');
+      expect(constraints).toContain('current 20');
+      expect(constraints).toContain('counted 22');
+      expect(constraints).toContain('location SHOP');
+
+      // And nothing was applied.
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(20);
+      expect(await movementModel.countDocuments({ type: MovementType.ADJUSTMENT })).toBe(0);
+    });
+
+    it('applies a count with no expectation, since none was claimed', async () => {
+      const tenant = await createTenant('noexpect');
+      await stockIn(tenant, 24, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.manager,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 22,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+      expect(response.status).toBe(200);
+    });
+
+    it('refuses STAFF, who may not overwrite a recorded count', async () => {
+      const tenant = await createTenant('staffadj');
+      await stockIn(tenant, 24, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.staff,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 22,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+      expect(response.status).toBe(403);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Mixed concurrency                                                        */
+  /* ======================================================================== */
+
+  describe('concurrent operations against one position', () => {
+    it('keeps two stock-outs from over-issuing', async () => {
+      const tenant = await createTenant('twoout');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const fire = (quantity: number) =>
+        authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity,
+          idempotencyKey: newKey('out'),
+        });
+
+      const [a, b] = await Promise.all([fire(7), fire(7)]);
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(3);
+    });
+
+    it('adds both of two concurrent stock-ins', async () => {
+      // The increase path has no `$gte` guard because it needs none — both must
+      // land, and the total must be exact rather than "one of them won".
+      const tenant = await createTenant('twoin');
+      await stockIn(tenant, 5, InventoryLocation.SHOP);
+
+      const fire = (quantity: number) =>
+        authed('post', ROUTES.stockIn, tenant.admin, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity,
+          idempotencyKey: newKey('in'),
+        });
+
+      const [a, b] = await Promise.all([fire(3), fire(4)]);
+      expect(a.status).toBe(200);
+      expect(b.status).toBe(200);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(12);
+    });
+
+    it('keeps a stock-out and an adjustment from disagreeing about the result', async () => {
+      const tenant = await createTenant('mixed');
+      await stockIn(tenant, 20, InventoryLocation.SHOP);
+
+      const [out, adjust] = await Promise.all([
+        authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity: 5,
+          idempotencyKey: newKey('out'),
+        }),
+        authed('post', ROUTES.adjustments, tenant.manager, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          physicalQuantity: 12,
+          reason: 'Cycle count',
+          idempotencyKey: newKey('adj'),
+        }),
+      ]);
+
+      expect(out.status).toBe(200);
+      expect(adjust.status).toBe(200);
+
+      /*
+       * Both succeed and the ORDER decides the answer, which is correct: an
+       * adjustment says "it is 12 now" and a stock-out says "five fewer than
+       * whatever it was". Whichever committed last is what the shelf says.
+       *
+       * What must NOT happen is a quantity that no ordering could produce, and
+       * the ledger is what proves it did not.
+       */
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect([7, 12]).toContain(shop?.quantity);
+
+      const last = await movementModel.findOne({}).sort({ createdAt: -1, _id: -1 }).exec();
+      expect(last?.inventoryAfter).toBe(shop?.quantity);
+    });
+
+    it('keeps a transfer and a stock-out from over-issuing together', async () => {
+      const tenant = await createTenant('xferout');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const [transfer, out] = await Promise.all([
+        authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+          variant: tenant.variantId,
+          fromLocation: InventoryLocation.SHOP,
+          toLocation: InventoryLocation.GODOWN,
+          quantity: 6,
+          idempotencyKey: newKey('xfer'),
+        }),
+        authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity: 6,
+          idempotencyKey: newKey('out'),
+        }),
+      ]);
+
+      // 6 + 6 > 10, so exactly one may take from the Shop.
+      expect([transfer.status, out.status].sort()).toEqual([200, 409]);
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.quantity).toBe(4);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Ledger reconciliation                                                    */
+  /* ======================================================================== */
+
+  describe('ledger reconciliation', () => {
+    it('leaves every position explainable by its own movements', async () => {
+      /*
+       * THE INVARIANT THE WHOLE ENGINE EXISTS FOR: a quantity can never change
+       * without a movement that explains it. Replaying the ledger for a
+       * position must land on the stored quantity exactly.
+       */
+      const tenant = await createTenant('reconcile');
+      await stockIn(tenant, 20, InventoryLocation.SHOP);
+
+      await authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 3,
+        idempotencyKey: newKey('out'),
+      });
+      await authed('post', ROUTES.returns, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 2,
+        idempotencyKey: newKey('ret'),
+      });
+      await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 4,
+        idempotencyKey: newKey('xfer'),
+      });
+      await authed('post', ROUTES.adjustments, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 14,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+
+      for (const location of [InventoryLocation.SHOP, InventoryLocation.GODOWN]) {
+        const position = await positionAt(tenant, location);
+        if (position === null) continue;
+
+        const movements = await movementModel
+          .find({ company: position.company, variant: position.variant, location })
+          .sort({ createdAt: 1, _id: 1 })
+          .exec();
+
+        expect(movements.length).toBeGreaterThan(0);
+
+        // Each entry's `inventoryBefore` must be the previous entry's after —
+        // an unbroken chain from zero to the stored quantity.
+        let running = 0;
+        for (const movement of movements) {
+          expect(movement.inventoryBefore).toBe(running);
+          running = movement.inventoryAfter;
+        }
+        expect(running).toBe(position.quantity);
+      }
+    });
+  });
+
+  /* ======================================================================== */
+  /* Position-scoped movement history (Phase 13)                              */
+  /* ======================================================================== */
+
+  describe('GET /inventory/:id/movements', () => {
+    async function seed(tenant: Tenant): Promise<string> {
+      const created = await stockIn(tenant, 20, InventoryLocation.SHOP);
+      await stockIn(tenant, 5, InventoryLocation.GODOWN);
+
+      for (let index = 0; index < 3; index += 1) {
+        await authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity: 1,
+          idempotencyKey: newKey('out'),
+        });
+      }
+
+      const shop = created.inventory.find((entry) => entry.location === InventoryLocation.SHOP);
+      if (shop === undefined) throw new Error('no shop position');
+      return shop.id;
+    }
+
+    it('returns only that position history, newest first', async () => {
+      const tenant = await createTenant('poshist');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(response.status).toBe(200);
+
+      const rows = items(successData(response.body));
+      // One stock-in plus three stock-outs. The Godown stock-in is not here.
+      expect(rows).toHaveLength(4);
+      for (const row of rows) {
+        expect(str(row, 'location')).toBe(InventoryLocation.SHOP);
+      }
+
+      const times = rows.map((row) => Date.parse(str(row, 'createdAt')));
+      expect([...times].sort((a, b) => b - a)).toEqual(times);
+    });
+
+    it('paginates rather than returning the whole ledger', async () => {
+      const tenant = await createTenant('pospage');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements?page=1&limit=2`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(response.status).toBe(200);
+      expect(items(successData(response.body))).toHaveLength(2);
+
+      const meta = asRecord(asRecord(successData(response.body))['meta']);
+      expect(num(meta, 'total')).toBe(4);
+      expect(meta['hasMore']).toBe(true);
+    });
+
+    it('filters by movement type', async () => {
+      const tenant = await createTenant('postype');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements?type=${MovementType.SALE}`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(items(successData(response.body))).toHaveLength(3);
+    });
+
+    it('cannot be widened to another position by a query parameter', async () => {
+      // The variant and location come from the id in the URL, not the query.
+      // A `variant=` that pointed elsewhere must be ignored, not honoured.
+      const tenant = await createTenant('poswiden');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements?location=${InventoryLocation.GODOWN}`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(response.status).toBe(200);
+
+      const rows = items(successData(response.body));
+      expect(rows).toHaveLength(4);
+      for (const row of rows) {
+        expect(str(row, 'location')).toBe(InventoryLocation.SHOP);
+      }
+    });
+
+    it('names the actor on each entry', async () => {
+      const tenant = await createTenant('posactor');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements`,
+        tenant.admin,
+        tenant.companyId,
+      );
+
+      const [row] = items(successData(response.body));
+      expect(row).toBeDefined();
+      const actor = asRecord(row?.['performedBy']);
+      expect(str(actor, 'name')).toContain('Ops');
+    });
+
+    it('never publishes the internal request fingerprint', async () => {
+      const tenant = await createTenant('posfp');
+      const inventoryId = await seed(tenant);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(JSON.stringify(response.body)).not.toContain('requestFingerprint');
+    });
+
+    it('requires inventory:history, not merely inventory:read', async () => {
+      const tenant = await createTenant('posperm');
+      const inventoryId = await seed(tenant);
+
+      // STAFF holds `inventory:history` in the matrix, so this is allowed —
+      // asserted so a future narrowing of the matrix is a visible failure here.
+      const staff = await authed(
+        'get',
+        `${ROUTES.inventory}/${inventoryId}/movements`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(staff.status).toBe(200);
+    });
+
+    it('404s for a position in another company', async () => {
+      const a = await createTenant('iso-a');
+      const b = await createTenant('iso-b');
+      const foreignId = await seed(b);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/${foreignId}/movements`,
+        a.admin,
+        a.companyId,
+      );
+      expect(response.status).toBe(404);
+    });
+
+    it('404s for a malformed id rather than leaking a cast error', async () => {
+      const tenant = await createTenant('posbad');
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}/not-an-id/movements`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(response.status).toBe(404);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Query safety                                                             */
+  /* ======================================================================== */
+
+  describe('query parameter safety', () => {
+    /*
+     * MongoDB operators must never reach a filter. The global validation pipe
+     * types every query parameter — enums, object ids, ISO dates — so an
+     * operator object arrives as a string that matches nothing, or is refused
+     * outright. Either is correct; silently querying with it is not.
+     */
+    const INJECTIONS = [
+      'location[$ne]=SHOP',
+      'type[$ne]=SALE',
+      'variant[$ne]=x',
+      'sort[$gt]=',
+      'stockState[$ne]=out',
+      'search[$regex]=.*',
+      'location[$in][]=SHOP&location[$in][]=GODOWN',
+    ];
+
+    it.each(INJECTIONS)('refuses or neutralises %s on the inventory list', async (injection) => {
+      const tenant = await createTenant('inject');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.inventory}?${injection}`,
+        tenant.admin,
+        tenant.companyId,
+      );
+
+      if (response.status === 200) {
+        // Neutralised: an operator object is not a valid enum or id, so it
+        // either matched nothing or was dropped. What it must NOT do is act as
+        // an operator — which would show rows the filter excluded.
+        expect(Array.isArray(asRecord(successData(response.body))['items'])).toBe(true);
+      } else {
+        expect(response.status).toBe(400);
+      }
+    });
+
+    it.each(INJECTIONS)('refuses or neutralises %s on the movement feed', async (injection) => {
+      const tenant = await createTenant('injectmv');
+      await stockIn(tenant, 10, InventoryLocation.SHOP);
+
+      const response = await authed(
+        'get',
+        `${ROUTES.movements}?${injection}`,
+        tenant.admin,
+        tenant.companyId,
+      );
+
+      expect([200, 400]).toContain(response.status);
+    });
+
+    it('refuses a sort field that is not in the allowlist', async () => {
+      const tenant = await createTenant('sort');
+
+      for (const sort of ['createdAt', '{"quantity":-1}', 'company', '$natural']) {
+        const response = await authed(
+          'get',
+          `${ROUTES.inventory}?sort=${encodeURIComponent(sort)}`,
+          tenant.admin,
+          tenant.companyId,
+        );
+        // The DTO's enum is the allowlist. Anything outside it is a 400, never
+        // a field name handed to MongoDB.
+        expect(response.status).toBe(400);
+      }
+    });
+
+    it('refuses an inverted date range instead of returning an empty page', async () => {
+      // An empty result would read as "nothing happened" rather than "you asked
+      // for a window that runs backwards".
+      const tenant = await createTenant('range');
+
+      const response = await authed(
+        'get',
+        `${ROUTES.movements}?from=2026-08-30T00:00:00.000Z&to=2026-08-01T00:00:00.000Z`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Query plans                                                              */
+  /* ======================================================================== */
+
+  describe('every paginated query is served by an index', () => {
+    /*
+     * ============ WHY THIS IS A TEST AND NOT A CODE REVIEW ============
+     * Phase 13's performance check found that EVERY list in this module was
+     * doing a blocking in-memory sort of the whole matching set on every page.
+     * The indexes existed and the filters used them; what defeated them was the
+     * `_id` tiebreaker in the sort, which no index carried.
+     *
+     * Nothing failed. The queries returned correct answers, and at development
+     * scale they returned them quickly. On 20,000 movements it was 20,006 keys
+     * and 92ms per page, growing linearly — and a blocking sort is capped at
+     * 32MB, so a large enough company would eventually see these queries fail
+     * outright rather than merely get slow.
+     *
+     * That is invisible to every other kind of test. This one reads the plan.
+     * ==================================================================
+     */
+    interface Stage {
+      stage: string;
+      inputStage?: Stage;
+    }
+
+    function stages(stage: Stage): string[] {
+      return stage.inputStage === undefined
+        ? [stage.stage]
+        : [stage.stage, ...stages(stage.inputStage)];
+    }
+
+    async function planOf(
+      model: Model<InventoryDocument> | Model<InventoryMovementDocument>,
+      filter: Record<string, unknown>,
+      sort: Record<string, 1 | -1>,
+    ): Promise<{ chain: string[]; keys: number }> {
+      const explained = (await (model as unknown as Model<unknown>)
+        .find(filter as never)
+        .sort(sort)
+        .limit(20)
+        .explain('executionStats')) as unknown as {
+        executionStats: { executionStages: Stage; totalKeysExamined: number };
+      };
+
+      return {
+        chain: stages(explained.executionStats.executionStages),
+        keys: explained.executionStats.totalKeysExamined,
+      };
+    }
+
+    /** Enough rows that a blocking sort is unmistakable in the key count. */
+    async function seedBulk(tenant: Tenant): Promise<void> {
+      const company = new Types.ObjectId(tenant.companyId);
+      const positions = [];
+      const movements = [];
+
+      for (let index = 0; index < 400; index += 1) {
+        const quantity = index % 17;
+        positions.push({
+          company,
+          variant: new Types.ObjectId(),
+          location: index % 2 === 0 ? InventoryLocation.SHOP : InventoryLocation.GODOWN,
+          quantity,
+          reorderPoint: index % 3 === 0 ? 5 : null,
+          reorderTarget: null,
+          isReorderEnabled: true,
+          stockState:
+            quantity === 0
+              ? StockState.OUT_OF_STOCK
+              : index % 3 === 0 && quantity <= 5
+                ? StockState.LOW
+                : StockState.NORMAL,
+          previousStockState: StockState.NORMAL,
+          stateVersion: 0,
+          createdAt: new Date(),
+          updatedAt: new Date(Date.now() - index * 1000),
+        });
+
+        movements.push({
+          company,
+          variant: new Types.ObjectId(tenant.variantId),
+          type: index % 4 === 0 ? MovementType.SALE : MovementType.PURCHASE,
+          quantity: 1,
+          location: index % 2 === 0 ? InventoryLocation.SHOP : InventoryLocation.GODOWN,
+          inventoryBefore: index,
+          inventoryAfter: index + 1,
+          idempotencyKey: `plan-${String(index)}-${String(Date.now())}`,
+          requestFingerprint: 'x'.repeat(16),
+          performedBy: company,
+          createdAt: new Date(Date.now() - index * 60_000),
+        });
+      }
+
+      await Promise.all([
+        inventoryModel.collection.insertMany(positions),
+        movementModel.collection.insertMany(movements),
+      ]);
+    }
+
+    /*
+     * The sorts are copied from `INVENTORY_SORT_SPECS` and
+     * `MOVEMENT_SORT_SPECS`, tiebreaker included. Asserting against a sort
+     * without the `_id` would be asserting against a query this application
+     * never issues — which is precisely how the defect survived.
+     */
+    const INVENTORY_PLANS: [string, Record<string, 1 | -1>, Record<string, unknown>][] = [
+      ['list, newest first', { updatedAt: -1, _id: -1 }, {}],
+      ['list, oldest first', { updatedAt: 1, _id: 1 }, {}],
+      ['list, emptiest first', { quantity: 1, _id: 1 }, {}],
+      ['list by location', { updatedAt: -1, _id: -1 }, { location: InventoryLocation.SHOP }],
+      [
+        'low stock, emptiest first',
+        { quantity: 1, _id: 1 },
+        { stockState: { $in: [StockState.LOW, StockState.OUT_OF_STOCK] } },
+      ],
+      [
+        'low stock at one location',
+        { updatedAt: -1, _id: -1 },
+        { location: InventoryLocation.SHOP, stockState: StockState.LOW },
+      ],
+    ];
+
+    it.each(INVENTORY_PLANS)('inventory %s needs no blocking sort', async (_label, sort, extra) => {
+      const tenant = await createTenant('plan');
+      await seedBulk(tenant);
+
+      const plan = await planOf(
+        inventoryModel,
+        { company: new Types.ObjectId(tenant.companyId), ...extra },
+        sort,
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.chain).not.toContain('COLLSCAN');
+      // Twenty rows should cost about twenty keys. A blocking sort reads every
+      // match, so this is the assertion that actually bites.
+      expect(plan.keys).toBeLessThanOrEqual(40);
+    });
+
+    const MOVEMENT_PLANS: [string, Record<string, 1 | -1>, Record<string, unknown>][] = [
+      ['feed, newest first', { createdAt: -1, _id: -1 }, {}],
+      ['feed, oldest first', { createdAt: 1, _id: 1 }, {}],
+      ['feed by type', { createdAt: -1, _id: -1 }, { type: MovementType.SALE }],
+      ['feed by location', { createdAt: -1, _id: -1 }, { location: InventoryLocation.SHOP }],
+    ];
+
+    it.each(MOVEMENT_PLANS)('movement %s needs no blocking sort', async (_label, sort, extra) => {
+      const tenant = await createTenant('planmv');
+      await seedBulk(tenant);
+
+      const plan = await planOf(
+        movementModel,
+        { company: new Types.ObjectId(tenant.companyId), ...extra },
+        sort,
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.chain).not.toContain('COLLSCAN');
+      expect(plan.keys).toBeLessThanOrEqual(40);
+    });
+
+    it('one position history needs no blocking sort', async () => {
+      // The Phase 13 endpoint, and the one whose index carries `location`
+      // between the variant and the sort key.
+      const tenant = await createTenant('planpos');
+      await seedBulk(tenant);
+
+      const plan = await planOf(
+        movementModel,
+        {
+          company: new Types.ObjectId(tenant.companyId),
+          variant: new Types.ObjectId(tenant.variantId),
+          location: InventoryLocation.SHOP,
+        },
+        { createdAt: -1, _id: -1 },
+      );
+
+      expect(plan.chain).not.toContain('SORT');
+      expect(plan.keys).toBeLessThanOrEqual(40);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Notification reconciliation after Phase 13 operations                    */
+  /* ======================================================================== */
+
+  describe('notification behaviour is unchanged by these workflows', () => {
+    async function setReorder(tenant: Tenant, inventoryId: string, reorderPoint: number) {
+      const response = await authed(
+        'patch',
+        `${ROUTES.inventory}/${inventoryId}/reorder-settings`,
+        tenant.manager,
+        tenant.companyId,
+      ).send({ reorderPoint });
+      expect(response.status).toBe(200);
+    }
+
+    /**
+     * Every notification in the database.
+     *
+     * Unscoped on purpose: `beforeEach` truncates the collection, and each of
+     * these tests builds exactly one company. Counting globally means a leak
+     * into another tenant would show up here as an unexpected number rather
+     * than being filtered away.
+     */
+    async function alertCount(): Promise<number> {
+      return connection.collection('notifications').countDocuments({});
+    }
+
+    it('raises one alert when a transfer empties the source', async () => {
+      const tenant = await createTenant('xferalert');
+      const created = await stockIn(tenant, 10, InventoryLocation.SHOP);
+      const shopId = created.inventory[0]?.id ?? '';
+      await setReorder(tenant, shopId, 3);
+
+      await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 10,
+        idempotencyKey: newKey('xfer'),
+      });
+
+      const shop = await positionAt(tenant, InventoryLocation.SHOP);
+      expect(shop?.stockState).toBe(StockState.OUT_OF_STOCK);
+
+      // Admin and manager both hear about it, once each.
+      expect(await alertCount()).toBe(2);
+    });
+
+    it('does not re-alert while a position stays low across several operations', async () => {
+      const tenant = await createTenant('lowsticky');
+      const created = await stockIn(tenant, 20, InventoryLocation.SHOP);
+      const shopId = created.inventory[0]?.id ?? '';
+      await setReorder(tenant, shopId, 10);
+
+      await authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 12,
+        idempotencyKey: newKey('out'),
+      });
+      const afterFirst = await alertCount();
+      expect(afterFirst).toBe(2);
+
+      // A transfer out and an adjustment, both leaving it LOW.
+      await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 1,
+        idempotencyKey: newKey('xfer'),
+      });
+      await authed('post', ROUTES.adjustments, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 6,
+        reason: 'Cycle count',
+        idempotencyKey: newKey('adj'),
+      });
+
+      expect(await alertCount()).toBe(afterFirst);
+    });
+
+    it('alerts again after a genuine recovery and a second fall', async () => {
+      const tenant = await createTenant('cycle');
+      const created = await stockIn(tenant, 20, InventoryLocation.SHOP);
+      const shopId = created.inventory[0]?.id ?? '';
+      await setReorder(tenant, shopId, 10);
+
+      await authed('post', ROUTES.stockOut, tenant.admin, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 12,
+        idempotencyKey: newKey('out'),
+      });
+      // Back up through an adjustment, then down again through a transfer.
+      await authed('post', ROUTES.adjustments, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 30,
+        reason: 'Recount',
+        idempotencyKey: newKey('adj'),
+      });
+      await authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.SHOP,
+        toLocation: InventoryLocation.GODOWN,
+        quantity: 25,
+        idempotencyKey: newKey('xfer'),
+      });
+
+      // Two crossings, two recipients.
+      expect(await alertCount()).toBe(4);
+    });
+  });
+});

@@ -16,11 +16,16 @@ import { Text } from '@/components/ui';
 import {
   EMPTY_MOVEMENT_FILTERS,
   getStockErrorMessage,
+  groupMovements,
   LocationChips,
+  MovementEntryRow,
+  MOVEMENT_RANGE_LABEL,
+  MOVEMENT_RANGES,
+  rangeStart,
+  type MovementEntry,
+  type MovementRange,
   MOVEMENT_TYPE_LABEL,
-  MovementRow,
   useMovementList,
-  type Movement,
   type MovementFilters,
   type MovementType,
 } from '@/features/inventory';
@@ -53,6 +58,7 @@ export default function MovementHistoryScreen() {
   const params = useLocalSearchParams<{ variantId?: string }>();
 
   const [filters, setFilters] = useState<MovementFilters>(EMPTY_MOVEMENT_FILTERS);
+  const [range, setRange] = useState<MovementRange>('all');
 
   const appliedFilters = useMemo<MovementFilters>(
     () => ({
@@ -63,8 +69,12 @@ export default function MovementHistoryScreen() {
         params.variantId !== undefined && params.variantId !== ''
           ? params.variantId
           : filters.variantId,
+      // Recomputed when the preset changes, not on every render: `rangeStart`
+      // reads the clock, and a `from` that drifted between renders would make
+      // the query key change continuously and refetch forever.
+      from: rangeStart(range),
     }),
-    [filters, params.variantId],
+    [filters, params.variantId, range],
   );
 
   const { movements, total, query } = useMovementList(appliedFilters);
@@ -79,14 +89,24 @@ export default function MovementHistoryScreen() {
 
   const scopedToVariant = params.variantId !== undefined && params.variantId !== '';
 
+  /*
+   * A transfer is ONE operation with two ledger entries. Grouping them here
+   * means the feed says what happened rather than how it was recorded — see
+   * `transfer-grouping.ts`. The underlying movements are untouched.
+   *
+   * Memoised on the movement array, not recomputed per render: this list grows
+   * by twenty rows a page and the parent re-renders on every filter tap.
+   */
+  const entries = useMemo(() => groupMovements(movements), [movements]);
+
   const renderItem = useCallback(
-    ({ item }: { item: Movement }) => (
-      <MovementRow movement={item} hideProduct={scopedToVariant} />
+    ({ item }: { item: MovementEntry }) => (
+      <MovementEntryRow entry={item} hideProduct={scopedToVariant} />
     ),
     [scopedToVariant],
   );
 
-  const keyExtractor = useCallback((item: Movement) => item.id, []);
+  const keyExtractor = useCallback((item: MovementEntry) => item.key, []);
 
   const loadMore = useCallback(() => {
     if (query.hasNextPage && !query.isFetchingNextPage) {
@@ -94,7 +114,12 @@ export default function MovementHistoryScreen() {
     }
   }, [query]);
 
-  const hasFilters = filters.location !== null || filters.type !== null;
+  const hasFilters = filters.location !== null || filters.type !== null || range !== 'all';
+
+  function clearFilters(): void {
+    setFilters(EMPTY_MOVEMENT_FILTERS);
+    setRange('all');
+  }
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -117,6 +142,43 @@ export default function MovementHistoryScreen() {
             setFilters((current) => ({ ...current, location }));
           }}
         />
+
+        {/*
+          When, as presets rather than two calendar pickers. Three chips answer
+          the questions people actually ask of a ledger; see `movement-range`.
+        */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          className="grow-0"
+        >
+          {MOVEMENT_RANGES.map((option) => {
+            const selected = range === option;
+            return (
+              <Pressable
+                key={option}
+                onPress={() => { setRange(option); }}
+                accessibilityRole="button"
+                accessibilityState={{ selected }}
+                accessibilityLabel={MOVEMENT_RANGE_LABEL[option]}
+                className={cn(
+                  'min-h-touch-min justify-center rounded-full border px-4 py-2',
+                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
+                  !selected && 'active:bg-surface-secondary',
+                )}
+              >
+                <Text
+                  variant="label"
+                  weight={selected ? 'semibold' : 'medium'}
+                  tone={selected ? 'primary' : 'muted'}
+                >
+                  {MOVEMENT_RANGE_LABEL[option]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
 
         <ScrollView
           horizontal
@@ -157,7 +219,7 @@ export default function MovementHistoryScreen() {
 
         {hasFilters ? (
           <Pressable
-            onPress={() => setFilters(EMPTY_MOVEMENT_FILTERS)}
+            onPress={clearFilters}
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
             className="h-touch-min justify-center px-gutter active:opacity-60"
@@ -206,7 +268,7 @@ export default function MovementHistoryScreen() {
 
       {query.isSuccess ? (
         <FlatList
-          data={movements}
+          data={entries}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
@@ -218,7 +280,7 @@ export default function MovementHistoryScreen() {
             />
           }
           contentContainerStyle={
-            movements.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            entries.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
           }
           ListEmptyComponent={
             <EmptyState
@@ -232,7 +294,7 @@ export default function MovementHistoryScreen() {
               {...(hasFilters
                 ? {
                     actionLabel: 'Clear filters',
-                    onAction: () => setFilters(EMPTY_MOVEMENT_FILTERS),
+                    onAction: clearFilters,
                   }
                 : {})}
             />

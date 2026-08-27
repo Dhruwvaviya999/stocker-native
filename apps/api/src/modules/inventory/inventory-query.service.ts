@@ -285,6 +285,47 @@ export class InventoryQueryService {
   /* Movements                                                              */
   /* ---------------------------------------------------------------------- */
 
+  /**
+   * The full history of ONE stock position, paginated.
+   *
+   * ============ WHY THIS EXISTS ALONGSIDE `listMovements` ============
+   * `findDetail` already returns the ten most recent movements, which is what
+   * the detail screen opens with. This is what "see everything" leads to, and
+   * it is a genuinely different query: bounded to one position, and unbounded
+   * in depth.
+   *
+   * A client could express it as `listMovements` with `variant` and `location`
+   * — that is exactly what this delegates to — but only by first reading the
+   * position to learn which variant and location it holds. Doing that read
+   * here saves the round trip AND makes the id in the URL the thing being
+   * authorised, so an id belonging to another company 404s before any movement
+   * is touched.
+   *
+   * The type and date filters still apply on top. The variant and location do
+   * not come from the query and cannot be overridden by it — a "this
+   * position's history" endpoint that could be pointed at another position
+   * would be an endpoint whose name lies.
+   * ==================================================================
+   */
+  async listPositionMovements(
+    context: CompanyContext,
+    inventoryId: string,
+    query: MovementQueryDto,
+  ): Promise<PaginatedResult<InventoryMovementView>> {
+    const position = await this.findPositionOrThrow(context, inventoryId);
+
+    // Mutated rather than spread: `skip` is a getter on PageQueryDto, and a
+    // spread would copy its computed value and drop the prototype with it. The
+    // DTO is a fresh per-request instance, so this is local to the call.
+    query.variant = position.variant.toString();
+    query.location = position.location;
+    // A product filter would widen the result past this position. Cleared
+    // rather than rejected: it is meaningless here, not hostile.
+    query.product = undefined;
+
+    return this.listMovements(context, query);
+  }
+
   async listMovements(
     context: CompanyContext,
     query: MovementQueryDto,

@@ -109,6 +109,17 @@ export const inventoryKeys = {
    */
   lowStock: (companyId: string, filters: unknown) =>
     [...inventoryRoot, companyId, 'list', 'low-stock', filters] as const,
+  /**
+   * One position's own ledger (Phase 13).
+   *
+   * UNDER `movements` rather than under `detail`, so a stock operation — which
+   * already invalidates the movement subtree — refreshes it without a third
+   * key having to be remembered. A history that did not update after the
+   * operation that just appended to it would be the most obviously broken
+   * screen in the app.
+   */
+  positionMovements: (companyId: string, inventoryId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'movements', 'position', inventoryId, filters] as const,
 } as const;
 
 const purchasingRoot = ['purchasing'] as const;

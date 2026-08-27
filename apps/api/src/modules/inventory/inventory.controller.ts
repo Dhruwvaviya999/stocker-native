@@ -125,6 +125,27 @@ export class InventoryController {
     return this.queries.findPositionsForVariant(company, variantId);
   }
 
+  /**
+   * One position's full history, paginated.
+   *
+   * `inventory:history`, NOT `inventory:read`, matching `/inventory/movements`.
+   * The authority to read the ledger does not change because the route narrows
+   * it to one position — somebody who may not see who moved what across the
+   * company may not see it for one shelf either.
+   *
+   * Two segments, so it cannot collide with `:id` or with the literal
+   * `movements` route above.
+   */
+  @RequirePermissions('inventory:history')
+  @Get(':id/movements')
+  positionMovements(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Query() query: MovementQueryDto,
+  ): Promise<PaginatedResult<InventoryMovementView>> {
+    return this.queries.listPositionMovements(company, id, query);
+  }
+
   @RequirePermissions('inventory:read')
   @Get(':id')
   detail(

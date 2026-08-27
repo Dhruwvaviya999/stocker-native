@@ -204,19 +204,52 @@ export const InventorySchema = SchemaFactory.createForClass(Inventory);
  * holding half the stock. Without it the "current quantity" question would have
  * more than one answer.
  */
+
+/* -------------------------------------------------------------------------- */
+/* WHY EVERY SORT INDEX ENDS IN `_id`                                         */
+/*                                                                            */
+/* Every sort this module issues carries `_id` as a tiebreaker — see           */
+/* `INVENTORY_SORT_SPECS`. Without it, two positions with the same `updatedAt` */
+/* can come back in a different order on each request, and a paginated list    */
+/* then shows one twice and skips the other.                                   */
+/*                                                                            */
+/* That tiebreaker has to be IN THE INDEX or it defeats it. MongoDB can only   */
+/* serve a sort from an index when the index covers the whole sort key, and    */
+/* `_id` is not implied — so an index ending at `updatedAt` forces a blocking   */
+/* in-memory SORT of every matching document, on every page.                  */
+/*                                                                            */
+/* Measured on 5,000 positions during the Phase 13 performance check:          */
+/*                                                                            */
+/*     without `_id`   SORT <- FETCH <- IXSCAN    5,002 keys    45ms           */
+/*     with `_id`      LIMIT <- FETCH <- IXSCAN       20 keys     0ms          */
+/*                                                                            */
+/* The cost grows linearly and does not merely get slow: a blocking sort is    */
+/* capped at 32MB, so a large enough company would see these queries FAIL      */
+/* rather than degrade.                                                        */
+/*                                                                            */
+/* Each index below is declared in the direction of the DEFAULT sort. The      */
+/* opposite direction is the exact inverse of the whole key, which MongoDB     */
+/* serves by scanning the same index backwards — so one index covers both.     */
+/* -------------------------------------------------------------------------- */
+
 InventorySchema.index({ company: 1, variant: 1, location: 1 }, { unique: true });
 
-/** The location filter — "everything in the Godown". */
-InventorySchema.index({ company: 1, location: 1 });
+/**
+ * The location filter — "everything in the Godown", in the default order.
+ *
+ * `updatedAt` and `_id` trail the filter so the list's own sort is served by
+ * the same index rather than by a blocking sort of everything at that location.
+ */
+InventorySchema.index({ company: 1, location: 1, updatedAt: -1, _id: -1 });
 
 /** "Where is this variant?", which the detail screen asks for every variant. */
 InventorySchema.index({ company: 1, variant: 1 });
 
 /**
  * The default list order: most recently moved first, which is what an operator
- * wants to see. Also serves the quantity sort's tiebreak scan.
+ * wants to see.
  */
-InventorySchema.index({ company: 1, updatedAt: -1 });
+InventorySchema.index({ company: 1, updatedAt: -1, _id: -1 });
 
 /**
  * The quantity sort and the in-stock / out-of-stock filter.
@@ -225,7 +258,7 @@ InventorySchema.index({ company: 1, updatedAt: -1 });
  * screen exists to answer, and a collection scan to sort by quantity would
  * degrade exactly as the catalog grows.
  */
-InventorySchema.index({ company: 1, quantity: 1 });
+InventorySchema.index({ company: 1, quantity: 1, _id: 1 });
 
 /**
  * The low-stock screen: "what needs attention, most recently changed first?".
@@ -236,7 +269,19 @@ InventorySchema.index({ company: 1, quantity: 1 });
  * the sort is served by the same index rather than by an in-memory sort of
  * whatever the match returned.
  */
-InventorySchema.index({ company: 1, stockState: 1, updatedAt: -1 });
+InventorySchema.index({ company: 1, stockState: 1, updatedAt: -1, _id: -1 });
+
+/**
+ * The low-stock screen's OWN order: emptiest first.
+ *
+ * Distinct from the index above, and it earns that. `lowStock` defaults to
+ * `quantity` ascending — on a list of things needing attention the ones nearest
+ * zero are the ones somebody should act on — and a `stockState` index ordered by
+ * `updatedAt` cannot serve that sort at all. With the two states arriving as a
+ * small `$in`, MongoDB scans this index once per state and merges them in
+ * order, which is what keeps the screen off a blocking sort.
+ */
+InventorySchema.index({ company: 1, stockState: 1, quantity: 1, _id: 1 });
 
 /**
  * The same question narrowed to one place — "what is running out in the Shop?".
@@ -245,4 +290,4 @@ InventorySchema.index({ company: 1, stockState: 1, updatedAt: -1 });
  * absent from the key, a location filter becomes a post-match filter over every
  * low position in the company, and the shop is usually the smaller half.
  */
-InventorySchema.index({ company: 1, location: 1, stockState: 1, updatedAt: -1 });
+InventorySchema.index({ company: 1, location: 1, stockState: 1, updatedAt: -1, _id: -1 });

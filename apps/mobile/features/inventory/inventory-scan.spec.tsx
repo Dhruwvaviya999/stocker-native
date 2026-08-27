@@ -193,7 +193,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
     // Phase 12 fields. A healthy position with no reorder policy — the state
     // every position had before thresholds existed, so these fixtures keep
     // asserting what they were written to assert.
-    stockState: 'normal',
+    stockState: 'NORMAL',
     reorderPoint: null,
     reorderTarget: null,
     isReorderEnabled: true,

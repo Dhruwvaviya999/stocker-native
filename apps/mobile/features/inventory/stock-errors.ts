@@ -17,6 +17,27 @@ export interface InsufficientStockInfo {
   location: InventoryLocation | null;
 }
 
+/**
+ * A count refused because the figure it was taken against has moved on.
+ *
+ * All three numbers matter and none is redundant:
+ *
+ *   expected  what the screen was showing when the count started
+ *   current   what the shelf is recorded as now
+ *   counted   what the person physically counted, which is still good
+ *
+ * Without `current` the only option is to go and look again. With it, the
+ * person can see whether the change explains the discrepancy and decide in
+ * place — which is what section 19 asks for, and why the figures travel on the
+ * refusal rather than only in a log.
+ */
+export interface StockCountConflictInfo {
+  expected: number;
+  current: number;
+  counted: number;
+  location: InventoryLocation | null;
+}
+
 function isLocation(value: string): value is InventoryLocation {
   return value === 'SHOP' || value === 'GODOWN';
 }
@@ -52,6 +73,46 @@ export function parseInsufficientStock(error: ApiError): InsufficientStockInfo |
   if (available === null || Number.isNaN(available)) return null;
 
   return { requested, available, location };
+}
+
+/**
+ * Reads the figures out of an `INVENTORY_CONFLICT` raised by a stale count.
+ *
+ * Same defensive parse as `parseInsufficientStock`: a missing or reshaped
+ * detail returns null and the caller falls back to the plain sentence, because
+ * a panel reading "Current stock: NaN" would be worse than the sentence it
+ * replaced.
+ */
+export function parseStockCountConflict(error: ApiError): StockCountConflictInfo | null {
+  if (error.code !== 'INVENTORY_CONFLICT') return null;
+
+  const constraints = error.details?.find(
+    (detail) => detail.field === 'physicalQuantity',
+  )?.constraints;
+  if (constraints === undefined) return null;
+
+  const figures = new Map<string, string>();
+  for (const constraint of constraints) {
+    const [key, value] = constraint.split(' ');
+    if (key !== undefined && value !== undefined) figures.set(key, value);
+  }
+
+  const read = (key: string): number | null => {
+    const raw = figures.get(key);
+    if (raw === undefined) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isNaN(parsed) ? null : parsed;
+  };
+
+  const expected = read('expected');
+  const current = read('current');
+  const counted = read('counted');
+  if (expected === null || current === null || counted === null) return null;
+
+  const rawLocation = figures.get('location');
+  const location = rawLocation !== undefined && isLocation(rawLocation) ? rawLocation : null;
+
+  return { expected, current, counted, location };
 }
 
 /**

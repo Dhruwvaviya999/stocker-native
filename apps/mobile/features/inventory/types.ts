@@ -80,19 +80,32 @@ export const inventoryProductSchema = z.object({
  * NEVER RECOMPUTED ON THE CLIENT. A `quantity <= reorderPoint` here would be a
  * second implementation of a rule that already exists twice on the server, free
  * to disagree with the one that decided whether to send a notification.
+ *
+ * ============ THE VALUES ARE THE SERVER'S, VERBATIM ============
+ * UPPERCASE, matching `StockState` on the server and every other domain enum
+ * that crosses this wire — `InventoryLocation` is `SHOP`, `MovementType` is
+ * `SALE`. There is no case conversion anywhere in this app, deliberately: a
+ * translation layer is a second vocabulary, and the moment one exists somebody
+ * writes a comparison against the wrong one.
+ *
+ * These shipped lowercase in Phase 12 and every real response failed to parse.
+ * Nothing caught it because the specs mock the transport, so the schema was
+ * never handed a real payload. `wire-contract.spec.ts` now parses the literal
+ * strings the server documents, which is the test that would have.
+ * ==============================================================
  */
-export const persistedStockStateSchema = z.enum(['normal', 'low', 'out_of_stock']);
+export const persistedStockStateSchema = z.enum(['NORMAL', 'LOW', 'OUT_OF_STOCK']);
 
 export type PersistedStockState = z.infer<typeof persistedStockStateSchema>;
 
 export const PERSISTED_STOCK_STATE_LABEL: Readonly<Record<PersistedStockState, string>> = {
-  normal: 'In stock',
-  low: 'Low stock',
-  out_of_stock: 'Out of stock',
+  NORMAL: 'In stock',
+  LOW: 'Low stock',
+  OUT_OF_STOCK: 'Out of stock',
 };
 
 /** The two states that put a position on the low-stock screen. */
-export const ATTENTION_STOCK_STATES: readonly PersistedStockState[] = ['low', 'out_of_stock'];
+export const ATTENTION_STOCK_STATES: readonly PersistedStockState[] = ['LOW', 'OUT_OF_STOCK'];
 
 export function needsAttention(state: PersistedStockState | undefined): boolean {
   return state !== undefined && ATTENTION_STOCK_STATES.includes(state);
@@ -113,7 +126,7 @@ export const inventorySchema = z.object({
    * has none of these fields, and a hard failure there would blank a screen
    * over data the server is about to re-send anyway.
    */
-  stockState: persistedStockStateSchema.default('normal'),
+  stockState: persistedStockStateSchema.default('NORMAL'),
   reorderPoint: z.number().int().nonnegative().nullable().default(null),
   reorderTarget: z.number().int().nonnegative().nullable().default(null),
   isReorderEnabled: z.boolean().default(true),

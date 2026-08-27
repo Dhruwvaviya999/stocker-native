@@ -43,7 +43,7 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
   const isOut = position.quantity === 0;
   // Attention is the STORED state, not a comparison done here. See
   // `StockStateBadge`.
-  const needsAttention = position.stockState !== 'normal';
+  const needsAttention = position.stockState !== 'NORMAL';
 
   return (
     <Pressable
@@ -51,7 +51,7 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
       accessibilityRole="button"
       accessibilityLabel={
         needsAttention
-          ? `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}, ${position.stockState === 'out_of_stock' ? 'out of stock' : 'low stock'}`
+          ? `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}, ${position.stockState === 'OUT_OF_STOCK' ? 'out of stock' : 'low stock'}`
           : `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}`
       }
       accessibilityHint="Opens this stock position"

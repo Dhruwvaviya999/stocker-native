@@ -215,22 +215,50 @@ InventoryMovementSchema.index(
 );
 
 /** The default history feed: everything, newest first. */
-InventoryMovementSchema.index({ company: 1, createdAt: -1 });
+
+/* -------------------------------------------------------------------------- */
+/* EVERY FEED INDEX ENDS IN `_id`                                             */
+/*                                                                            */
+/* `MOVEMENT_SORT_SPECS` sorts by `{ createdAt, _id }`, and the tiebreaker is  */
+/* not optional: two movements written inside the same millisecond — which a   */
+/* transfer's two legs always are — would otherwise page unstably.             */
+/*                                                                            */
+/* An index that stops at `createdAt` cannot serve that sort, so MongoDB       */
+/* sorts the whole matching set in memory for every page. Measured on 20,000   */
+/* movements during the Phase 13 performance check: 20,006 keys examined and   */
+/* 92ms to return 20 rows, versus 20 keys and under a millisecond once `_id`   */
+/* is in the key.                                                             */
+/*                                                                            */
+/* Declared descending, matching the NEWEST default. OLDEST is the exact       */
+/* inverse of the whole key, which the same index serves scanned backwards.    */
+/* -------------------------------------------------------------------------- */
+InventoryMovementSchema.index({ company: 1, createdAt: -1, _id: -1 });
 
 /** One variant's history — what the inventory detail screen shows. */
-InventoryMovementSchema.index({ company: 1, variant: 1, createdAt: -1 });
+InventoryMovementSchema.index({ company: 1, variant: 1, createdAt: -1, _id: -1 });
+
+/**
+ * One POSITION's history — `GET /inventory/:id/movements` (Phase 13).
+ *
+ * `location` sits between the variant and the sort key because that endpoint
+ * always supplies both: it reads the position first and filters by the variant
+ * AND the location it holds. Without `location` in the key, a variant stocked
+ * at both places scans the other location's entries and discards them, which on
+ * a long-lived position is most of what it reads.
+ */
+InventoryMovementSchema.index({ company: 1, variant: 1, location: 1, createdAt: -1, _id: -1 });
 
 /** "What happened at the Shop today?" */
-InventoryMovementSchema.index({ company: 1, location: 1, createdAt: -1 });
+InventoryMovementSchema.index({ company: 1, location: 1, createdAt: -1, _id: -1 });
 
 /** Filtering history by cause — every sale, every adjustment. */
-InventoryMovementSchema.index({ company: 1, type: 1, createdAt: -1 });
+InventoryMovementSchema.index({ company: 1, type: 1, createdAt: -1, _id: -1 });
 
 /**
  * "What did this person do?" — the query an audit actually starts from, and the
  * reason `performedBy` is stored rather than merely logged.
  */
-InventoryMovementSchema.index({ company: 1, performedBy: 1, createdAt: -1 });
+InventoryMovementSchema.index({ company: 1, performedBy: 1, createdAt: -1, _id: -1 });
 
 /**
  * "Everything that arrived against this purchase order."
@@ -243,4 +271,4 @@ InventoryMovementSchema.index({ company: 1, performedBy: 1, createdAt: -1 });
  * `createdAt` completes it so the movements for one order come back in order
  * without a sort stage.
  */
-InventoryMovementSchema.index({ company: 1, referenceType: 1, referenceId: 1, createdAt: -1 });
+InventoryMovementSchema.index({ company: 1, referenceType: 1, referenceId: 1, createdAt: -1, _id: -1 });

@@ -21,18 +21,18 @@ import { PERSISTED_STOCK_STATE_LABEL, type PersistedStockState } from './types';
 
 const TONE: Readonly<Record<PersistedStockState, BadgeTone>> = {
   // Deliberately NOT badged in the normal case; see `showNormal` below.
-  normal: 'success',
+  NORMAL: 'success',
   // Warning, not destructive: low stock is a thing to act on today, not a
   // failure. Reserving destructive for empty keeps the distinction visible at a
   // glance in a long list.
-  low: 'warning',
-  out_of_stock: 'destructive',
+  LOW: 'warning',
+  OUT_OF_STOCK: 'destructive',
 };
 
 const ICON: Readonly<Record<PersistedStockState, IoniconName>> = {
-  normal: 'checkmark-circle-outline',
-  low: 'alert-circle-outline',
-  out_of_stock: 'close-circle-outline',
+  NORMAL: 'checkmark-circle-outline',
+  LOW: 'alert-circle-outline',
+  OUT_OF_STOCK: 'close-circle-outline',
 };
 
 export function stockStateTone(state: PersistedStockState): BadgeTone {
@@ -64,7 +64,7 @@ export function StockStateBadge({
   size = 'sm',
   className,
 }: StockStateBadgeProps) {
-  if (state === 'normal' && !showNormal) return null;
+  if (state === 'NORMAL' && !showNormal) return null;
 
   // A muted position still shows its real state, greyed: the state is true, and
   // only the alerting is switched off. Hiding it would make "we stopped warning

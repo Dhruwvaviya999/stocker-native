@@ -565,10 +565,34 @@ export class InventoryWriteService {
       // A compare-and-set on what the counter was shown. Not a concurrency
       // guard — the transaction is that — but a guard on the HUMAN's premise.
       if (dto.expectedQuantity !== undefined && dto.expectedQuantity !== before) {
+        /*
+         * THE FIGURES TRAVEL WITH THE REFUSAL.
+         *
+         * "The stock changed, reload and count again" is true and nearly
+         * useless: it sends somebody back to a list to find out what it
+         * changed TO, and the number they physically counted is still correct.
+         * Carrying all three figures lets the client show the conflict as a
+         * review — what you were shown, what it is now, what you counted —
+         * so the person can decide in place.
+         *
+         * Same `constraints` shape as `throwInsufficientStock`, so the client
+         * has one parser for structured refusals rather than two.
+         */
         throw new AppException(
           ErrorCode.INVENTORY_CONFLICT,
           STALE_COUNT_MESSAGE,
           HttpStatus.CONFLICT,
+          [
+            {
+              field: 'physicalQuantity',
+              constraints: [
+                `expected ${String(dto.expectedQuantity)}`,
+                `current ${String(before)}`,
+                `counted ${String(dto.physicalQuantity)}`,
+                `location ${dto.location}`,
+              ],
+            },
+          ],
         );
       }
 

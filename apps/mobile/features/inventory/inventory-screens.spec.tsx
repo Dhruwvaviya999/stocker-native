@@ -91,7 +91,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
     // Phase 12 fields. A healthy position with no reorder policy — the state
     // every position had before thresholds existed, so these fixtures keep
     // asserting what they were written to assert.
-    stockState: 'normal',
+    stockState: 'NORMAL',
     reorderPoint: null,
     reorderTarget: null,
     isReorderEnabled: true,
@@ -225,7 +225,7 @@ describe('InventoryScreen', () => {
     // contradicting itself, and this row would rightly believe the state.
     signedIn(STAFF);
     api.fetchInventory.mockResolvedValue(
-      page([position({ quantity: 0, stockState: 'out_of_stock' })]),
+      page([position({ quantity: 0, stockState: 'OUT_OF_STOCK' })]),
     );
 
     await renderWithProviders(<InventoryScreen />);
@@ -241,7 +241,7 @@ describe('InventoryScreen', () => {
     // eight units is not zero, and this row still needs somebody's attention.
     signedIn(STAFF);
     api.fetchInventory.mockResolvedValue(
-      page([position({ quantity: 8, stockState: 'low', reorderPoint: 10 })]),
+      page([position({ quantity: 8, stockState: 'LOW', reorderPoint: 10 })]),
     );
 
     await renderWithProviders(<InventoryScreen />);
@@ -332,7 +332,9 @@ describe('InventoryDetailScreen', () => {
 
     await renderWithProviders(<InventoryDetailScreen />);
 
-    expect(await screen.findByText('23')).toBeTruthy();
+    // The quantity now appears twice — the headline figure and the row in the
+    // all-locations card — so anchor on the caption, which is unique.
+    expect(await screen.findByText('units on hand')).toBeTruthy();
     // 'Stock in' is also the quick-action label, so anchor on the ledger line
     // that only a movement row renders.
     expect(await screen.findByText('Shop · 0 → 20')).toBeTruthy();
@@ -345,7 +347,7 @@ describe('InventoryDetailScreen', () => {
     mockParams = { id: 'inv-shop' };
 
     await renderWithProviders(<InventoryDetailScreen />);
-    await screen.findByText('23');
+    await screen.findByText('units on hand');
 
     for (const label of ['Stock in', 'Stock out', 'Transfer', 'Adjustment', 'Return']) {
       expect(screen.getAllByLabelText(label).length).toBeGreaterThan(0);
@@ -360,7 +362,7 @@ describe('InventoryDetailScreen', () => {
     mockParams = { id: 'inv-shop' };
 
     await renderWithProviders(<InventoryDetailScreen />);
-    await screen.findByText('23');
+    await screen.findByText('units on hand');
 
     expect(screen.queryByLabelText('Transfer')).toBeNull();
     expect(screen.queryByLabelText('Adjustment')).toBeNull();
@@ -373,7 +375,7 @@ describe('InventoryDetailScreen', () => {
     mockParams = { id: 'inv-shop' };
 
     await renderWithProviders(<InventoryDetailScreen />);
-    await screen.findByText('23');
+    await screen.findByText('units on hand');
 
     await fireEvent.press(screen.getAllByLabelText('Stock out')[0]!);
 

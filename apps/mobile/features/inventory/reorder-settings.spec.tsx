@@ -54,7 +54,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
       color: 'Black',
     },
     updatedAt: '2026-08-24T09:00:00.000Z',
-    stockState: 'normal',
+    stockState: 'NORMAL',
     reorderPoint: 10,
     reorderTarget: 50,
     isReorderEnabled: true,
@@ -107,7 +107,7 @@ describe('reorder settings on a stock position', () => {
   it('shows the stored policy and the suggested order', async () => {
     signedIn(MANAGER);
     api.fetchInventoryDetail.mockResolvedValue(
-      detail({ quantity: 8, stockState: 'low', suggestedReplenishment: 42 }),
+      detail({ quantity: 8, stockState: 'LOW', suggestedReplenishment: 42 }),
     );
 
     await renderWithProviders(<InventoryDetailScreen />);
@@ -122,7 +122,7 @@ describe('reorder settings on a stock position', () => {
     // suggestion is a number for a person to act on, and nothing more.
     signedIn(MANAGER);
     api.fetchInventoryDetail.mockResolvedValue(
-      detail({ quantity: 8, stockState: 'low', suggestedReplenishment: 42 }),
+      detail({ quantity: 8, stockState: 'LOW', suggestedReplenishment: 42 }),
     );
 
     await renderWithProviders(<InventoryDetailScreen />);
