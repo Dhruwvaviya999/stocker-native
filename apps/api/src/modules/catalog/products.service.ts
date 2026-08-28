@@ -9,6 +9,14 @@ import {
   paginate,
   type PaginatedResult,
 } from '@/common';
+import {
+  AuditService,
+  auditText,
+  fieldsChanged,
+  type AuditActor,
+} from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 
 import { BrandsService } from './brands.service';
@@ -160,6 +168,7 @@ export class ProductsService {
     private readonly brandModel: Model<BrandDocument>,
     @InjectModel(Category.name)
     private readonly categoryModel: Model<CategoryDocument>,
+    private readonly audit: AuditService,
     private readonly categoriesService: CategoriesService,
     private readonly brandsService: BrandsService,
   ) {}
@@ -178,7 +187,11 @@ export class ProductsService {
    * far is removed again. The compensating delete is safe precisely because
    * nothing else can reference these documents yet.
    */
-  async create(context: CompanyContext, dto: CreateProductDto): Promise<ProductDetailView> {
+  async create(
+    context: CompanyContext,
+    actor: AuditActor,
+    dto: CreateProductDto,
+  ): Promise<ProductDetailView> {
     // Both references are re-read scoped to the caller's company. This is what
     // stops a product in company A pointing at company B's brand: the id is
     // simply not found in this tenant, whatever the client claimed.
@@ -222,6 +235,27 @@ export class ProductsService {
       await this.productModel.deleteOne({ _id: product._id }).exec();
       throw this.translateVariantWriteError(error);
     }
+
+    /*
+     * ONE record for the product, not one plus one per variant.
+     *
+     * Creating a product with three variants is a single act by a single person
+     * — section 53's "one business event, one audit event". The variant count
+     * is in the metadata for anyone who needs it, and the variants themselves
+     * are on the product. `VARIANT_CREATED` is reserved for adding a variant to
+     * a product that already existed, which is genuinely a separate decision.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.PRODUCT_CREATED,
+      targetType: AuditTargetType.PRODUCT,
+      targetId: product._id,
+      summary: `Created product ${auditText(product.articleName)} (${auditText(product.articleNo, 32)})`,
+      metadata: {
+        articleNo: product.articleNo,
+        articleName: product.articleName,
+        variantCount: variants.length,
+      },
+    });
 
     return toProductDetailView({ product, brand, category, variants });
   }
@@ -341,10 +375,36 @@ export class ProductsService {
 
   async update(
     context: CompanyContext,
+    actor: AuditActor,
     productId: string,
     dto: UpdateProductDto,
   ): Promise<ProductDetailView> {
     const product = await this.findProductOrThrow(context, productId);
+
+    /*
+     * WHICH FIELDS CHANGED, by name — section 25.
+     *
+     * Not the values. A product carries a description, image URLs and two
+     * prices, and copying every version of all of them into the audit trail
+     * would make this collection a slow, duplicated copy of the catalog. The
+     * question an audit answers is "who touched the price", and the field name
+     * answers it; the price itself is on the product, with its own history of
+     * who touched it here.
+     *
+     * Compared against the STORED values, so a PATCH that resends what is
+     * already there records nothing.
+     */
+    const changed = fieldsChanged(dto, {
+      articleNo: product.articleNo,
+      articleName: product.articleName,
+      description: product.description,
+      basePurchasePricePaise: product.basePurchasePricePaise,
+      baseSellingPricePaise: product.baseSellingPricePaise,
+      unit: product.unit,
+      category: product.category.toString(),
+      brand: product.brand.toString(),
+    });
+    const previousActive = product.isActive;
 
     // Re-resolved in this company, so an update cannot repoint a product at
     // another tenant's brand any more than a create can.
@@ -376,18 +436,55 @@ export class ProductsService {
       throw this.translateProductWriteError(error);
     }
 
+    if (changed.length > 0) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.PRODUCT_UPDATED,
+        targetType: AuditTargetType.PRODUCT,
+        targetId: product._id,
+        summary: `Updated product ${auditText(product.articleName)}`,
+        metadata: { changed, articleNo: product.articleNo },
+      });
+    }
+
+    if (dto.isActive !== undefined && dto.isActive !== previousActive) {
+      await this.recordProductStatus(context, actor, product, dto.isActive);
+    }
+
     return this.findDetail(context, productId);
   }
 
   async setStatus(
     context: CompanyContext,
+    actor: AuditActor,
     productId: string,
     isActive: boolean,
   ): Promise<ProductDetailView> {
     const product = await this.findProductOrThrow(context, productId);
+    const previousActive = product.isActive;
+
     product.isActive = isActive;
     await product.save();
+
+    if (isActive !== previousActive) {
+      await this.recordProductStatus(context, actor, product, isActive);
+    }
+
     return this.findDetail(context, productId);
+  }
+
+  private async recordProductStatus(
+    context: CompanyContext,
+    actor: AuditActor,
+    product: ProductDocument,
+    isActive: boolean,
+  ): Promise<void> {
+    await this.audit.record(context, actor, {
+      action: isActive ? AuditAction.PRODUCT_REACTIVATED : AuditAction.PRODUCT_DEACTIVATED,
+      targetType: AuditTargetType.PRODUCT,
+      targetId: product._id,
+      summary: `${isActive ? 'Reactivated' : 'Deactivated'} product ${auditText(product.articleName)}`,
+      metadata: { articleNo: product.articleNo },
+    });
   }
 
   /* ---------------------------------------------------------------------- */
@@ -396,6 +493,7 @@ export class ProductsService {
 
   async addVariant(
     context: CompanyContext,
+    actor: AuditActor,
     productId: string,
     dto: CreateVariantDto,
   ): Promise<ProductDetailView> {
@@ -403,23 +501,46 @@ export class ProductsService {
     const company = new Types.ObjectId(context.id);
     const [sku] = this.assignSkus(product.articleNo, [dto]);
 
+    let created: ProductVariantDocument[];
     try {
-      await this.createVariantDocuments(company, product._id, [dto], [sku!]);
+      created = await this.createVariantDocuments(company, product._id, [dto], [sku!]);
     } catch (error: unknown) {
       throw this.translateVariantWriteError(error);
     }
+
+    // The target is the VARIANT, not the product: "who added this SKU" is
+    // answered by filtering on the variant's own id, and pointing every variant
+    // event at its parent would make that impossible.
+    await this.audit.record(context, actor, {
+      action: AuditAction.VARIANT_CREATED,
+      targetType: AuditTargetType.VARIANT,
+      targetId: created[0]?._id ?? null,
+      summary: `Added variant ${auditText(sku ?? '')} to ${auditText(product.articleName, 60)}`,
+      metadata: { sku, productId: product._id.toString() },
+    });
 
     return this.findDetail(context, productId);
   }
 
   async updateVariant(
     context: CompanyContext,
+    actor: AuditActor,
     productId: string,
     variantId: string,
     dto: UpdateVariantDto,
   ): Promise<ProductDetailView> {
     const product = await this.findProductOrThrow(context, productId);
     const variant = await this.findVariantOrThrow(product, variantId);
+
+    const changed = fieldsChanged(dto, {
+      sku: variant.sku,
+      size: variant.size,
+      color: variant.color,
+      barcode: variant.barcode,
+      sellingPriceOverridePaise: variant.sellingPriceOverridePaise,
+      purchasePriceOverridePaise: variant.purchasePriceOverridePaise,
+    });
+    const previousActive = variant.isActive;
 
     if (dto.sku !== undefined) variant.sku = dto.sku;
     if (dto.size !== undefined) variant.size = dto.size;
@@ -444,6 +565,20 @@ export class ProductsService {
       throw this.translateVariantWriteError(error);
     }
 
+    if (changed.length > 0) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.VARIANT_UPDATED,
+        targetType: AuditTargetType.VARIANT,
+        targetId: variant._id,
+        summary: `Updated variant ${auditText(variant.sku)}`,
+        metadata: { changed, sku: variant.sku, productId: product._id.toString() },
+      });
+    }
+
+    if (dto.isActive !== undefined && dto.isActive !== previousActive) {
+      await this.recordVariantStatus(context, actor, variant, dto.isActive);
+    }
+
     return this.findDetail(context, productId);
   }
 
@@ -455,17 +590,38 @@ export class ProductsService {
    */
   async setVariantStatus(
     context: CompanyContext,
+    actor: AuditActor,
     productId: string,
     variantId: string,
     isActive: boolean,
   ): Promise<ProductDetailView> {
     const product = await this.findProductOrThrow(context, productId);
     const variant = await this.findVariantOrThrow(product, variantId);
+    const previousActive = variant.isActive;
 
     variant.isActive = isActive;
     await variant.save();
 
+    if (isActive !== previousActive) {
+      await this.recordVariantStatus(context, actor, variant, isActive);
+    }
+
     return this.findDetail(context, productId);
+  }
+
+  private async recordVariantStatus(
+    context: CompanyContext,
+    actor: AuditActor,
+    variant: ProductVariantDocument,
+    isActive: boolean,
+  ): Promise<void> {
+    await this.audit.record(context, actor, {
+      action: isActive ? AuditAction.VARIANT_REACTIVATED : AuditAction.VARIANT_DEACTIVATED,
+      targetType: AuditTargetType.VARIANT,
+      targetId: variant._id,
+      summary: `${isActive ? 'Reactivated' : 'Deactivated'} variant ${auditText(variant.sku)}`,
+      metadata: { sku: variant.sku },
+    });
   }
 
   /* ---------------------------------------------------------------------- */

@@ -61,9 +61,10 @@ export class SuppliersController {
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: CreateSupplierDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.create(company, dto));
+    return toSupplierView(await this.suppliers.create(company, user, dto));
   }
 
   @RequirePermissions('supplier:read')
@@ -89,20 +90,22 @@ export class SuppliersController {
   @Patch(':id')
   async update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateSupplierDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.update(company, id, dto));
+    return toSupplierView(await this.suppliers.update(company, user, id, dto));
   }
 
   @RequirePermissions('supplier:update')
   @Patch(':id/status')
   async setStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: SetStatusDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.setStatus(company, id, dto.isActive));
+    return toSupplierView(await this.suppliers.setStatus(company, user, id, dto.isActive));
   }
 
   /** Deactivates. Nothing is removed — see the class comment. */
@@ -111,9 +114,10 @@ export class SuppliersController {
   @HttpCode(HttpStatus.OK)
   async deactivate(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.setStatus(company, id, false));
+    return toSupplierView(await this.suppliers.setStatus(company, user, id, false));
   }
 }
 

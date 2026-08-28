@@ -266,8 +266,39 @@ export const healthKeys = {
   status: () => [...healthRoot, 'status'] as const,
 } as const;
 
+const auditRoot = ['audit'] as const;
+
+/**
+ * Audit keys, scoped by company id like every other company-owned domain.
+ *
+ * ============ AND DELIBERATELY NOT PERSISTED ============
+ * `audit` is absent from `PERSISTED_ROOTS` in `lib/query/persist.ts`, which is
+ * an allow-list — so this root never reaches disk without somebody adding it
+ * on purpose. That is the intended outcome, not an oversight.
+ *
+ * The reason is what the data IS. An audit feed names people and what they did:
+ * who corrected a count, whose access was revoked, who cancelled an order. A
+ * device left on a counter, or lost, should not carry a copy of that in
+ * AsyncStorage days after the app was last opened. Section 49.
+ *
+ * The cost is that the screen is empty without a network, and that is the right
+ * trade: an audit trail is a thing you consult deliberately, not a thing you
+ * need to read in a stockroom with no signal.
+ * =======================================================
+ */
+export const auditKeys = {
+  all: auditRoot,
+  company: (companyId: string) => [...auditRoot, companyId] as const,
+  lists: (companyId: string) => [...auditRoot, companyId, 'list'] as const,
+  list: (companyId: string, filters: unknown) =>
+    [...auditRoot, companyId, 'list', filters] as const,
+  detail: (companyId: string, auditId: string) =>
+    [...auditRoot, companyId, 'detail', auditId] as const,
+} as const;
+
 export const queryKeys = {
   auth: authKeys,
+  audit: auditKeys,
   companies: companyKeys,
   catalog: catalogKeys,
   inventory: inventoryKeys,
@@ -278,6 +309,8 @@ export const queryKeys = {
   scanner: scannerKeys,
   health: healthKeys,
 } as const;
+
+export type AuditKeys = typeof auditKeys;
 
 export type AuthKeys = typeof authKeys;
 export type AuthMeKey = ReturnType<typeof authKeys.me>;

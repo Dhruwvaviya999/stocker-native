@@ -3,6 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
+import type { CompanyContext } from '@/modules/authz/authz.types';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 import { UsersService } from '@/modules/users/users.service';
 
 import {
@@ -63,6 +68,7 @@ export class CompaniesService {
     @InjectModel(CompanyMembership.name)
     private readonly membershipModel: Model<CompanyMembershipDocument>,
     private readonly usersService: UsersService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -79,7 +85,7 @@ export class CompaniesService {
    * members, which a SUPER_ADMIN can still fix through the member endpoints
    * (that is precisely what SUPER_ADMIN_COMPANY_PERMISSIONS exists for).
    */
-  async create(dto: CreateCompanyDto): Promise<CompanyMembershipView> {
+  async create(actor: AuthUser, dto: CreateCompanyDto): Promise<CompanyMembershipView> {
     // Resolved BEFORE the company is written: a typo in the admin's email should
     // fail cleanly, not leave an orphaned company behind.
     const admin = await this.usersService.findByEmail(dto.adminEmail);
@@ -115,6 +121,33 @@ export class CompaniesService {
       role: CompanyRole.ADMIN,
       isActive: true,
     });
+
+    /*
+     * ============ THE ONE PLACE THE CONTEXT IS CONSTRUCTED ============
+     * Everywhere else, the company context arrives from CompanyContextGuard
+     * having verified the caller's membership. Here it cannot: the company came
+     * into existence three lines ago and the SUPER_ADMIN creating it is not a
+     * member of it — the initial ADMIN membership above belongs to someone
+     * else.
+     *
+     * So the context is built from the company that was just written, with no
+     * membership. That absence is a fact rather than a gap: `actorRole` is
+     * omitted precisely because the actor held no role here, which is exactly
+     * what section 6 wants recorded — the actual actor, named, without the
+     * SUPER_ADMIN status hiding or embellishing who they were.
+     * =================================================================
+     */
+    await this.audit.record(
+      { id: company._id.toString(), slug: company.slug, name: company.name },
+      actor,
+      {
+        action: AuditAction.COMPANY_CREATED,
+        targetType: AuditTargetType.COMPANY,
+        targetId: company._id,
+        summary: `Created company ${auditText(company.name)}`,
+        metadata: { slug: company.slug, initialAdminUserId: admin._id.toString() },
+      },
+    );
 
     return toCompanyMembershipView(membership, company);
   }
@@ -189,14 +222,40 @@ export class CompaniesService {
     return company;
   }
 
-  async update(companyId: string, dto: UpdateCompanyDto): Promise<CompanyView> {
-    const company = await this.findByIdOrThrow(companyId);
+  async update(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: UpdateCompanyDto,
+  ): Promise<CompanyView> {
+    const company = await this.findByIdOrThrow(context.id);
+    const previousName = company.name;
 
     if (dto.name !== undefined) {
       company.name = dto.name;
     }
 
     await company.save();
+
+    /*
+     * Only when something actually changed. A PATCH that resends the current
+     * name is a request that did nothing, and section 68 is about keeping the
+     * trail free of records that answer no question.
+     *
+     * The names themselves are recorded rather than just "name changed": a
+     * company name is not a secret, and "renamed X to Y" is the whole content of
+     * the event. Section 24's warning is about configuration VALUES that carry
+     * secrets, and nothing of that kind is editable here.
+     */
+    if (dto.name !== undefined && dto.name !== previousName) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.COMPANY_UPDATED,
+        targetType: AuditTargetType.COMPANY,
+        targetId: company._id,
+        summary: `Renamed the company from ${auditText(previousName, 40)} to ${auditText(company.name, 40)}`,
+        metadata: { changed: ['name'], previousName, newName: company.name },
+      });
+    }
+
     return toCompanyView(company);
   }
 

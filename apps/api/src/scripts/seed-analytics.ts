@@ -279,7 +279,7 @@ async function main(): Promise<void> {
 
     const customerIds: Types.ObjectId[] = [];
     for (let index = 0; index < scale.customers; index += 1) {
-      const created = await customers.create(context, {
+      const created = await customers.create(context, actor, {
         name: `${FIRST_NAMES[index % FIRST_NAMES.length]!} ${LAST_NAMES[index % LAST_NAMES.length]!} ${String(index + 1)}`,
         phone: `+91 9${String(800000000 + index * 7919).slice(0, 9)}`,
       });
@@ -367,7 +367,7 @@ async function main(): Promise<void> {
     /* Purchases                                                        */
     /* ---------------------------------------------------------------- */
 
-    const supplier = await suppliers.create(context, { name: 'Analytics Wholesale' });
+    const supplier = await suppliers.create(context, actor, { name: 'Analytics Wholesale' });
     const receiptBackdates: { receiptId: Types.ObjectId; at: Date }[] = [];
 
     for (let index = 0; index < scale.purchaseOrders; index += 1) {

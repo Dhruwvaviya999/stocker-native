@@ -20,6 +20,7 @@ export {
 } from './persist';
 
 export {
+  auditKeys,
   authKeys,
   catalogKeys,
   companyKeys,
@@ -33,6 +34,7 @@ export {
   scannerKeys,
 } from './keys';
 export type {
+  AuditKeys,
   AuthKeys,
   AuthMeKey,
   CatalogKeys,

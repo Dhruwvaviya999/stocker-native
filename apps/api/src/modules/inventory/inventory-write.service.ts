@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { Model, Types, type ClientSession } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
+import { AuditService, auditText, type AuditActor } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { Product, type ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import {
@@ -190,6 +193,31 @@ function fingerprint(identity: OperationIdentity): string {
  *
  * @see docs/inventory.md
  */
+/**
+ * Which audit action a single-location movement is.
+ *
+ * A table rather than a chain of `if`s because the mapping is not one-to-one
+ * with the ledger's own vocabulary: `MovementType.SALE` means "goods left" to
+ * the ledger, and the audit trail calls that a stock-out, because that is the
+ * operation a person performed. A sale FULFILMENT is a different event and is
+ * recorded by the sales module.
+ *
+ * Partial on purpose. The transfer types never reach here — a transfer is its
+ * own method — and listing them would imply this path could produce one.
+ */
+const SINGLE_LOCATION_AUDIT_ACTION: Partial<Record<MovementType, AuditAction>> = {
+  [MovementType.PURCHASE]: AuditAction.INVENTORY_STOCK_IN,
+  [MovementType.SALE]: AuditAction.INVENTORY_STOCK_OUT,
+  [MovementType.RETURN]: AuditAction.INVENTORY_RETURN,
+};
+
+/** The verb each of those reads as in a summary a person will skim. */
+const SINGLE_LOCATION_AUDIT_VERB: Partial<Record<MovementType, string>> = {
+  [MovementType.PURCHASE]: 'Received',
+  [MovementType.SALE]: 'Issued',
+  [MovementType.RETURN]: 'Returned',
+};
+
 @Injectable()
 export class InventoryWriteService {
   constructor(
@@ -203,7 +231,64 @@ export class InventoryWriteService {
     private readonly productModel: Model<ProductDocument>,
     private readonly transactions: TransactionService,
     private readonly alerts: StockAlertService,
+    private readonly audit: AuditService,
   ) {}
+
+  /* ---------------------------------------------------------------------- */
+  /* Audit (Phase 14)                                                       */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Records that a stock operation happened — AFTER it has committed.
+   *
+   * ==================== WHY IT IS AN AFTER-COMMIT HOOK ====================
+   * Three properties fall out of using the same mechanism the low-stock alerts
+   * use, and all three are required rather than convenient:
+   *
+   * 1. NOTHING IS RECORDED FOR WORK THAT ROLLED BACK. A hook registered inside
+   *    a transaction that aborts is discarded unrun — see
+   *    `TransactionService.run`'s `finally`. So an over-transfer that fails the
+   *    stock guard, or a sale line that cannot be issued, leaves no audit
+   *    record claiming it succeeded. Section 16.
+   *
+   * 2. NOTHING IS RECORDED TWICE ON A RETRY. A write-conflict retry discards
+   *    the attempt's hooks along with its writes, and an idempotent REPLAY
+   *    never enters the transaction at all — `findReplay` returns before
+   *    `commit` is called. One committed operation, one record. Section 54.
+   *
+   * 3. AUDITING CANNOT FAIL A STOCK MOVEMENT. The hook runs after the commit,
+   *    where the worst it can do is not happen, and `AuditService.record` does
+   *    not throw in any case. The cost is the documented window in section 72.
+   *
+   * The values are captured as primitives HERE, before the hook closes over
+   * them, so the record describes the operation as it committed rather than
+   * whatever the documents look like when the hook eventually runs.
+   * =======================================================================
+   */
+  private registerOperationAudit(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuditActor,
+    event: {
+      action: AuditAction;
+      inventoryId: string;
+      summary: string;
+      metadata: Record<string, unknown>;
+    },
+  ): void {
+    this.transactions.onCommitted(session, async () => {
+      await this.audit.record(context, actor, {
+        action: event.action,
+        targetType: AuditTargetType.INVENTORY,
+        targetId: event.inventoryId,
+        summary: event.summary,
+        // Section 13: a reference and a few figures, never a copy of the
+        // movement. `InventoryMovement` remains the detailed ledger, and two
+        // copies of the same fact are two things that can disagree.
+        metadata: event.metadata,
+      });
+    });
+  }
 
   /* ---------------------------------------------------------------------- */
   /* Low-stock alerting (Phase 12)                                          */
@@ -628,6 +713,33 @@ export class InventoryWriteService {
       const position = await this.readPosition(session, company, variant._id, dto.location);
       if (position !== null) this.registerStockAlert(session, context, position);
 
+      /*
+       * Recorded even when the delta is zero, for the same reason the ledger
+       * records it: "counted, and it matched" is evidence the shelf was
+       * checked, and an audit trail that only shows corrections cannot tell a
+       * verified count from one nobody performed.
+       *
+       * The signed delta is the metadata that matters — an adjustment's sign IS
+       * its meaning — alongside the before and after, which are the two figures
+       * an investigator compares.
+       */
+      this.registerOperationAudit(session, context, actor, {
+        action: AuditAction.INVENTORY_ADJUSTMENT,
+        inventoryId: (position?._id ?? '').toString(),
+        summary:
+          `Adjusted ${auditText(variant.sku, 40)} at ${dto.location} ` +
+          `from ${String(before)} to ${String(after)}`,
+        metadata: {
+          delta,
+          quantityBefore: before,
+          quantityAfter: after,
+          location: dto.location,
+          variantId: variant._id.toString(),
+          sku: variant.sku,
+          ...(dto.reason === undefined ? {} : { reason: dto.reason }),
+        },
+      });
+
       return { inventory: position === null ? [] : [position], movements: [movement] };
     });
   }
@@ -752,6 +864,33 @@ export class InventoryWriteService {
       if (source !== null) this.registerStockAlert(session, context, source);
       if (destination !== null) this.registerStockAlert(session, context, destination);
 
+      /*
+       * ONE record for a transfer, not one per leg.
+       *
+       * The ledger writes two movements because two positions changed and each
+       * has to explain its own quantity. The audit trail answers a different
+       * question — "who moved stock between locations" — and that was one
+       * decision by one person. Two records would make a single act look like
+       * two, which is precisely the duplication section 53 warns about.
+       *
+       * The target is the SOURCE position, because that is where the stock left
+       * from and where an investigation starts.
+       */
+      this.registerOperationAudit(session, context, actor, {
+        action: AuditAction.INVENTORY_TRANSFER,
+        inventoryId: (source?._id ?? destination?._id ?? '').toString(),
+        summary:
+          `Transferred ${String(dto.quantity)} x ${auditText(variant.sku, 40)} ` +
+          `from ${dto.fromLocation} to ${dto.toLocation}`,
+        metadata: {
+          quantity: dto.quantity,
+          fromLocation: dto.fromLocation,
+          toLocation: dto.toLocation,
+          variantId: variant._id.toString(),
+          sku: variant.sku,
+        },
+      });
+
       const [sourcePosition, destinationPosition] = await Promise.all([
         this.readPosition(session, company, variant._id, dto.fromLocation),
         this.readPosition(session, company, variant._id, dto.toLocation),
@@ -796,6 +935,7 @@ export class InventoryWriteService {
    */
   async updateReorderSettings(
     context: CompanyContext,
+    actor: AuditActor,
     inventoryId: string,
     dto: ReorderSettingsDto,
   ): Promise<InventoryDocument> {
@@ -889,6 +1029,44 @@ export class InventoryWriteService {
       });
     }
 
+    /*
+     * ============ NOT AN AFTER-COMMIT HOOK, AND WHY ============
+     * There is no transaction here. This is one conditional update on one
+     * document, and the audit write happens after it has returned — which is
+     * the same guarantee the hooks give, reached more directly.
+     *
+     * Awaited rather than fired and forgotten so the ordering is observable:
+     * the settings change is durable before the record of it exists, never the
+     * other way round. `record` does not throw, so this cannot fail the update.
+     * ===========================================================
+     *
+     * Recorded unconditionally rather than only on a change. A PATCH that
+     * resends the current thresholds is rare and, unlike a product form
+     * resubmitting itself, it is a deliberate act on the one setting that
+     * decides whether the company is warned about empty shelves — "somebody
+     * looked at the alarm and confirmed it" is worth a line.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.INVENTORY_REORDER_SETTINGS_UPDATED,
+      targetType: AuditTargetType.INVENTORY,
+      targetId: updated._id,
+      summary:
+        `Set reorder policy at ${updated.location} to ` +
+        `${updated.reorderPoint === null ? 'no point' : `point ${String(updated.reorderPoint)}`}` +
+        `${updated.reorderTarget === null ? '' : `, target ${String(updated.reorderTarget)}`}` +
+        `${updated.isReorderEnabled ? '' : ' (alerts off)'}`,
+      metadata: {
+        previousReorderPoint: current.reorderPoint,
+        reorderPoint: updated.reorderPoint,
+        previousReorderTarget: current.reorderTarget,
+        reorderTarget: updated.reorderTarget,
+        previousAlertsEnabled: current.isReorderEnabled,
+        alertsEnabled: updated.isReorderEnabled,
+        location: updated.location,
+        variantId: updated.variant.toString(),
+      },
+    });
+
     return updated;
   }
 
@@ -950,6 +1128,20 @@ export class InventoryWriteService {
       });
 
       this.registerStockAlert(session, context, position);
+      this.registerOperationAudit(session, context, actor, {
+        action: SINGLE_LOCATION_AUDIT_ACTION[operation.type] ?? AuditAction.INVENTORY_STOCK_IN,
+        inventoryId: position._id.toString(),
+        summary:
+          `${SINGLE_LOCATION_AUDIT_VERB[operation.type] ?? 'Moved'} ` +
+          `${String(magnitude)} x ${auditText(variant.sku, 40)} at ${operation.location}`,
+        metadata: {
+          quantity: magnitude,
+          location: operation.location,
+          variantId: variant._id.toString(),
+          sku: variant.sku,
+          quantityAfter: after,
+        },
+      });
 
       return { inventory: [position], movements: [movement] };
     });

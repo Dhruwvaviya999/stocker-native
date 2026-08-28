@@ -24,6 +24,7 @@ import { NestFactory } from '@nestjs/core';
 import { AppException } from '@/common';
 import { AppModule } from '@/app.module';
 import { CompaniesService } from '@/modules/companies/companies.service';
+import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { UsersService } from '@/modules/users/users.service';
 import { assertSafeScriptEnvironment } from './script-safety';
 
@@ -93,7 +94,15 @@ async function main(): Promise<void> {
       logger.warn('Creating another one anyway; pass a different name to avoid confusion.');
     }
 
-    const created = await companiesService.create({
+    /*
+     * The actor is the account being made administrator — this script has no
+     * authenticated request behind it, and attributing the creation to the
+     * person who ran it is the truthful answer available.
+     *
+     * `toAuthUser` rather than a hand-built object, so the audit record carries
+     * exactly the shape a request would have produced.
+     */
+    const created = await companiesService.create(toAuthUser(user), {
       name: parsed.name,
       adminEmail: parsed.email,
     });

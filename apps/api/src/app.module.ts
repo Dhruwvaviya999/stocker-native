@@ -15,6 +15,7 @@ import {
 } from './common';
 import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
+import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthzModule } from './modules/authz/authz.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
@@ -44,6 +45,13 @@ import { UsersModule } from './modules/users/users.module';
     // other.
     SequenceModule,
     HealthModule,
+    /*
+     * GLOBAL, and placed here — above every domain — because every domain
+     * writes to it and none of them should have to import it. It depends on
+     * nothing, so its position states "underneath everything" rather than
+     * imposing an order.
+     */
+    AuditModule,
     UsersModule,
     CompaniesModule,
     // GUARD ORDER. Nest runs global guards in the order their APP_GUARD

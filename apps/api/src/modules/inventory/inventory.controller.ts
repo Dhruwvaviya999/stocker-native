@@ -174,10 +174,11 @@ export class InventoryController {
   @Patch(':id/reorder-settings')
   async updateReorderSettings(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: ReorderSettingsDto,
   ): Promise<InventoryDetailView> {
-    await this.writes.updateReorderSettings(company, id, dto);
+    await this.writes.updateReorderSettings(company, user, id, dto);
 
     // Re-read through the query service so the response is the SAME shape the
     // detail screen already renders, catalog join and recent movements

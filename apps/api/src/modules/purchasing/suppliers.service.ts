@@ -3,6 +3,14 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type ClientSession, type QueryFilter } from 'mongoose';
 
 import { AppException, ErrorCode, containsIgnoreCase, paginate, type PaginatedResult } from '@/common';
+import {
+  AuditService,
+  auditText,
+  fieldsChanged,
+  type AuditActor,
+} from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 
 import type {
@@ -54,9 +62,14 @@ export class SuppliersService {
   constructor(
     @InjectModel(Supplier.name)
     private readonly supplierModel: Model<SupplierDocument>,
+    private readonly audit: AuditService,
   ) {}
 
-  async create(context: CompanyContext, dto: CreateSupplierDto): Promise<SupplierDocument> {
+  async create(
+    context: CompanyContext,
+    actor: AuditActor,
+    dto: CreateSupplierDto,
+  ): Promise<SupplierDocument> {
     const company = new Types.ObjectId(context.id);
 
     try {
@@ -73,6 +86,26 @@ export class SuppliersService {
         ...(dto.notes === undefined ? {} : { notes: dto.notes }),
         contacts: dto.contacts ?? [],
         isActive: true,
+      });
+
+      /*
+       * ============ THE CONTACT DETAILS DO NOT COME WITH IT ============
+       * A supplier carries a contact person, a phone number, an email, a
+       * postal address and free-text notes. None of them are here, and section
+       * 26 is explicit about why: an audit record needs to identify WHICH
+       * supplier was created, not to hold a second copy of how to reach them.
+       *
+       * The id and the name do that. Everything else would make this collection
+       * a duplicate address book with different access control and no way to
+       * correct it — the records are immutable by design.
+       * ================================================================
+       */
+      await this.audit.record(context, actor, {
+        action: AuditAction.SUPPLIER_CREATED,
+        targetType: AuditTargetType.SUPPLIER,
+        targetId: created._id,
+        summary: `Created supplier ${auditText(created.name)}`,
+        metadata: { name: created.name },
       });
 
       return created;
@@ -182,10 +215,23 @@ export class SuppliersService {
 
   async update(
     context: CompanyContext,
+    actor: AuditActor,
     supplierId: string,
     dto: UpdateSupplierDto,
   ): Promise<SupplierDocument> {
     const supplier = await this.findByIdOrThrow(context, supplierId);
+
+    // Field NAMES only. "The phone number was changed" is the auditable fact;
+    // the number itself is contact data that belongs on the supplier record and
+    // nowhere else. Section 26 and section 60.
+    const changed = fieldsChanged(dto, {
+      name: supplier.name,
+      contactPerson: supplier.contactPerson,
+      phone: supplier.phone,
+      email: supplier.email,
+      address: supplier.address,
+      notes: supplier.notes,
+    });
 
     if (dto.name !== undefined) {
       supplier.name = dto.name;
@@ -202,7 +248,7 @@ export class SuppliersService {
     if (dto.contacts !== undefined) supplier.contacts = dto.contacts;
 
     try {
-      return await supplier.save();
+      await supplier.save();
     } catch (error: unknown) {
       if (isDuplicateKeyError(error)) {
         throw new AppException(
@@ -213,16 +259,43 @@ export class SuppliersService {
       }
       throw error;
     }
+
+    if (changed.length > 0) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.SUPPLIER_UPDATED,
+        targetType: AuditTargetType.SUPPLIER,
+        targetId: supplier._id,
+        summary: `Updated supplier ${auditText(supplier.name)}`,
+        metadata: { changed, name: supplier.name },
+      });
+    }
+
+    return supplier;
   }
 
   /** Deactivates or reactivates. The only thing `DELETE` does. */
   async setStatus(
     context: CompanyContext,
+    actor: AuditActor,
     supplierId: string,
     isActive: boolean,
   ): Promise<SupplierDocument> {
     const supplier = await this.findByIdOrThrow(context, supplierId);
+    const previousActive = supplier.isActive;
+
     supplier.isActive = isActive;
-    return supplier.save();
+    await supplier.save();
+
+    if (isActive !== previousActive) {
+      await this.audit.record(context, actor, {
+        action: isActive ? AuditAction.SUPPLIER_REACTIVATED : AuditAction.SUPPLIER_DEACTIVATED,
+        targetType: AuditTargetType.SUPPLIER,
+        targetId: supplier._id,
+        summary: `${isActive ? 'Reactivated' : 'Deactivated'} supplier ${auditText(supplier.name)}`,
+        metadata: { name: supplier.name },
+      });
+    }
+
+    return supplier;
   }
 }

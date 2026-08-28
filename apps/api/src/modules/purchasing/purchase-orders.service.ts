@@ -3,6 +3,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type QueryFilter } from 'mongoose';
 
 import { AppException, ErrorCode, containsIgnoreCase, paginate, type PaginatedResult } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
   ProductVariant,
@@ -95,6 +98,7 @@ export class PurchaseOrdersService {
     private readonly variantModel: Model<ProductVariantDocument>,
     private readonly suppliers: SuppliersService,
     private readonly sequences: SequenceService,
+    private readonly audit: AuditService,
   ) {}
 
   /* ---------------------------------------------------------------------- */
@@ -214,8 +218,9 @@ export class PurchaseOrdersService {
     // Taken AFTER validation, so a rejected request does not burn a number.
     const purchaseOrderNumber = await this.nextOrderNumber(context.id, orderDate);
 
+    let order: PurchaseOrderDocument;
     try {
-      return await this.orderModel.create({
+      order = await this.orderModel.create({
         company,
         supplier: supplier._id,
         purchaseOrderNumber,
@@ -243,6 +248,29 @@ export class PurchaseOrdersService {
       }
       throw error;
     }
+
+    /*
+     * The ORDER NUMBER, not its contents — section 28.
+     *
+     * "PO-2026-000143 was created for supplier X, 4 lines, Rs 12,500" is the
+     * whole event. The lines themselves are on the order, which is where an
+     * investigator looks next; copying them here would grow one audit record
+     * with the size of the document it describes.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.PURCHASE_CREATED,
+      targetType: AuditTargetType.PURCHASE_ORDER,
+      targetId: order._id,
+      summary: `Created purchase order ${auditText(order.purchaseOrderNumber, 40)} for ${auditText(supplier.name, 60)}`,
+      metadata: {
+        purchaseOrderNumber: order.purchaseOrderNumber,
+        supplierId: supplier._id.toString(),
+        itemCount: order.items.length,
+        subtotalPaise: order.subtotalPaise,
+      },
+    });
+
+    return order;
   }
 
   /**
@@ -378,6 +406,26 @@ export class PurchaseOrdersService {
       );
     }
 
+    /*
+     * After the CONDITIONAL update, so exactly one of two concurrent submits
+     * records the event. The loser gets `updated === null` and throws above,
+     * having recorded nothing — which is section 56's requirement reached by
+     * the same guard that makes the operation itself correct, rather than by a
+     * second mechanism that could disagree with it.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.PURCHASE_SUBMITTED,
+      targetType: AuditTargetType.PURCHASE_ORDER,
+      targetId: updated._id,
+      summary: `Submitted purchase order ${auditText(updated.purchaseOrderNumber, 40)}`,
+      metadata: {
+        purchaseOrderNumber: updated.purchaseOrderNumber,
+        supplierId: updated.supplier.toString(),
+        itemCount: updated.items.length,
+        subtotalPaise: updated.subtotalPaise,
+      },
+    });
+
     return updated;
   }
 
@@ -424,6 +472,21 @@ export class PurchaseOrdersService {
         HttpStatus.CONFLICT,
       );
     }
+
+    await this.audit.record(context, actor, {
+      action: AuditAction.PURCHASE_CANCELLED,
+      targetType: AuditTargetType.PURCHASE_ORDER,
+      targetId: updated._id,
+      summary: `Cancelled purchase order ${auditText(updated.purchaseOrderNumber, 40)}`,
+      metadata: {
+        purchaseOrderNumber: updated.purchaseOrderNumber,
+        supplierId: updated.supplier.toString(),
+        // The status it was cancelled FROM: cancelling a draft nobody had sent
+        // and cancelling an order a supplier is already acting on are very
+        // different acts, and the record should not make them look the same.
+        previousStatus: order.status,
+      },
+    });
 
     return updated;
   }

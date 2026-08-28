@@ -3,7 +3,11 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 import { UsersService } from '@/modules/users/users.service';
 
 import {
@@ -73,6 +77,7 @@ export class MembershipsService {
     @InjectModel(CompanyMembership.name)
     private readonly membershipModel: Model<CompanyMembershipDocument>,
     private readonly usersService: UsersService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Every member of the company in context, active or not. */
@@ -108,7 +113,11 @@ export class MembershipsService {
   }
 
   /** Adds an existing account to the company in context. */
-  async add(context: CompanyContext, dto: AddMemberDto): Promise<CompanyMemberView> {
+  async add(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: AddMemberDto,
+  ): Promise<CompanyMemberView> {
     this.assertCanGrant(context, dto.role);
 
     const user = await this.usersService.findByEmail(dto.email);
@@ -129,6 +138,18 @@ export class MembershipsService {
         company: new Types.ObjectId(context.id),
         role: dto.role,
         isActive: true,
+      });
+
+      // AFTER the write, so a duplicate-key refusal below never records an
+      // addition that did not happen. The email is deliberately absent from
+      // both the summary and the metadata — the membership id and the name
+      // identify the person, and section 60 keeps addresses out of here.
+      await this.audit.record(context, actor, {
+        action: AuditAction.MEMBER_ADDED,
+        targetType: AuditTargetType.MEMBERSHIP,
+        targetId: membership._id,
+        summary: `Added ${auditText(user.name)} as ${dto.role}`,
+        metadata: { role: dto.role, userId: user._id.toString() },
       });
 
       return toCompanyMemberView(membership, {
@@ -159,6 +180,7 @@ export class MembershipsService {
    */
   async update(
     context: CompanyContext,
+    actor: AuthUser,
     membershipId: string,
     dto: UpdateMemberDto,
   ): Promise<CompanyMemberView> {
@@ -168,6 +190,16 @@ export class MembershipsService {
 
     const membership = await this.findMemberOrThrow(context, membershipId);
     this.assertNotSelf(context, membership);
+
+    /*
+     * The PREVIOUS role, read from the stored membership before anything is
+     * changed. Section 22 is explicit that a client may not supply it, and the
+     * reason is not hypothetical: a caller who could name the old role could
+     * write "STAFF -> MANAGER" over what was really "ADMIN -> MANAGER" and make
+     * a demotion of themselves look like a promotion of someone else.
+     */
+    const previousRole = membership.role;
+    const previousActive = membership.isActive;
 
     if (dto.role !== undefined) {
       this.assertCanGrant(context, dto.role);
@@ -197,6 +229,48 @@ export class MembershipsService {
       throw memberNotFound();
     }
 
+    /*
+     * ============ WHY THIS CAN RECORD TWO EVENTS ============
+     * One request, but potentially two distinct things happened: a role change
+     * and a deactivation are separate facts with separate consequences, and
+     * folding them into one record would mean an investigator filtering for
+     * MEMBER_DEACTIVATED misses the ones that also carried a demotion.
+     *
+     * Section 53 asks for one event per business event — not one per request.
+     * Where the request changed one thing, exactly one record is written; the
+     * `!==` guards below are what make that true, since a PATCH that resends
+     * the current value changed nothing and must record nothing.
+     * ========================================================
+     */
+    const name = auditText(user.name);
+
+    if (dto.role !== undefined && dto.role !== previousRole) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.MEMBER_ROLE_CHANGED,
+        targetType: AuditTargetType.MEMBERSHIP,
+        targetId: membership._id,
+        summary: `Changed ${name}'s role from ${previousRole} to ${dto.role}`,
+        metadata: {
+          previousRole,
+          newRole: dto.role,
+          membershipId: membership._id.toString(),
+          userId: user._id.toString(),
+        },
+      });
+    }
+
+    if (dto.isActive !== undefined && dto.isActive !== previousActive) {
+      await this.audit.record(context, actor, {
+        action: dto.isActive
+          ? AuditAction.MEMBER_REACTIVATED
+          : AuditAction.MEMBER_DEACTIVATED,
+        targetType: AuditTargetType.MEMBERSHIP,
+        targetId: membership._id,
+        summary: `${dto.isActive ? 'Reactivated' : 'Deactivated'} ${name}`,
+        metadata: { userId: user._id.toString() },
+      });
+    }
+
     return toCompanyMemberView(membership, {
       id: user._id.toString(),
       name: user.name,
@@ -212,7 +286,7 @@ export class MembershipsService {
    * added again later. Deactivation remains available through `update` for
    * anyone whose history should keep resolving.
    */
-  async remove(context: CompanyContext, membershipId: string): Promise<void> {
+  async remove(context: CompanyContext, actor: AuthUser, membershipId: string): Promise<void> {
     const membership = await this.findMemberOrThrow(context, membershipId);
     this.assertNotSelf(context, membership);
 
@@ -220,7 +294,27 @@ export class MembershipsService {
       await this.assertNotLastActiveAdmin(context, membership);
     }
 
+    // Read BEFORE the delete: afterwards there is nothing left to describe, and
+    // "a membership was removed" with no idea whose is not an audit record.
+    const removedRole = membership.role;
+    const removedUser = membership.user.toString();
+    const user = await this.usersService.findById(removedUser);
+
     await this.membershipModel.deleteOne({ _id: membership._id }).exec();
+
+    /*
+     * This is the one audited action whose target no longer exists by the time
+     * the record is written, and it is why `targetId` is a soft reference that
+     * nothing populates. The summary carries the identity instead — see
+     * `AuditLog.targetId`.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_REMOVED,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: `Removed ${auditText(user?.name ?? 'a member')} from the company`,
+      metadata: { previousRole: removedRole, userId: removedUser },
+    });
   }
 
   /**

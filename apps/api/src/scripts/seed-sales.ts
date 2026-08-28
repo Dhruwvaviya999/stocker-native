@@ -221,7 +221,7 @@ async function main(): Promise<void> {
 
     const customerIds: string[] = [];
     for (const seed of CUSTOMERS) {
-      const created = await customers.create(context, {
+      const created = await customers.create(context, actor, {
         name: seed.name,
         phone: seed.phone,
         ...('email' in seed && seed.email !== undefined ? { email: seed.email } : {}),

@@ -195,25 +195,36 @@ async function main(): Promise<void> {
       name: company.name,
     };
 
+    /*
+     * A SYSTEM actor, not a fabricated person.
+     *
+     * Nobody is authenticated here — the authority is shell access — so the
+     * audit records this script produces say `actorType: SYSTEM` with no actor
+     * id. Inventing a user to attribute a seed to would put a name in the trail
+     * that never performed the action, which is the one thing an audit trail
+     * must not do. See `AuditActor`.
+     */
+    const seedActor = null;
+
     logger.log(`Seeding the catalog for "${company.name}" (${company.slug})`);
 
     const categoryIds = new Map<string, string>();
     for (const name of CATEGORIES) {
-      const created = await categoriesService.create(context, { name });
+      const created = await categoriesService.create(context, seedActor, { name });
       categoryIds.set(name, created._id.toString());
     }
     logger.log(`  categories: ${CATEGORIES.join(', ')}`);
 
     const brandIds = new Map<string, string>();
     for (const name of BRANDS) {
-      const created = await brandsService.create(context, { name });
+      const created = await brandsService.create(context, seedActor, { name });
       brandIds.set(name, created._id.toString());
     }
     logger.log(`  brands: ${BRANDS.join(', ')}`);
 
     let variantTotal = 0;
     for (const seed of PRODUCTS) {
-      const created = await productsService.create(context, {
+      const created = await productsService.create(context, seedActor, {
         articleNo: seed.articleNo,
         articleName: seed.articleName,
         description: seed.description,

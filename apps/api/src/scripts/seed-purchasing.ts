@@ -220,7 +220,7 @@ async function main(): Promise<void> {
 
     const supplierIds: string[] = [];
     for (const seed of SUPPLIERS) {
-      const created = await suppliers.create(context, {
+      const created = await suppliers.create(context, actor, {
         name: seed.name,
         contactPerson: seed.contactPerson,
         phone: seed.phone,

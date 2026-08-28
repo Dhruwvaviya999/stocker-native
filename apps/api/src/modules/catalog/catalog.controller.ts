@@ -12,9 +12,11 @@ import {
 } from '@nestjs/common';
 
 import { RateLimit, type PaginatedResult } from '@/common';
+import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { CurrentCompany } from '@/modules/authz/decorators/current-company.decorator';
 import { RequirePermissions } from '@/modules/authz/decorators/require-permissions.decorator';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import { BrandsService } from './brands.service';
 import { CategoriesService } from './categories.service';
@@ -67,9 +69,10 @@ export class CategoriesController {
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: CreateCategoryDto,
   ): Promise<CategoryView> {
-    return toCategoryView(await this.categoriesService.create(company, dto));
+    return toCategoryView(await this.categoriesService.create(company, user, dto));
   }
 
   @RequirePermissions('category:read')
@@ -95,20 +98,22 @@ export class CategoriesController {
   @Patch(':id')
   async update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateCategoryDto,
   ): Promise<CategoryView> {
-    return toCategoryView(await this.categoriesService.update(company, id, dto));
+    return toCategoryView(await this.categoriesService.update(company, user, id, dto));
   }
 
   @RequirePermissions('category:update')
   @Patch(':id/status')
   async setStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: SetStatusDto,
   ): Promise<CategoryView> {
-    return toCategoryView(await this.categoriesService.setStatus(company, id, dto.isActive));
+    return toCategoryView(await this.categoriesService.setStatus(company, user, id, dto.isActive));
   }
 
   /** Deactivates. Nothing is removed — see the class comment. */
@@ -117,9 +122,10 @@ export class CategoriesController {
   @HttpCode(HttpStatus.OK)
   async deactivate(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<CategoryView> {
-    return toCategoryView(await this.categoriesService.setStatus(company, id, false));
+    return toCategoryView(await this.categoriesService.setStatus(company, user, id, false));
   }
 }
 
@@ -132,9 +138,10 @@ export class BrandsController {
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: CreateBrandDto,
   ): Promise<BrandView> {
-    return toBrandView(await this.brandsService.create(company, dto));
+    return toBrandView(await this.brandsService.create(company, user, dto));
   }
 
   @RequirePermissions('brand:read')
@@ -160,20 +167,22 @@ export class BrandsController {
   @Patch(':id')
   async update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateBrandDto,
   ): Promise<BrandView> {
-    return toBrandView(await this.brandsService.update(company, id, dto));
+    return toBrandView(await this.brandsService.update(company, user, id, dto));
   }
 
   @RequirePermissions('brand:update')
   @Patch(':id/status')
   async setStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: SetStatusDto,
   ): Promise<BrandView> {
-    return toBrandView(await this.brandsService.setStatus(company, id, dto.isActive));
+    return toBrandView(await this.brandsService.setStatus(company, user, id, dto.isActive));
   }
 
   /** Deactivates. Nothing is removed — see the CategoriesController comment. */
@@ -182,9 +191,10 @@ export class BrandsController {
   @HttpCode(HttpStatus.OK)
   async deactivate(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<BrandView> {
-    return toBrandView(await this.brandsService.setStatus(company, id, false));
+    return toBrandView(await this.brandsService.setStatus(company, user, id, false));
   }
 }
 
@@ -197,9 +207,10 @@ export class ProductsController {
   @HttpCode(HttpStatus.CREATED)
   create(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: CreateProductDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.create(company, dto);
+    return this.productsService.create(company, user, dto);
   }
 
   @RequirePermissions('product:read')
@@ -258,20 +269,22 @@ export class ProductsController {
   @Patch(':id')
   update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateProductDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.update(company, id, dto);
+    return this.productsService.update(company, user, id, dto);
   }
 
   @RequirePermissions('product:update')
   @Patch(':id/status')
   setStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: SetStatusDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.setStatus(company, id, dto.isActive);
+    return this.productsService.setStatus(company, user, id, dto.isActive);
   }
 
   /** Deactivates. A sold product must keep resolving — see the class comment. */
@@ -280,9 +293,10 @@ export class ProductsController {
   @HttpCode(HttpStatus.OK)
   deactivate(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<ProductDetailView> {
-    return this.productsService.setStatus(company, id, false);
+    return this.productsService.setStatus(company, user, id, false);
   }
 
   /* --- Variants ------------------------------------------------------------
@@ -296,32 +310,35 @@ export class ProductsController {
   @HttpCode(HttpStatus.CREATED)
   addVariant(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: CreateVariantDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.addVariant(company, id, dto);
+    return this.productsService.addVariant(company, user, id, dto);
   }
 
   @RequirePermissions('product:update')
   @Patch(':id/variants/:variantId')
   updateVariant(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('variantId') variantId: string,
     @Body() dto: UpdateVariantDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.updateVariant(company, id, variantId, dto);
+    return this.productsService.updateVariant(company, user, id, variantId, dto);
   }
 
   @RequirePermissions('product:update')
   @Patch(':id/variants/:variantId/status')
   setVariantStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('variantId') variantId: string,
     @Body() dto: SetStatusDto,
   ): Promise<ProductDetailView> {
-    return this.productsService.setVariantStatus(company, id, variantId, dto.isActive);
+    return this.productsService.setVariantStatus(company, user, id, variantId, dto.isActive);
   }
 
   /** Deactivates the variant. Its id is what Phase 5 will reference. */
@@ -330,9 +347,10 @@ export class ProductsController {
   @HttpCode(HttpStatus.OK)
   deactivateVariant(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Param('variantId') variantId: string,
   ): Promise<ProductDetailView> {
-    return this.productsService.setVariantStatus(company, id, variantId, false);
+    return this.productsService.setVariantStatus(company, user, id, variantId, false);
   }
 }

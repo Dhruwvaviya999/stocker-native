@@ -9,6 +9,14 @@ import {
   paginate,
   type PaginatedResult,
 } from '@/common';
+import {
+  AuditService,
+  auditText,
+  fieldsChanged,
+  type AuditActor,
+} from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 
 import type { CreateCustomerDto, CustomerQueryDto, UpdateCustomerDto } from './dto/sales-request.dto';
@@ -49,10 +57,15 @@ export class CustomersService {
   constructor(
     @InjectModel(Customer.name)
     private readonly customerModel: Model<CustomerDocument>,
+    private readonly audit: AuditService,
   ) {}
 
-  async create(context: CompanyContext, dto: CreateCustomerDto): Promise<CustomerDocument> {
-    return this.customerModel.create({
+  async create(
+    context: CompanyContext,
+    actor: AuditActor,
+    dto: CreateCustomerDto,
+  ): Promise<CustomerDocument> {
+    const created = await this.customerModel.create({
       company: new Types.ObjectId(context.id),
       name: dto.name,
       // Maintained here rather than by a setter, so search and sort always agree
@@ -64,6 +77,29 @@ export class CustomersService {
       ...(dto.notes === undefined ? {} : { notes: dto.notes }),
       isActive: true,
     });
+
+    /*
+     * ============ THE MOST CAREFUL METADATA IN THE APPLICATION ============
+     * A customer record is almost entirely personal data — a name, a phone
+     * number, an email address, a postal address and free-text notes about a
+     * person. Section 27 and section 60 both point at this case specifically.
+     *
+     * So the record carries the ID and nothing else structured, and the summary
+     * carries the name because a feed reading "Created customer" with no idea
+     * who would be useless. The name is the minimum that makes the event
+     * legible; every other field would make this collection a second, immutable,
+     * differently-governed copy of the customer list.
+     * =====================================================================
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.CUSTOMER_CREATED,
+      targetType: AuditTargetType.CUSTOMER,
+      targetId: created._id,
+      summary: `Created customer ${auditText(created.name)}`,
+      metadata: { customerId: created._id.toString() },
+    });
+
+    return created;
   }
 
   async list(
@@ -153,10 +189,22 @@ export class CustomersService {
 
   async update(
     context: CompanyContext,
+    actor: AuditActor,
     customerId: string,
     dto: UpdateCustomerDto,
   ): Promise<CustomerDocument> {
     const customer = await this.findByIdOrThrow(context, customerId);
+
+    // Field NAMES only, and here that is not a size optimisation — it is the
+    // difference between recording that somebody edited a phone number and
+    // recording the phone number.
+    const changed = fieldsChanged(dto, {
+      name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      address: customer.address,
+      notes: customer.notes,
+    });
 
     if (dto.name !== undefined) {
       customer.name = dto.name;
@@ -170,18 +218,45 @@ export class CustomersService {
     if (dto.address !== undefined) customer.address = dto.address;
     if (dto.notes !== undefined) customer.notes = dto.notes;
 
-    return customer.save();
+    await customer.save();
+
+    if (changed.length > 0) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.CUSTOMER_UPDATED,
+        targetType: AuditTargetType.CUSTOMER,
+        targetId: customer._id,
+        summary: `Updated customer ${auditText(customer.name)}`,
+        metadata: { changed, customerId: customer._id.toString() },
+      });
+    }
+
+    return customer;
   }
 
   /** Deactivates or reactivates. The only thing `DELETE` does. */
   async setStatus(
     context: CompanyContext,
+    actor: AuditActor,
     customerId: string,
     isActive: boolean,
   ): Promise<CustomerDocument> {
     const customer = await this.findByIdOrThrow(context, customerId);
+    const previousActive = customer.isActive;
+
     customer.isActive = isActive;
-    return customer.save();
+    await customer.save();
+
+    if (isActive !== previousActive) {
+      await this.audit.record(context, actor, {
+        action: isActive ? AuditAction.CUSTOMER_REACTIVATED : AuditAction.CUSTOMER_DEACTIVATED,
+        targetType: AuditTargetType.CUSTOMER,
+        targetId: customer._id,
+        summary: `${isActive ? 'Reactivated' : 'Deactivated'} customer ${auditText(customer.name)}`,
+        metadata: { customerId: customer._id.toString() },
+      });
+    }
+
+    return customer;
   }
 
   /** Resolves a name/phone search to ids, for the sales list's customer search. */

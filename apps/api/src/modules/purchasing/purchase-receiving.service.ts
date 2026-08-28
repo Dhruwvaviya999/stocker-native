@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { Model, Types, type ClientSession } from 'mongoose';
 
 import { AppException, ErrorCode, paginate, type PaginatedResult } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { MovementReferenceType } from '@/modules/inventory/enums/movement-type.enum';
 import { InventoryWriteService } from '@/modules/inventory/inventory-write.service';
@@ -106,6 +109,7 @@ export class PurchaseReceivingService {
     private readonly receiptModel: Model<PurchaseReceiptDocument>,
     private readonly inventory: InventoryWriteService,
     private readonly transactions: TransactionService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -244,6 +248,45 @@ export class PurchaseReceivingService {
         // this transaction has just left them, not from the copy loaded before
         // the increments.
         const updated = await this.applyStatus(session, company, order._id);
+
+        /*
+         * ============ ONE RECORD FOR THE DELIVERY ============
+         * Not one per line, and not one per stock movement. A four-line
+         * delivery moved stock four times and the ledger holds four entries,
+         * but one person received one delivery — that is the business event,
+         * and section 53 asks for one audit record per business event.
+         *
+         * This is also why `receiveStockInSession` does not audit: the stock
+         * work here runs through the inventory engine on this session, and if
+         * that path recorded INVENTORY_STOCK_IN as well, every receipt would
+         * appear in the trail five times.
+         *
+         * Registered as an after-commit hook, so a receipt that aborts — a
+         * duplicate idempotency key, a line that would exceed what was ordered
+         * — records nothing at all. Section 16.
+         */
+        const totalQuantity = plan.reduce((sum, entry) => sum + entry.quantity, 0);
+        this.transactions.onCommitted(session, async () => {
+          await this.audit.record(context, actor, {
+            action: AuditAction.PURCHASE_RECEIVED,
+            targetType: AuditTargetType.PURCHASE_ORDER,
+            targetId: order._id,
+            summary:
+              `Received ${String(totalQuantity)} units against purchase order ` +
+              `${auditText(order.purchaseOrderNumber, 40)} at ${dto.location}`,
+            metadata: {
+              purchaseOrderNumber: order.purchaseOrderNumber,
+              receiptId: receiptId.toString(),
+              location: dto.location,
+              lineCount: plan.length,
+              totalQuantity,
+              // The order's status AFTER this delivery — the difference between
+              // a part delivery and a completed one is the thing somebody
+              // reading the trail actually wants to see.
+              orderStatus: updated.status,
+            },
+          });
+        });
 
         return { receipt, order: updated, inventory, movements, replayed: false };
       });

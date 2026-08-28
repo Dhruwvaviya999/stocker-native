@@ -24,6 +24,7 @@ const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: str
 const UPDATE_COMPANY = 'company:update';
 const MANAGE_MEMBERS = 'company:manage_users';
 const READ_CATEGORIES = 'category:read';
+const READ_AUDIT = 'audit:read';
 
 const CHEVRON_SIZE = 18;
 
@@ -204,6 +205,12 @@ export default function SettingsScreen() {
   const canUpdateCompany = useHasPermission(UPDATE_COMPANY);
   const canManageMembers = useHasPermission(MANAGE_MEMBERS);
   const canReadCatalog = useHasPermission(READ_CATEGORIES);
+  /*
+   * MANAGER and ADMIN, per the permission matrix. Hiding the row from STAFF is
+   * a COURTESY and not the protection — the API refuses `GET /audit-logs`
+   * without `audit:read` whatever the app chooses to render. Section 80.
+   */
+  const canReadAudit = useHasPermission(READ_AUDIT);
 
   // `expoConfig` is null in a few runtimes (bare builds, some web targets), so
   // both reads are optional rather than assumed.
@@ -250,6 +257,18 @@ export default function SettingsScreen() {
           description: 'Add people and manage their roles',
           icon: 'people-outline' as const,
           href: '/company-members' as const,
+        }
+      : null,
+    canReadAudit
+      ? {
+          key: 'audit',
+          label: 'Activity log',
+          // Says what it answers rather than what it is. "Audit log" is the
+          // right word for the collection and the wrong one for a menu row:
+          // the question people arrive with is who did something.
+          description: 'Who did what, and when',
+          icon: 'time-outline' as const,
+          href: '/audit' as const,
         }
       : null,
   ].filter((row): row is NonNullable<typeof row> => row !== null);

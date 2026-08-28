@@ -45,8 +45,11 @@ export class CompaniesController {
   @RequirePermissions('platform:company_create')
   @Post()
   @HttpCode(HttpStatus.CREATED)
-  create(@Body() dto: CreateCompanyDto): Promise<CompanyMembershipView> {
-    return this.companiesService.create(dto);
+  create(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: CreateCompanyDto,
+  ): Promise<CompanyMembershipView> {
+    return this.companiesService.create(user, dto);
   }
 
   /**
@@ -102,10 +105,12 @@ export class CompanyScopedController {
   @Patch()
   update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: UpdateCompanyDto,
   ): Promise<CompanyView> {
-    // The id comes from the verified context, never from the body or the path.
-    return this.companiesService.update(company.id, dto);
+    // The company comes from the verified context, never from the body or the
+    // path — and so does the actor the audit record will name.
+    return this.companiesService.update(company, user, dto);
   }
 
   @RequirePermissions('company:manage_users')
@@ -119,19 +124,21 @@ export class CompanyScopedController {
   @HttpCode(HttpStatus.CREATED)
   addMember(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: AddMemberDto,
   ): Promise<CompanyMemberView> {
-    return this.membershipsService.add(company, dto);
+    return this.membershipsService.add(company, user, dto);
   }
 
   @RequirePermissions('company:manage_users')
   @Patch('members/:membershipId')
   updateMember(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('membershipId') membershipId: string,
     @Body() dto: UpdateMemberDto,
   ): Promise<CompanyMemberView> {
-    return this.membershipsService.update(company, membershipId, dto);
+    return this.membershipsService.update(company, user, membershipId, dto);
   }
 
   @RequirePermissions('company:manage_users')
@@ -139,8 +146,9 @@ export class CompanyScopedController {
   @HttpCode(HttpStatus.OK)
   removeMember(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('membershipId') membershipId: string,
   ): Promise<void> {
-    return this.membershipsService.remove(company, membershipId);
+    return this.membershipsService.remove(company, user, membershipId);
   }
 }

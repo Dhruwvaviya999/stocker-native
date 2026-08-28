@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomBytes } from 'node:crypto';
 
 import type { Request, Response } from 'express';
@@ -68,4 +69,46 @@ export function attachRequestId(request: Request, response: Response): string {
   (request as Request & Record<string, unknown>)[REQUEST_ID_PROPERTY] = id;
   response.setHeader('X-Request-Id', id);
   return id;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Ambient access (Phase 14)                                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The same id, readable from code that never sees the Request object.
+ *
+ * ==================== WHY THIS IS NOT A SECOND SYSTEM ====================
+ * There is one request id, generated once by `attachRequestId` above, echoed in
+ * the `X-Request-Id` header and written on every log line. This adds no new id
+ * and no new generator — it stores THAT id in an AsyncLocalStorage so a service
+ * five calls deep can stamp it onto an audit record without every signature
+ * between here and there growing a `requestId` parameter.
+ *
+ * Ambient state is a real cost and it is worth being clear about why it is paid
+ * only here. The alternative was threading one string through roughly thirty
+ * service methods across eight modules for a field that is pure correlation and
+ * changes no behaviour. The ACTOR is not carried this way and must not be — an
+ * audit record's actor decides what the record means, so it stays an explicit
+ * parameter that a reader can see at the call site.
+ *
+ * Reads return `undefined` outside a request — a script, a test, a startup task
+ * — and callers treat that as "no correlation available" rather than an error.
+ * ========================================================================
+ */
+
+interface RequestContextStore {
+  readonly requestId: string;
+}
+
+const storage = new AsyncLocalStorage<RequestContextStore>();
+
+/** Runs `work` with `requestId` readable by everything it awaits. */
+export function runWithRequestId<T>(requestId: string, work: () => T): T {
+  return storage.run({ requestId }, work);
+}
+
+/** The current request's id, or `undefined` outside a request. */
+export function currentRequestId(): string | undefined {
+  return storage.getStore()?.requestId;
 }

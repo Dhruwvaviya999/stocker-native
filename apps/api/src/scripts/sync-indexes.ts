@@ -31,6 +31,13 @@
  *   performance index at all — it is the guarantee that one stock-state
  *   crossing produces one notification per person. Without it, two concurrent
  *   writers can both decide to notify and both succeed.
+ *
+ *   Phase 14 adds four to `audit_logs` — the default feed and one per filter,
+ *   each ending in `_id` so the sort is served by the index rather than by a
+ *   blocking in-memory sort of every matching record. That collection grows
+ *   without bound and is never pruned, so it is the one where an unindexed sort
+ *   is guaranteed to become an outage rather than merely risking one. See
+ *   `docs/audit.md`.
  */
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
