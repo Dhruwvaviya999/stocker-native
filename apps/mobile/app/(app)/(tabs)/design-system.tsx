@@ -7,6 +7,7 @@ import {
   EmptyState,
   ErrorState,
   LoadingState,
+  ListSkeleton,
   Skeleton,
   OfflineBanner,
   OfflineEmptyState,
@@ -17,7 +18,7 @@ import {
 } from '@/components/feedback';
 import { Field, FormField, SearchInput, TextInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
-import { BottomSheet, Modal } from '@/components/overlay';
+import { BottomSheet, ConfirmDialog, Modal } from '@/components/overlay';
 import { Avatar, Badge, Button, Card, Divider, IconButton, Text } from '@/components/ui';
 import { INITIAL_NETWORK_STATUS } from '@/lib/network';
 import { emailSchema, nonNegativeInt, requiredString, z, zodResolver } from '@/lib/validation';
@@ -151,6 +152,7 @@ export default function DesignSystemScreen() {
    */
   const [sampleUpdatedAt] = useState(() => Date.now() - 12 * 60_000);
   const [modalVisible, setModalVisible] = useState(false);
+  const [confirmVisible, setConfirmVisible] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
 
   // Uses the shared schema rather than a local regex, so there is exactly one
@@ -557,6 +559,68 @@ export default function DesignSystemScreen() {
               </View>
               <Skeleton className="h-24 w-full rounded-lg" />
             </Card>
+
+            {/*
+              The list skeleton, which is what every major list now shows while
+              it loads. It draws the SHAPE of the rows that are coming rather
+              than a spinner in the middle of an empty area — so the first row
+              lands where the eye is already looking.
+            */}
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              <ListSkeleton label="Loading example rows" rows={3} variant="card" />
+            </Card>
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              <ListSkeleton label="Loading compact rows" rows={3} variant="row" />
+            </Card>
+          </Section>
+
+          {/*
+            ============ STATUS SEMANTICS ============
+            The same five tones carry every status in the app, and the mapping is
+            deliberate rather than per-screen: neutral while a document is only a
+            draft, primary once it is a live commitment, warning while it needs
+            somebody's attention, success when it is complete, destructive when
+            it was undone.
+
+            A status that means the same thing in two domains has to LOOK the
+            same in both — a purchase order and a sale both start as a DRAFT, and
+            a person moving between the two screens should not have to relearn
+            the colour.
+            ==========================================
+          */}
+          <Section title="Status semantics">
+            <Card variant="outlined" padding="lg" className="gap-4">
+              {(
+                [
+                  ['Draft, not yet committed', ['DRAFT'], 'neutral'],
+                  ['Live commitment', ['ORDERED', 'CONFIRMED'], 'primary'],
+                  ['Needs attention', ['PARTIALLY_RECEIVED', 'LOW', 'RETURNED'], 'warning'],
+                  ['Complete', ['RECEIVED', 'FULFILLED', 'NORMAL'], 'success'],
+                  ['Undone or empty', ['CANCELLED', 'OUT_OF_STOCK'], 'destructive'],
+                ] as const
+              ).map(([meaning, labels, tone]) => (
+                <View key={meaning} className="gap-2">
+                  <Text variant="label" tone="muted" weight="medium">
+                    {meaning}
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    {labels.map((label) => (
+                      <Badge key={label} label={label} tone={tone} />
+                    ))}
+                  </View>
+                </View>
+              ))}
+
+              {/*
+                The rule that makes the tones safe to rely on: the WORDS carry
+                the status, and the tone only reinforces it. Nothing in this app
+                is distinguishable by colour alone.
+              */}
+              <Text variant="caption" tone="subtle">
+                Every badge states its status in words. The tone reinforces the meaning; it never
+                carries it alone.
+              </Text>
+            </Card>
           </Section>
 
           <Section title="Feedback states">
@@ -665,12 +729,43 @@ export default function DesignSystemScreen() {
                 label="Open bottom sheet"
                 onPress={() => setSheetVisible(true)}
               />
+              <Button
+                fullWidth
+                variant="outline"
+                label="Open confirm dialog"
+                onPress={() => setConfirmVisible(true)}
+              />
             </Card>
+
+            {/*
+              What the confirmation is FOR, since the component cannot say it
+              itself: the destructive actions in this app are recoverable —
+              nothing is deleted — but recoverable is not free, and a full-width
+              button at the bottom of a scrolling screen is where a thumb lands.
+            */}
+            <Text variant="caption" tone="subtle">
+              Used for cancelling a sale or an order, removing a member, and deactivating a
+              product, supplier or customer. Not for ordinary saves — a dialog on every action
+              teaches people to dismiss dialogs.
+            </Text>
           </Section>
         </View>
       </Screen>
 
       {/* Rendered outside Screen so neither overlay is laid out inside the scroll view. */}
+      <ConfirmDialog
+        visible={confirmVisible}
+        title="Deactivate this supplier?"
+        description="They stay on every past order and can be reactivated at any time. They will stop appearing when somebody raises a new purchase order."
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        onCancel={() => setConfirmVisible(false)}
+        onConfirm={() => {
+          setConfirmVisible(false);
+          setLastAction('Confirm dialog confirmed');
+        }}
+      />
+
       <Modal
         visible={modalVisible}
         onClose={() => setModalVisible(false)}

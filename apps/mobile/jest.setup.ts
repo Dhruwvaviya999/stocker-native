@@ -58,6 +58,8 @@ function resetReliabilitySingletons(): void {
 // eslint-disable-next-line no-var
 var mockSecureStoreValues: Map<string, string>;
 
+import { AccessibilityInfo } from 'react-native';
+
 jest.mock('expo-secure-store', () => {
   mockSecureStoreValues = new Map<string, string>();
 
@@ -75,6 +77,23 @@ jest.mock('expo-secure-store', () => {
 
 /** Fixed insets, so `Screen` can lay out without a native safe-area provider. */
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+
+/*
+ * ============ REDUCE MOTION IS ON IN TESTS ============
+ * A Jest environment has no motion, so reporting it as available is a fiction
+ * with a cost: `Skeleton` starts an `Animated.loop`, the JS driver schedules
+ * frames forever while it is mounted, and React Testing Library's `act` never
+ * settles — so any `findBy*` that overlaps a loading skeleton times out rather
+ * than failing on what it was actually asserting. Four suites hit exactly that
+ * the moment the lists grew skeletons.
+ *
+ * Reporting it as ENABLED is both truthful here and the better default: every
+ * screen test then renders the reduced-motion path, which is the one that has
+ * to work for the people who turn the setting on. The animated path is covered
+ * deliberately in `components/feedback/skeleton.spec.tsx`, which overrides this.
+ * ======================================================
+ */
+jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 
 /**
  * The camera.

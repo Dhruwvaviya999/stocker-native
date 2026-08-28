@@ -8,7 +8,7 @@ import { BottomSheet } from '@/components/overlay';
 import { Badge, Text } from '@/components/ui';
 import { EMPTY_PRODUCT_FILTERS, useProduct, useProductList } from '@/features/catalog';
 import type { ProductListItem, ProductVariant } from '@/features/catalog';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';

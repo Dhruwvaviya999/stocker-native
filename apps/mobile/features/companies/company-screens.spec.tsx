@@ -312,9 +312,20 @@ describe('CompanyMembersScreen', () => {
       });
     });
 
+    /*
+     * Revoking access is reversible and goes straight through above. REMOVING
+     * takes access away immediately and cannot be undone by the same button, so
+     * it asks first — and the dialog says what survives.
+     */
     companyApi.removeCompanyMember.mockResolvedValueOnce(undefined);
     await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
     await fireEvent.press(screen.getByRole('button', { name: 'Remove from company' }));
+
+    expect(await screen.findByText('Remove from company?')).toBeTruthy();
+    expect(screen.getByText(/stays in the audit trail/)).toBeTruthy();
+    expect(companyApi.removeCompanyMember).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Remove'));
 
     await waitFor(() => {
       expect(companyApi.removeCompanyMember).toHaveBeenCalledWith('company-a', 'm2');

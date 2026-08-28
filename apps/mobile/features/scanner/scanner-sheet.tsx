@@ -8,6 +8,7 @@ import { ScannerView } from './scanner-view';
 import type { ScannerState } from './scanner-machine';
 import { isOperable, SCAN_CONTEXT_TITLE, type BarcodeLookup, type ScanContext } from './types';
 import { useScanner } from './use-scanner';
+import { OVERLAY_INK } from './overlay-ink';
 
 /**
  * The scanner as a full-screen overlay, hosted by the screen that wants it.
@@ -102,7 +103,7 @@ export function ScannerSheet({
             accessibilityLabel="Close scanner"
             className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary/20"
           >
-            <Ionicons name="close" size={24} color="#FFFFFF" />
+            <Ionicons name="close" size={24} color={OVERLAY_INK} />
           </Pressable>
         </View>
 

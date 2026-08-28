@@ -10,7 +10,7 @@
  * `inputToPaise` is the single conversion point.
  */
 
-import { inputToPaise } from '@/features/catalog/money';
+import { inputToPaise } from '@/lib/format';
 import { requiredString, z } from '@/lib/validation';
 
 const SUPPLIER_NAME_MAX = 120;

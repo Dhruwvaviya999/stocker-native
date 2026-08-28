@@ -2,13 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineEmptyState,
-  RefreshNotice,
-} from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { Text } from '@/components/ui';
@@ -267,7 +261,7 @@ export default function AuditScreen() {
         =========================================================
       */}
       {query.isPending ? (
-        <LoadingState label="Loading activity" />
+        <ListSkeleton label="Loading activity" variant="row" rows={7} />
       ) : query.isError && logs.length === 0 ? (
         <ErrorState
           description={getUserMessage(normalizeError(query.error))}

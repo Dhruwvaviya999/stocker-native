@@ -102,3 +102,7 @@ export {
 export { useScanner, type UseScannerApi, type UseScannerOptions } from './use-scanner';
 
 export { fetchVariantByBarcode } from './api';
+
+/* Chrome that sits on the camera preview; see `overlay-ink.ts` for why it is a
+   literal rather than a theme token. */
+export { OVERLAY_INK, OVERLAY_INK_OUTLINE } from './overlay-ink';

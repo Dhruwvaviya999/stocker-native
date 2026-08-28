@@ -235,7 +235,13 @@ describe('the activity log', () => {
 
     await renderWithProviders(<AuditScreen />);
 
-    expect(screen.getByText('Loading activity')).toBeTruthy();
+    /*
+     * By LABEL, not by text. The feed now draws a skeleton of its own rows
+     * rather than a captioned spinner, so there is nothing to read on screen —
+     * and that is the point. A screen reader still hears "Loading activity",
+     * which is what the assertion checks.
+     */
+    expect(screen.getByLabelText('Loading activity')).toBeTruthy();
   });
 
   it('distinguishes "nothing has happened" from "nothing matches"', async () => {

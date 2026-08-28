@@ -1,4 +1,5 @@
 import type { IoniconName } from '@/components/ui';
+import { formatDateTime, formatPaise, formatTime } from '@/lib/format';
 
 import { AUDIT_ACTION_LABEL, type AuditAction, type AuditActor, type AuditLog } from './types';
 
@@ -99,26 +100,10 @@ export function auditActorRoleLabel(actor: AuditActor): string | null {
  * a row shows only the clock, which is what somebody reading "Today" wants.
  * The API stays UTC throughout; the conversion happens here, at the edge.
  */
-export function formatAuditTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
-}
+export const formatAuditTime = formatTime;
 
 /** The full instant, for the detail screen where there is no section header. */
-export function formatAuditTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export const formatAuditTimestamp = formatDateTime;
 
 /* -------------------------------------------------------------------------- */
 /* Metadata                                                                   */
@@ -216,10 +201,14 @@ function formatValue(key: string, value: unknown): string | null {
   }
 
   if (typeof value === 'number') {
-    // Money is stored in paise everywhere in this application. Rendering the
-    // integer would be off by a factor of a hundred, which is worse than not
-    // rendering it, so it is converted here rather than shown raw.
-    if (key.endsWith('Paise')) return `₹${(value / 100).toFixed(2)}`;
+    /*
+     * Money is stored in paise everywhere in this application, so the integer
+     * would be off by a factor of a hundred. Through the SHARED formatter, not
+     * a local conversion: this screen used to render `₹12500.00` while every
+     * other screen rendered `₹12,500` for the same number — one amount, two
+     * spellings, in the one collection whose job is to be believed.
+     */
+    if (key.endsWith('Paise')) return formatPaise(value);
     // A signed change is the whole meaning of an adjustment.
     if (key === 'delta' && value > 0) return `+${String(value)}`;
     return String(value);

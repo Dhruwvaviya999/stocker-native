@@ -11,7 +11,7 @@
  * second delivery.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import PurchaseDetailScreen from '@/app/(app)/purchases/[id]';
 import NewPurchaseScreen from '@/app/(app)/purchases/new';
@@ -310,7 +310,14 @@ describe('SuppliersScreen', () => {
 
     await renderWithProviders(<SuppliersScreen />);
 
-    expect(await screen.findByText('Inactive')).toBeTruthy();
+    /*
+     * Scoped to the ROW. "Inactive" is also the caption of a filter chip above
+     * the list, so an unscoped query matches two elements — which `findBy`
+     * reports by retrying until it times out, naming the timeout rather than
+     * the ambiguity.
+     */
+    const row = await screen.findByLabelText(/ABC Footwear/);
+    expect(within(row).getByText('Inactive')).toBeTruthy();
   });
 
   it('filters by status through the server, not on the client', async () => {
@@ -384,7 +391,12 @@ describe('SupplierDetailScreen', () => {
     expect(screen.queryByLabelText('Deactivate supplier')).toBeNull();
   });
 
-  it('deactivates through the delete route', async () => {
+  it('asks before deactivating, and says what survives', async () => {
+    /*
+     * The button no longer fires the mutation. It sits at the bottom of a
+     * scrolling detail screen — exactly where a thumb lands — and deactivating
+     * a supplier removes them from every picker in the app.
+     */
     signedIn(ADMIN);
     mockParams = { id: 'sup-1' };
     api.deactivateSupplier.mockResolvedValue(supplier({ isActive: false }));
@@ -394,9 +406,31 @@ describe('SupplierDetailScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Deactivate supplier'));
 
+    expect(await screen.findByText('Deactivate this supplier?')).toBeTruthy();
+    expect(screen.getByText(/stays on every past order/)).toBeTruthy();
+    expect(api.deactivateSupplier).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
+
     await waitFor(() => {
       expect(api.deactivateSupplier).toHaveBeenCalledWith('sup-1');
     });
+  });
+
+  it('leaves the supplier alone when the confirmation is dismissed', async () => {
+    signedIn(ADMIN);
+    mockParams = { id: 'sup-1' };
+
+    await renderWithProviders(<SupplierDetailScreen />);
+    await screen.findByText('Ravi Menon');
+
+    await fireEvent.press(screen.getByLabelText('Deactivate supplier'));
+    await fireEvent.press(await screen.findByLabelText('Keep active'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Deactivate this supplier?')).toBeNull();
+    });
+    expect(api.deactivateSupplier).not.toHaveBeenCalled();
   });
 });
 

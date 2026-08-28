@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import type { IoniconName } from '@/components/ui';
 import { Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { formatRelativeTime } from '@/lib/format';
 import { useThemeColors } from '@/lib/theme';
 
 import type { Notification, NotificationType } from './types';
@@ -34,24 +35,12 @@ const TINT: Readonly<Record<NotificationType, 'warning' | 'destructive'>> = {
  * has a title and a body competing for width. Falls back to a date past a week,
  * where a relative figure stops being useful — nobody counts in days after that.
  */
-export function formatRelativeTime(iso: string, now: number = Date.now()): string {
-  const then = Date.parse(iso);
-  if (Number.isNaN(then)) return '';
-
-  const seconds = Math.max(0, Math.round((now - then) / 1000));
-  if (seconds < 60) return 'now';
-
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${String(minutes)}m`;
-
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${String(hours)}h`;
-
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${String(days)}d`;
-
-  return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-}
+/*
+ * Re-exported so the notification row's own consumers keep one import, while
+ * the implementation lives in the shared layer with every other timestamp in
+ * the app. Nine modules used to format their own.
+ */
+export { formatRelativeTime };
 
 export interface NotificationRowProps {
   notification: Notification;

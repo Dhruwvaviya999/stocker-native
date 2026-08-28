@@ -8,7 +8,7 @@ import { Header, Screen } from '@/components/layout';
 import { InventoryAttentionCard } from '@/features/inventory';
 import { NotificationBell } from '@/features/notifications';
 import { Card, Divider, Text, type IoniconName } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   ActivityList,
   defaultRange,
@@ -325,7 +325,7 @@ export default function DashboardScreen() {
                 label="Received"
                 icon="download-outline"
                 value={formatCompactPaise(purchases.kpi.received.subtotalPaise)}
-                detail={`${formatCount(purchases.kpi.received.units)} units in`}
+                detail={`${formatQuantity(purchases.kpi.received.units)} in`}
                 comparison={purchases.receivedSubtotalPaise}
                 onPress={() => router.push('/reports/purchases')}
               />

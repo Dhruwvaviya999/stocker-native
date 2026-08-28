@@ -295,11 +295,17 @@ describe('auditDetailRows', () => {
     expect(auditDetailRows(log({ metadata: { delta: 0 } }))[0]?.value).toBe('0');
   });
 
-  it('converts paise to rupees rather than showing the integer', () => {
-    // Off by a factor of a hundred is worse than not shown at all.
+  it('formats money through the shared formatter, not a local conversion', () => {
+    /*
+     * This used to render `₹12500.00` while every other screen rendered
+     * `₹12,500` for the same number — one amount, two spellings, in the one
+     * collection whose whole job is to be believed. Off by a factor of a
+     * hundred would be worse still, which is why it is converted at all.
+     */
     expect(auditDetailRows(log({ metadata: { subtotalPaise: 1_250_000 } }))[0]?.value).toBe(
-      '₹12500.00',
+      '₹12,500',
     );
+    expect(auditDetailRows(log({ metadata: { subtotalPaise: 19_950 } }))[0]?.value).toBe('₹199.50');
   });
 
   it('renders a boolean as On or Off', () => {

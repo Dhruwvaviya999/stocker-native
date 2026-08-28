@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 
 import { LoadingState } from '@/components/feedback';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { LOCATION_LABEL, useVariantPositions, type Inventory } from '@/features/inventory';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
@@ -47,7 +47,13 @@ export function ScannedItem({ lookup, compact = false }: ScannedItemProps) {
         <Text variant="heading" numberOfLines={2} className="flex-1">
           {describeScan(lookup)}
         </Text>
-        {inactive ? <Badge label="Inactive" tone="warning" /> : null}
+        {/*
+          NEUTRAL, matching the product, supplier, customer and taxonomy cards.
+          "Inactive" is a state, not a problem — the same fact should not read as
+          a warning here and as a neutral note four screens away. What the
+          scanner adds is the CONSEQUENCE, in words, below.
+        */}
+        {inactive ? <Badge label="Inactive" tone="neutral" /> : null}
       </View>
 
       <Text variant="bodySm" tone="muted" numberOfLines={1}>

@@ -1,10 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import { ErrorState, LoadingState } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
@@ -112,6 +114,7 @@ export default function SaleDetailScreen() {
   const saleQuery = useSale(saleId);
   const confirm = useConfirmSale();
   const cancel = useCancelSale();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   // Permissions gate what is OFFERED. The server checks again on every request.
   const canUpdatePermission = useHasPermission('sale:update');
@@ -339,7 +342,7 @@ export default function SaleDetailScreen() {
             <Button
               label="Cancel sale"
               variant="destructive"
-              onPress={() => cancel.mutate(sale.id)}
+              onPress={() => { setConfirmingCancel(true); }}
               loading={cancel.isPending}
               disabled={busy}
               fullWidth
@@ -379,6 +382,24 @@ export default function SaleDetailScreen() {
           </Text>
         ) : null}
       </View>
+
+      {/*
+        Cancelling voids something the business told a customer. The description
+        says what it does AND what it does not — people reach for "cancel" when
+        they mean "return", and the difference is whether goods have moved.
+      */}
+      <ConfirmDialog
+        visible={confirmingCancel}
+        title="Cancel this sale?"
+        description={`${sale.salesOrderNumber} will be marked cancelled. Nothing has been fulfilled, so no stock moves — but the sale can no longer be confirmed or fulfilled.`}
+        confirmLabel="Cancel sale"
+        cancelLabel="Keep the sale"
+        loading={cancel.isPending}
+        onCancel={() => { setConfirmingCancel(false); }}
+        onConfirm={() => {
+          cancel.mutate(sale.id, { onSettled: () => { setConfirmingCancel(false); } });
+        }}
+      />
     </Screen>
   );
 }

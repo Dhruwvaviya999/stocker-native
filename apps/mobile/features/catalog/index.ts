@@ -26,7 +26,7 @@ export {
 
 export { EntityPicker, type EntityKind, type EntityPickerProps } from './entity-picker';
 
-export { formatPaise, inputToPaise, MAX_PRICE_PAISE, paiseToInput } from './money';
+export { formatPaise, inputToPaise, MAX_PRICE_PAISE, paiseToInput } from '@/lib/format';
 
 export { ProductCard, type ProductCardProps } from './product-card';
 

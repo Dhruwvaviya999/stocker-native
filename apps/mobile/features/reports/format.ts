@@ -7,7 +7,7 @@
  * nobody reads across a counter.
  */
 
-import { formatPaise } from '@/features/catalog/money';
+import { formatCount, formatPaise } from '@/lib/format';
 
 import type { Comparison } from './types';
 
@@ -47,10 +47,12 @@ export function formatCompactPaise(paise: number): string {
   return `${sign}₹${text}${suffix}`;
 }
 
-/** A count with Indian grouping: `1,204`, `12,04,000`. */
-export function formatCount(value: number): string {
-  return value.toLocaleString('en-IN');
-}
+/*
+ * Re-exported, not reimplemented. Sixty-five call sites across the reports
+ * screens use this name, and the grouping it applies is the same grouping every
+ * quantity in the app uses — so it lives in the shared layer with them.
+ */
+export { formatCount };
 
 /** `+12` / `-3` / `0`, for a signed unit change. */
 export function formatSigned(value: number): string {

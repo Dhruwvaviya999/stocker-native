@@ -12,7 +12,7 @@
  * issue of the goods.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import SalesScreen from '@/app/(app)/(tabs)/sales';
 import CustomerDetailScreen from '@/app/(app)/customers/[id]';
@@ -888,7 +888,9 @@ describe('CustomersScreen', () => {
 
     await renderWithProviders(<CustomersScreen />);
 
-    expect(await screen.findByText('Inactive')).toBeTruthy();
+    // Scoped to the ROW: "Inactive" is also a filter chip above the list.
+    const row = await screen.findByLabelText(/Priya Sharma/);
+    expect(within(row).getByText('Inactive')).toBeTruthy();
   });
 
   it('filters by status through the server, not on the client', async () => {
@@ -967,7 +969,7 @@ describe('CustomerDetailScreen', () => {
     expect(screen.queryByLabelText('Deactivate customer')).toBeNull();
   });
 
-  it('deactivates through the delete route', async () => {
+  it('asks before deactivating, and says what survives', async () => {
     signedIn(ADMIN);
     api.deactivateCustomer.mockResolvedValue(customer({ isActive: false }));
 
@@ -975,6 +977,12 @@ describe('CustomerDetailScreen', () => {
     await screen.findByText('+91 98200 12345');
 
     await fireEvent.press(screen.getByLabelText('Deactivate customer'));
+
+    expect(await screen.findByText('Deactivate this customer?')).toBeTruthy();
+    expect(screen.getByText(/stays on every past sale/)).toBeTruthy();
+    expect(api.deactivateCustomer).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
 
     await waitFor(() => {
       expect(api.deactivateCustomer).toHaveBeenCalledWith('cus-1');

@@ -3,6 +3,7 @@ import { Pressable, View } from 'react-native';
 
 import { Card, Divider, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
+import { formatQuantity } from '@/lib/format';
 
 import { StockStateBadge } from './stock-state-badge';
 import { LOCATION_LABEL, type Inventory } from './types';
@@ -82,7 +83,7 @@ export function VariantStockCard({ positions, highlightId, onSelect }: VariantSt
               <Pressable
                 onPress={() => { onSelect(position); }}
                 accessibilityRole="button"
-                accessibilityLabel={`${LOCATION_LABEL[position.location]}, ${String(position.quantity)} units`}
+                accessibilityLabel={`${LOCATION_LABEL[position.location]}, ${formatQuantity(position.quantity)}`}
                 accessibilityHint="Opens this stock position"
                 className={cn('active:opacity-60')}
               >

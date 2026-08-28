@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
 import {
@@ -123,6 +124,7 @@ export default function ProductDetailScreen() {
   const deactivateVariant = useDeactivateVariant();
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
   const [editingVariant, setEditingVariant] = useState<ProductVariant | null>(null);
 
   const openVariant = (variant: ProductVariant | null): void => {
@@ -313,7 +315,11 @@ export default function ProductDetailScreen() {
                 fullWidth
                 leftIcon={item.isActive ? 'archive-outline' : 'refresh-outline'}
                 loading={setStatus.isPending}
-                onPress={() => setStatus.mutate({ id: item.id, isActive: !item.isActive })}
+                onPress={() => {
+                  // Reactivating goes straight through; only the removal asks.
+                  if (item.isActive) setConfirmingDeactivate(true);
+                  else setStatus.mutate({ id: item.id, isActive: true });
+                }}
                 accessibilityHint={
                   item.isActive
                     ? 'Removes the product from sale. It stays in the catalog and in past records.'
@@ -352,6 +358,27 @@ export default function ProductDetailScreen() {
         saving={saveVariant.isPending}
         deactivating={deactivateVariant.isPending}
         errorMessage={saveVariant.errorMessage ?? deactivateVariant.errorMessage}
+      />
+
+      {/*
+        Deactivating a product hides every one of its variants from sale at
+        once, which is the part that surprises people — so the description says
+        so rather than describing the product.
+      */}
+      <ConfirmDialog
+        visible={confirmingDeactivate}
+        title="Deactivate this product?"
+        description={`${item.articleName} and all its variants stop appearing in sales and purchases. It stays in the catalog and on every past record, and can be reactivated at any time.`}
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        loading={setStatus.isPending}
+        onCancel={() => { setConfirmingDeactivate(false); }}
+        onConfirm={() => {
+          setStatus.mutate(
+            { id: item.id, isActive: false },
+            { onSettled: () => { setConfirmingDeactivate(false); } },
+          );
+        }}
       />
     </Screen>
   );

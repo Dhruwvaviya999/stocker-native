@@ -403,13 +403,21 @@ describe('ProductDetailScreen', () => {
     expect(screen.queryByRole('button', { name: 'Deactivate product' })).toBeNull();
   });
 
-  it('offers deactivation to someone who may delete', async () => {
+  it('asks before deactivating, naming what else it hides', async () => {
+    // Deactivating a product hides every one of its variants at once, which is
+    // the part that surprises people — so the dialog says so.
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.setProductStatus.mockResolvedValue(detail({ isActive: false }));
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Deactivate product' }));
+
+    expect(await screen.findByText('Deactivate this product?')).toBeTruthy();
+    expect(screen.getByText(/all its variants/)).toBeTruthy();
+    expect(api.setProductStatus).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
 
     await waitFor(() => {
       expect(api.setProductStatus.mock.calls[0]).toEqual(['prod-1', false]);

@@ -1,0 +1,247 @@
+# Design system
+
+The vocabulary every Stocker screen is built from. Live examples are in the app
+itself: **Settings → Components** (`app/(app)/(tabs)/design-system.tsx`), which
+renders each primitive in the current theme rather than describing it.
+
+---
+
+## Colour
+
+Semantic names only. **No screen contains a hex literal**, and the two that
+look like exceptions are not: `OVERLAY_INK` is chrome sitting on a live camera
+preview, where the surface behind it is neither theme (see
+`features/scanner/overlay-ink.ts`).
+
+| Group | Tokens |
+| --- | --- |
+| Surfaces | `background`, `surface`, `surface-secondary` |
+| Ink | `foreground`, `muted`, `subtle` |
+| Lines | `border`, `border-strong` |
+| Overlay | `scrim` |
+| Accents | `primary`, `success`, `warning`, `destructive` — each with `-foreground` and `-subtle`; `primary` and `destructive` also have `-pressed` |
+
+Values live twice, deliberately: as CSS variables in `global.css` (what
+NativeWind classes read) and as TypeScript in `constants/colors.ts` (for the
+native props that cannot take a className — `ActivityIndicator.color`,
+`StatusBar`, `selectionColor`, navigation themes). **Keep them in sync.**
+
+`scripts/check-contrast.mjs` checks all 44 meaningful pairs against WCAG 2.1 AA
+in both themes. It currently passes 44/44; run it after any palette change.
+
+### Dark mode is designed, not inverted
+
+Both palettes are authored. The accents are not the light values lightened:
+`primary` moves from `#3A4FCB` to `#7B8AF0` because a saturated blue that reads
+as confident on white reads as a hole on near-black.
+
+---
+
+## Type
+
+Eight sizes, and that is the whole ramp. Each is a `[size, lineHeight]` pair in
+`tailwind.config.js` and a `variant` on `<Text>`.
+
+| Variant | Size / line | Used for |
+| --- | --- | --- |
+| `display` | 28 / 34 | one number a screen exists to show — a stock quantity |
+| `title` | 22 / 28 | a screen title in a large header |
+| `heading` | 17 / 22 | a card or section heading |
+| `subheading` | — | a secondary heading inside a card |
+| `body` | 15 / 21 | ordinary prose |
+| `bodySm` | 14 / 20 | dense rows, secondary lines |
+| `label` | 13 / 16 | form labels, small captions with weight |
+| `caption` | 12 / 16 | metadata, timestamps, explanatory notes |
+
+Tone is separate from size: `default`, `muted`, `subtle`, `primary`, `success`,
+`warning`, `destructive`, `inverse`, `onDestructive`.
+
+**Not every heading is large and bold.** A screen with three `display` figures
+has no hierarchy at all.
+
+---
+
+## Spacing
+
+A 4pt grid, plus three semantic aliases:
+
+| Alias | Value | Meaning |
+| --- | --- | --- |
+| `gutter` | 16px | the screen's horizontal margin |
+| `gutter-lg` | 20px | a dialog or sheet's inner margin |
+| `touch-min` | 44px | the smallest a tappable control may be |
+
+Vertical rhythm is `gap-2` (8) inside a group, `gap-3`/`gap-4` between groups,
+`gap-6` between sections. There are no 13s, 17s or 23s.
+
+---
+
+## Radius
+
+| Token | Value | Used on |
+| --- | --- | --- |
+| `xs` | 6 | skeleton bars, tiny marks |
+| `sm` | 8 | badges, small controls |
+| `md` | 10 | inputs, buttons |
+| `lg` | 12 | cards |
+| `xl` | 16 | dialogs, sheets |
+| `2xl` | 20 | large surfaces |
+
+Pills (`rounded-full`) are for **filter chips only**. A screen where everything
+is a pill has no hierarchy either.
+
+---
+
+## Elevation
+
+Used sparingly and on purpose: bottom sheets, dialogs and the offline banner.
+**Cards are flat** — a list of twelve shadowed cards is visual noise that makes
+the one card that matters no easier to find.
+
+---
+
+## Icons
+
+Ionicons, outline style, throughout. No emoji, no second icon set, no ad-hoc
+SVG. Sizes: 16 (inline), 18–20 (row and button), 22–26 (empty states, dialogs).
+
+Every icon-only control has an `accessibilityLabel` and a 44pt target — use
+`IconButton`, which enforces both.
+
+---
+
+## Buttons
+
+Five variants, three sizes, one component (`components/ui/button.tsx`).
+
+| Variant | For |
+| --- | --- |
+| `primary` | the one action a screen exists for |
+| `secondary` | a supporting action of equal weight |
+| `outline` | an alternative that is not the expected path |
+| `ghost` | dismissal, cancellation, tertiary navigation |
+| `destructive` | removes, cancels or reverses something |
+
+**Loading behaviour is part of the component**, not of each screen: `loading`
+disables the button, announces `busy` to assistive technology, and keeps the
+label mounted so the width does not jump. Every mutation button uses it.
+
+---
+
+## Status semantics
+
+The same five tones carry every status in the app. A status that means the same
+thing in two domains looks the same in both — a purchase order and a sale both
+start as `DRAFT`, and moving between those screens should not require relearning
+a colour.
+
+| Meaning | Tone | Statuses |
+| --- | --- | --- |
+| Draft, not yet committed | `neutral` | `DRAFT` |
+| A live commitment | `primary` | `ORDERED`, `CONFIRMED` |
+| Needs attention | `warning` | `PARTIALLY_RECEIVED`, `LOW`, `RETURNED` |
+| Complete | `success` | `RECEIVED`, `FULFILLED`, `NORMAL` |
+| Undone or empty | `destructive` | `CANCELLED`, `OUT_OF_STOCK` |
+
+**The words carry the status; the tone reinforces it.** Nothing in this app is
+distinguishable by colour alone.
+
+`NORMAL` stock is deliberately not badged in a list — the absence of a badge is
+the clearest possible "nothing to see here", and a badge on every healthy row
+would bury the rows that need somebody.
+
+---
+
+## Formatting
+
+One layer, `lib/format`, for everything a person reads that is not prose.
+
+| Function | Output |
+| --- | --- |
+| `formatPaise` | `₹4,999` / `₹199.50` — whole rupees drop the decimals |
+| `paiseToInput` / `inputToPaise` | round-trip through a text field without float drift |
+| `formatDate` | `28 Aug 2026` — documents, where the year matters |
+| `formatDateTime` | `28 Aug, 14:32` — records where the hour is part of the fact |
+| `formatTime` | `14:32` — a row under a dated heading |
+| `formatShortDate` | `28 Aug` |
+| `formatDayHeading` | `Today` / `Yesterday` / `28 Aug 2026` |
+| `formatRelativeTime` | `now` / `5m` / `3h` / `2d`, then a date |
+| `formatQuantity` | `1 unit` / `12 units` |
+| `formatProgress` | `3 of 10 units` |
+| `formatCount` | `1,24,000` — Indian grouping |
+
+Two rules behind it:
+
+- **Relative for recent, absolute for the record.** "2h ago" belongs on a feed
+  somebody is scanning. It does not belong on a purchase order, which is read
+  against paperwork months later.
+- **The device decides the format.** Every function passes `undefined` as the
+  locale. The API speaks UTC ISO-8601; conversion happens at the edge.
+
+---
+
+## Lists
+
+Standard shape: a virtualised `FlatList`, a memoised row component, a stable
+`keyExtractor`, and a `ListEmptyComponent` that distinguishes *nothing yet* from
+*nothing matching*.
+
+While loading, a **`ListSkeleton`** — the shape of the rows that are coming, not
+a spinner in the middle of an empty area. It announces itself as a
+`progressbar` with the same label the spinner used, and hides its placeholder
+bars from assistive technology.
+
+Detail screens keep `LoadingState`: a detail is one object, not a repeating
+shape, so there is nothing honest to draw ahead of it.
+
+---
+
+## States
+
+| State | Component | Rule |
+| --- | --- | --- |
+| Loading a list | `ListSkeleton` | draw the shape, not a spinner |
+| Loading a detail | `LoadingState` | with a label saying what |
+| Nothing yet | `EmptyState` | plus a permission-gated next action where one exists |
+| Nothing matching | `EmptyState` | different copy, and a way to clear the filters |
+| Failed | `ErrorState` | a human message and a retry — never a raw framework error |
+| Offline, nothing cached | `OfflineEmptyState` | not an error; a network fact |
+| Showing cached data | `StaleNotice` | says how old it is rather than hiding it |
+| Result unknown | `UnknownResultNotice` | neither success nor failure is claimed |
+
+---
+
+## Overlays
+
+- **`Modal`** — a centred dialog for a focused task with its own footer actions.
+- **`BottomSheet`** — pickers and editors; keyboard-aware, safe-area aware.
+- **`ConfirmDialog`** — stands between a tap and something not easily undone.
+
+`ConfirmDialog` requires a `description`, not just a title: "Are you sure?"
+moves a decision without informing it. The backdrop does not dismiss it — a
+stray tap outside is the same accident the dialog exists to prevent — while the
+close button and the Android back button both cancel.
+
+It is used for cancelling a sale or an order, removing a member, and
+deactivating a product, supplier or customer. **Not** for ordinary saves: a
+dialog on every action teaches people to dismiss dialogs.
+
+Avoid stacking. One overlay at a time.
+
+---
+
+## Motion
+
+Fast, subtle, and never required to understand anything. `Skeleton` reads the
+platform's reduce-motion setting and stays still when it is on.
+
+---
+
+## Accessibility
+
+- Every interactive control has a role and an accessible name.
+- Nothing is distinguishable by colour alone.
+- Touch targets are at least 44pt (`min-h-touch-min`).
+- Decorative icons are hidden from the accessibility tree.
+- A row that reads as one thing is labelled as one thing, rather than being
+  announced as four loose text nodes.

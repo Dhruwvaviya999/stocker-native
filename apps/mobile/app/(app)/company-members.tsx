@@ -7,7 +7,7 @@ import { Pressable, View } from 'react-native';
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { FormField } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
-import { Modal } from '@/components/overlay';
+import { ConfirmDialog, Modal } from '@/components/overlay';
 import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
 import {
   addMemberSchema,
@@ -109,6 +109,7 @@ export default function CompanyMembersScreen() {
 
   const [addVisible, setAddVisible] = useState(false);
   const [selected, setSelected] = useState<CompanyMember | null>(null);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [draftRole, setDraftRole] = useState<CompanyRole>('STAFF');
 
   const { control, handleSubmit, reset } = useForm<AddMemberValues>({
@@ -124,6 +125,7 @@ export default function CompanyMembersScreen() {
 
   const closeMember = (): void => {
     setSelected(null);
+    setConfirmingRemove(false);
     updateMember.reset();
     removeMember.reset();
   };
@@ -325,13 +327,32 @@ export default function CompanyMembersScreen() {
                 fullWidth
                 leftIcon="trash-outline"
                 loading={removeMember.isPending}
-                onPress={() => removeMember.mutate(selected.id, { onSuccess: closeMember })}
+                onPress={() => { setConfirmingRemove(true); }}
                 accessibilityHint="Removes the member entirely. They can be added again later."
               />
             </View>
           </View>
         )}
       </Modal>
+
+      {/*
+        The one action here that takes something away immediately. "Revoke
+        access" beside it is reversible and labelled as such, so it does not ask
+        — a dialog on every button is how people learn to dismiss dialogs.
+      */}
+      <ConfirmDialog
+        visible={confirmingRemove && selected !== null}
+        title="Remove from company?"
+        description={`${selected?.user.name ?? 'This member'} loses access to this company immediately. Their past activity stays in the audit trail, and they can be added again later.`}
+        confirmLabel="Remove"
+        cancelLabel="Keep member"
+        loading={removeMember.isPending}
+        onCancel={() => { setConfirmingRemove(false); }}
+        onConfirm={() => {
+          if (selected === null) return;
+          removeMember.mutate(selected.id, { onSuccess: closeMember });
+        }}
+      />
     </Screen>
   );
 }

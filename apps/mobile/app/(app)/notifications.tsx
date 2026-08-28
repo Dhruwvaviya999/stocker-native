@@ -2,14 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineEmptyState,
-  RefreshNotice,
-  StaleNotice,
-} from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
 import {
@@ -83,7 +76,7 @@ export default function NotificationsScreen() {
     return (
       <Screen>
         <Header title="Notifications" onBack={() => router.back()} />
-        <LoadingState label="Loading notifications" />
+        <ListSkeleton label="Loading notifications" variant="row" rows={6} />
       </Screen>
     );
   }

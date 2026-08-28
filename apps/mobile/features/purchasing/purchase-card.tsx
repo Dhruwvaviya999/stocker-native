@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Badge, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { cn } from '@/lib/cn';
 
 import {

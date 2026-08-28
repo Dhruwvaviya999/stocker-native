@@ -3,10 +3,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import {
   CustomerForm,
   customerLabel,
@@ -60,6 +61,7 @@ export default function CustomerDetailScreen() {
   const customerId = params.id;
 
   const [editing, setEditing] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   const customerQuery = useCustomer(customerId);
   const { sales, total, query: salesQuery } = useCustomerSales(customerId);
@@ -206,7 +208,7 @@ export default function CustomerDetailScreen() {
             </View>
 
             <Card padding="none">
-              {salesQuery.isPending ? <LoadingState label="Loading sales" size="sm" /> : null}
+              {salesQuery.isPending ? <ListSkeleton label="Loading sales" variant="row" rows={3} /> : null}
 
               {salesQuery.isSuccess && sales.length === 0 ? (
                 <EmptyState
@@ -288,9 +290,16 @@ export default function CustomerDetailScreen() {
               variant={customer.isActive ? 'destructive' : 'outline'}
               loading={setStatus.isPending}
               disabled={setStatus.isPending}
-              onPress={() =>
-                setStatus.mutate({ id: customer.id, isActive: !customer.isActive })
-              }
+              /*
+               * Reactivating is not destructive and goes straight through.
+               * Deactivating removes the customer from every picker in the app,
+               * so it asks first — the button sits at the bottom of a scrolling
+               * screen, which is where a thumb lands.
+               */
+              onPress={() => {
+                if (customer.isActive) setConfirmingDeactivate(true);
+                else setStatus.mutate({ id: customer.id, isActive: true });
+              }}
               fullWidth
             />
             {/*
@@ -309,6 +318,27 @@ export default function CustomerDetailScreen() {
           {customerLabel(customer)} · added {formatDate(customer.createdAt)}
         </Text>
       </View>
+
+      {/*
+        The description leads with what is PRESERVED, because that is the part
+        people are afraid of. Deactivating a customer with sales history reads
+        as deleting them until somebody says otherwise.
+      */}
+      <ConfirmDialog
+        visible={confirmingDeactivate}
+        title="Deactivate this customer?"
+        description={`${customer.name} stays on every past sale and can be reactivated at any time. They will stop appearing when somebody starts a new sale.`}
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        loading={setStatus.isPending}
+        onCancel={() => { setConfirmingDeactivate(false); }}
+        onConfirm={() => {
+          setStatus.mutate(
+            { id: customer.id, isActive: false },
+            { onSettled: () => { setConfirmingDeactivate(false); } },
+          );
+        }}
+      />
     </Screen>
   );
 }

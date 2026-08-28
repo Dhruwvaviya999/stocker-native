@@ -6,7 +6,7 @@
  * on a receipt rather than a visual glitch.
  */
 
-import { formatPaise, inputToPaise, paiseToInput } from './money';
+import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import { productFormSchema, taxonomySchema, variantFormSchema } from './schemas';
 import { countActiveFilters, EMPTY_PRODUCT_FILTERS } from './types';
 

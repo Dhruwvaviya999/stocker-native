@@ -12,7 +12,7 @@ import {
   useVariantPositions,
   type InventoryLocation,
 } from '@/features/inventory';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatQuantity } from '@/lib/format';
 import { unknownResultAdvice } from '@/lib/api';
 import { useMutationGate } from '@/lib/network';
 import { useSingleSubmit } from '@/lib/use-single-submit';
@@ -222,7 +222,7 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
           <Text variant="bodySm" tone="muted" className="text-center">
             {result.replayed
               ? copy.replayBody
-              : `${String(totalQuantity)} unit${totalQuantity === 1 ? '' : 's'} ${
+              : `${formatQuantity(totalQuantity)} ${
                   mode === 'fulfil' ? 'issued from' : 'returned to'
                 } ${LOCATION_LABEL[location ?? 'SHOP']}.`}
           </Text>

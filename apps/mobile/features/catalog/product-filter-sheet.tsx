@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
 import { EntityPicker } from './entity-picker';
-import { inputToPaise, paiseToInput } from './money';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import {
   EMPTY_PRODUCT_FILTERS,
   PRODUCT_SORTS,

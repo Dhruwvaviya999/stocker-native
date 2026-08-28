@@ -3,14 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineEmptyState,
-  RefreshNotice,
-  StaleNotice,
-} from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header } from '@/components/layout';
 import { Text } from '@/components/ui';
 import {
@@ -240,7 +233,7 @@ export default function MovementHistoryScreen() {
       )}
 
       {query.isPending && !reliability.isOffline ? (
-        <LoadingState label="Loading history" />
+        <ListSkeleton label="Loading history" variant="row" rows={7} />
       ) : null}
 
       {/*

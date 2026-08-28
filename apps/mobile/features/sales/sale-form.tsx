@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise, inputToPaise, paiseToInput } from '@/features/catalog/money';
+import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,
   isOperable,

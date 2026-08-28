@@ -7,7 +7,7 @@ import { BottomSheet } from '@/components/overlay';
 import { Button, Text } from '@/components/ui';
 import { zodResolver } from '@/lib/validation';
 
-import { inputToPaise, paiseToInput } from './money';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import { EMPTY_VARIANT_FORM, variantFormSchema, type VariantFormValues } from './schemas';
 import type { ProductVariant } from './types';
 

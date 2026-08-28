@@ -5,7 +5,7 @@ import { RefreshControl, View } from 'react-native';
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import {
   defaultRange,
   formatBucketFull,

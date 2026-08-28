@@ -94,31 +94,7 @@ export function isTerminal(status: SaleStatus): boolean {
  * Absolute rather than relative: these are commercial dates somebody reconciles
  * against paperwork, and "3 days ago" is not what is printed on a receipt.
  */
-export function formatDate(iso: string | undefined): string {
-  if (iso === undefined || iso === '') return '';
-
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleDateString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-/** Date and time, for fulfilment and return records where the hour matters. */
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export { formatDate, formatDateTime } from '@/lib/format';
 
 /** The customer's name, or the walk-in label. Never empty. */
 export function customerLabel(customer: { name: string } | null): string {

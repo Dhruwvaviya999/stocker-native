@@ -3,10 +3,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import {
   EMPTY_PURCHASE_FILTERS,
   formatDate,
@@ -60,6 +61,7 @@ export default function SupplierDetailScreen() {
   const supplierId = params.id;
 
   const [editing, setEditing] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   const canUpdate = useHasPermission('supplier:update');
   const canDelete = useHasPermission('supplier:delete');
@@ -218,7 +220,7 @@ export default function SupplierDetailScreen() {
             </Text>
 
             <Card padding="none">
-              {historyQuery.isPending ? <LoadingState label="Loading orders" size="sm" /> : null}
+              {historyQuery.isPending ? <ListSkeleton label="Loading orders" variant="row" rows={3} /> : null}
 
               {historyQuery.isSuccess && orders.length === 0 ? (
                 <EmptyState
@@ -283,7 +285,11 @@ export default function SupplierDetailScreen() {
               variant={supplier.isActive ? 'destructive' : 'outline'}
               loading={setStatus.isPending}
               disabled={setStatus.isPending}
-              onPress={() => setStatus.mutate({ id: supplier.id, isActive: !supplier.isActive })}
+              // Reactivating goes straight through; only the removal asks.
+              onPress={() => {
+                if (supplier.isActive) setConfirmingDeactivate(true);
+                else setStatus.mutate({ id: supplier.id, isActive: true });
+              }}
               fullWidth
             />
             {/* Deactivation, never deletion — an old order must keep resolving. */}
@@ -293,6 +299,22 @@ export default function SupplierDetailScreen() {
           </View>
         ) : null}
       </View>
+
+      <ConfirmDialog
+        visible={confirmingDeactivate}
+        title="Deactivate this supplier?"
+        description={`${supplier.name} stays on every past order and can be reactivated at any time. They will stop appearing when somebody raises a new purchase order.`}
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        loading={setStatus.isPending}
+        onCancel={() => { setConfirmingDeactivate(false); }}
+        onConfirm={() => {
+          setStatus.mutate(
+            { id: supplier.id, isActive: false },
+            { onSettled: () => { setConfirmingDeactivate(false); } },
+          );
+        }}
+      />
     </Screen>
   );
 }

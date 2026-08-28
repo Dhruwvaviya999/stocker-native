@@ -3,7 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
@@ -153,7 +153,7 @@ export default function SuppliersScreen() {
         </View>
       </View>
 
-      {query.isPending ? <LoadingState label="Loading suppliers" /> : null}
+      {query.isPending ? <ListSkeleton label="Loading suppliers" variant="card" rows={6} /> : null}
 
       {query.isError ? (
         <ErrorState

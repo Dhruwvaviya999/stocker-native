@@ -12,7 +12,7 @@
 
 import { requiredString, z } from '@/lib/validation';
 
-import { inputToPaise } from './money';
+import { inputToPaise } from '@/lib/format';
 import { productUnitSchema } from './types';
 
 const NAME_MAX_LENGTH = 80;

@@ -4,14 +4,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineEmptyState,
-  RefreshNotice,
-  StaleNotice,
-} from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
 import { Button, Text } from '@/components/ui';
@@ -218,7 +211,7 @@ export default function SalesScreen() {
       )}
 
       {query.isPending && !reliability.isOffline ? (
-        <LoadingState label="Loading sales" />
+        <ListSkeleton label="Loading sales" variant="card" rows={5} />
       ) : null}
 
       {/*

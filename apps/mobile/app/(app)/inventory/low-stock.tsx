@@ -2,14 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 
-import {
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  OfflineEmptyState,
-  RefreshNotice,
-  StaleNotice,
-} from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { Text } from '@/components/ui';
@@ -117,7 +110,7 @@ export default function LowStockScreen() {
     return (
       <Screen>
         <Header title="Low stock" onBack={() => router.back()} />
-        <LoadingState label="Loading low stock" />
+        <ListSkeleton label="Loading low stock" variant="card" rows={5} />
       </Screen>
     );
   }

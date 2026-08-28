@@ -5,7 +5,7 @@ import { Pressable, RefreshControl, View } from 'react-native';
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   defaultRange,
   formatCompactPaise,
@@ -90,16 +90,16 @@ export default function CustomerReportScreen() {
       title: row.name,
       subtitle:
         row.phone ??
-        `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'} · ${formatCount(row.unitsPurchased)} units`,
+        `${formatQuantity(row.orders, 'sale')} · ${formatQuantity(row.unitsPurchased)}`,
       primary:
         sortBy === 'orders'
-          ? `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'}`
+          ? formatQuantity(row.orders, 'sale')
           : sortBy === 'units'
-            ? `${formatCount(row.unitsPurchased)} units`
+            ? formatQuantity(row.unitsPurchased)
             : formatCompactPaise(row.salesSubtotalPaise),
       secondary:
         sortBy === 'subtotal'
-          ? `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'}`
+          ? formatQuantity(row.orders, 'sale')
           : formatCompactPaise(row.salesSubtotalPaise),
       // Inactive customers still rank — the sales happened, and dropping the
       // row would make the totals stop adding up.

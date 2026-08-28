@@ -38,7 +38,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import NewSaleScreen from '@/app/(app)/sales/new';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import type { BarcodeLookup } from '@/features/scanner';
 import { getMockCamera, scanBarcode } from '@/jest.setup';
 import { useAuthStore } from '@/store/auth-store';

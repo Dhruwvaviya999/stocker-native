@@ -12,6 +12,7 @@
  */
 
 import type { BadgeTone } from '@/components/ui';
+import { formatDateTime } from '@/lib/format';
 
 import { LOCATION_LABEL, type Movement, type MovementType } from './types';
 
@@ -148,14 +149,4 @@ export function productSubLabel(product: Movement['product']): string {
  * device locale decides the format; the server sends UTC and the runtime
  * converts.
  */
-export function formatMovementTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export const formatMovementTime = formatDateTime;

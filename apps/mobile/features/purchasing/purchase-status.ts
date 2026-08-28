@@ -89,31 +89,7 @@ export function hasArrivals(status: PurchaseOrderStatus): boolean {
  * Absolute rather than relative: these are commercial dates somebody reconciles
  * against paperwork, and "in 3 days" is not what is printed on the order.
  */
-export function formatDate(iso: string | undefined): string {
-  if (iso === undefined || iso === '') return '';
-
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleDateString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-/** Date and time, for the receiving history where the hour matters. */
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export { formatDate, formatDateTime } from '@/lib/format';
 
 /**
  * "Nike Air Max 90 · 9 / Black", or the SKU when the product is gone.

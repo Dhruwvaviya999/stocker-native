@@ -1,10 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatProgress } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
@@ -60,6 +62,7 @@ export default function PurchaseOrderDetailScreen() {
   const receiptsQuery = useReceipts(orderId);
   const submit = useSubmitPurchaseOrder();
   const cancel = useCancelPurchaseOrder();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   // Permissions gate what is OFFERED. The server checks again on every request.
   const canUpdatePermission = useHasPermission('purchase:update');
@@ -148,7 +151,7 @@ export default function PurchaseOrderDetailScreen() {
           <Divider />
           <Fact
             label="Received"
-            value={`${String(order.totalReceivedQuantity)} of ${String(order.totalOrderedQuantity)} units`}
+            value={formatProgress(order.totalReceivedQuantity, order.totalOrderedQuantity)}
           />
         </Card>
 
@@ -257,7 +260,7 @@ export default function PurchaseOrderDetailScreen() {
             </Text>
 
             <Card padding="none">
-              {receiptsQuery.isPending ? <LoadingState label="Loading history" size="sm" /> : null}
+              {receiptsQuery.isPending ? <ListSkeleton label="Loading history" variant="row" rows={3} /> : null}
 
               {receiptsQuery.isSuccess && receipts.length === 0 ? (
                 <EmptyState
@@ -347,7 +350,7 @@ export default function PurchaseOrderDetailScreen() {
             <Button
               label="Cancel order"
               variant="destructive"
-              onPress={() => cancel.mutate(order.id)}
+              onPress={() => { setConfirmingCancel(true); }}
               loading={cancel.isPending}
               disabled={busy}
               fullWidth
@@ -368,6 +371,19 @@ export default function PurchaseOrderDetailScreen() {
           </Text>
         ) : null}
       </View>
+
+      <ConfirmDialog
+        visible={confirmingCancel}
+        title="Cancel this order?"
+        description={`${order.purchaseOrderNumber} will be marked cancelled. Nothing has been received against it, so no stock changes — but it can no longer be received.`}
+        confirmLabel="Cancel order"
+        cancelLabel="Keep the order"
+        loading={cancel.isPending}
+        onCancel={() => { setConfirmingCancel(false); }}
+        onConfirm={() => {
+          cancel.mutate(order.id, { onSettled: () => { setConfirmingCancel(false); } });
+        }}
+      />
     </Screen>
   );
 }

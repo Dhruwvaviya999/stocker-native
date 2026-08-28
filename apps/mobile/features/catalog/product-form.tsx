@@ -10,7 +10,7 @@ import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
 
 import { EntityPicker } from './entity-picker';
-import { inputToPaise, paiseToInput } from './money';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import { productFormSchema, type ProductFormValues } from './schemas';
 import type { ProductInput, VariantInput } from './api';
 import {
@@ -156,6 +156,7 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
  * whole set from a form would destroy the stable ids stock records point at.
  */
 export function ProductForm({ product, submitting, errorMessage, onSubmit }: ProductFormProps) {
+  const colors = useThemeColors();
   const isEditing = product !== undefined;
 
   const [pendingVariants, setPendingVariants] = useState<PendingVariant[]>([]);
@@ -390,7 +391,9 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
                       hitSlop={12}
                       className="active:opacity-60"
                     >
-                      <Ionicons name="close-circle-outline" size={22} color="#9AA3B0" />
+                      {/* Palette, not a literal: a fixed grey is a light-mode
+                          decision that dark mode never gets told about. */}
+                      <Ionicons name="close-circle-outline" size={22} color={colors.subtle} />
                     </Pressable>
                   </View>
                 );

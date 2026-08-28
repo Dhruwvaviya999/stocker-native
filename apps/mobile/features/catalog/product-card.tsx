@@ -6,7 +6,7 @@ import { Badge, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
-import { formatPaise } from './money';
+import { formatPaise } from '@/lib/format';
 import type { ProductListItem } from './types';
 
 /**

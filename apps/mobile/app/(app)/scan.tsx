@@ -5,6 +5,7 @@ import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Text } from '@/components/ui';
+import { OVERLAY_INK } from '@/features/scanner';
 import {
   isScanContext,
   ScanResultPanel,
@@ -123,7 +124,7 @@ export default function ScanScreen() {
           accessibilityLabel="Close scanner"
           className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary/20"
         >
-          <Ionicons name="close" size={24} color="#FFFFFF" />
+          <Ionicons name="close" size={24} color={OVERLAY_INK} />
         </Pressable>
       </View>
 

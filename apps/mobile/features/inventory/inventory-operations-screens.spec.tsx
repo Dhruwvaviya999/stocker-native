@@ -415,9 +415,16 @@ describe('movement history', () => {
 
     await renderWithProviders(<MovementHistoryScreen />);
 
-    // A page boundary or a position-scoped feed can legitimately contain one
-    // leg. It is still a true entry.
-    expect(await screen.findByText('Transfer out')).toBeTruthy();
+    /*
+     * A page boundary or a position-scoped feed can legitimately contain one
+     * leg. It is still a true entry.
+     *
+     * Asserted on the per-leg DELTA rather than the type caption: "Transfer
+     * out" is also a filter chip above the feed, and an unscoped text query
+     * matches both — which `findBy` reports as a timeout rather than as the
+     * ambiguity it is.
+     */
+    expect(await screen.findByText('-5')).toBeTruthy();
   });
 
   it('asks the server for a date range rather than filtering on the client', async () => {

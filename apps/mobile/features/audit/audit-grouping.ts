@@ -1,3 +1,5 @@
+import { formatDayHeading } from '@/lib/format';
+
 import type { AuditLog } from './types';
 
 /**
@@ -33,19 +35,22 @@ function startOfLocalDay(date: Date): number {
   return midnight.getTime();
 }
 
-function headingFor(timestamp: number, todayStart: number): { title: string; key: string } {
+function headingFor(timestamp: number, now: Date): { title: string; key: string } {
   const dayStart = startOfLocalDay(new Date(timestamp));
+  const todayStart = startOfLocalDay(now);
 
-  if (dayStart === todayStart) return { title: 'Today', key: 'today' };
-  if (dayStart === todayStart - DAY_MS) return { title: 'Yesterday', key: 'yesterday' };
-
+  // The WORDS come from the shared layer, so "Today" here and "Today" on any
+  // future grouped feed are decided in one place. The KEY stays the day's
+  // timestamp — a list key has to be stable and locale-independent, which a
+  // translated heading is not.
   return {
-    title: new Date(dayStart).toLocaleDateString(undefined, {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-    }),
-    key: String(dayStart),
+    title: formatDayHeading(new Date(timestamp).toISOString(), now),
+    key:
+      dayStart === todayStart
+        ? 'today'
+        : dayStart === todayStart - DAY_MS
+          ? 'yesterday'
+          : String(dayStart),
   };
 }
 
@@ -64,14 +69,13 @@ function headingFor(timestamp: number, todayStart: number): { title: string; key
  * `now` is injectable so the boundaries are testable without freezing a clock.
  */
 export function groupAuditLogs(logs: readonly AuditLog[], now: Date = new Date()): AuditSection[] {
-  const todayStart = startOfLocalDay(now);
   const sections: AuditSection[] = [];
   let current: AuditSection | null = null;
 
   for (const log of logs) {
     const parsed = Date.parse(log.createdAt);
     const timestamp = Number.isNaN(parsed) ? now.getTime() : parsed;
-    const heading = headingFor(timestamp, todayStart);
+    const heading = headingFor(timestamp, now);
 
     if (current === null || current.key !== heading.key) {
       current = { title: heading.title, key: heading.key, logs: [] };

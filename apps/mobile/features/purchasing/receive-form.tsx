@@ -8,6 +8,7 @@ import { Badge, Button, Card, Divider, Text } from '@/components/ui';
 import { LOCATION_LABEL, useIdempotencyKey, type InventoryLocation } from '@/features/inventory';
 import { LocationChips } from '@/features/inventory';
 import { unknownResultAdvice } from '@/lib/api';
+import { formatQuantity } from '@/lib/format';
 import { useMutationGate } from '@/lib/network';
 import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
@@ -193,7 +194,7 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
           <Text variant="bodySm" tone="muted" className="text-center">
             {result.replayed
               ? 'This delivery had already been submitted, so nothing changed. The original receipt is shown below.'
-              : `${String(result.receipt.totalQuantity)} unit${result.receipt.totalQuantity === 1 ? '' : 's'} added to ${LOCATION_LABEL[result.receipt.location]}.`}
+              : `${formatQuantity(result.receipt.totalQuantity)} added to ${LOCATION_LABEL[result.receipt.location]}.`}
           </Text>
           <Text
             variant="bodySm"

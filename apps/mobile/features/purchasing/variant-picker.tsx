@@ -6,7 +6,7 @@ import { EmptyState, LoadingState } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
 import { Badge, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { EMPTY_PRODUCT_FILTERS, useProduct, useProductList } from '@/features/catalog';
 import type { ProductListItem, ProductVariant } from '@/features/catalog';
 import { cn } from '@/lib/cn';
