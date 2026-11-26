@@ -1,12 +1,38 @@
 # Stocker
 
-An inventory management platform: an Expo/React Native mobile client and a NestJS + MongoDB API,
-in a pnpm workspace.
+Multi-company inventory management for footwear shops: a NestJS + MongoDB API and an
+Expo / React Native mobile app, in one pnpm workspace. The API is the single backend; a
+web dashboard will call it later.
 
-> **Phase 1 — foundation.** This repository currently contains the technical foundation and the
-> design system only. Authentication, companies, products, inventory movements, suppliers,
-> purchasing, sales, barcode scanning, reporting, notifications and offline support are
-> deliberately **not** implemented yet. See [Scope](#scope) below.
+Project rules (roles, auth, catalog, purchasing, inventory) live in [`CLAUDE.md`](CLAUDE.md),
+including the places where the code does not follow them yet.
+
+---
+
+## What exists
+
+| Area              | API (`apps/api/src/modules`)                                                                                                        | Mobile (`apps/mobile`)                                            |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| **Auth**          | Register, login, refresh (rotated, replay-checked), logout, `me`. Separate HS256 keys for access and refresh tokens. Rate limits.   | Login and register screens, tokens in SecureStore                 |
+| **Companies**     | Companies (created by `SUPER_ADMIN`), memberships with `ADMIN` / `MANAGER` / `STAFF` roles, per-request company context             | Company picker, members, company profile                          |
+| **Authorization** | `authz` guards and permission decorators; every company-owned query scoped by `company`                                             | Screens and actions gated by role                                 |
+| **Catalog**       | Brands, categories, products (article no., prices, images), variants (size, color, SKU, barcode)                                    | Product list and detail, brands, categories                       |
+| **Inventory**     | Per-variant stock at `SHOP` and `GODOWN`; stock in/out, transfers, adjustments, returns; movement ledger; reorder policy; low stock | Inventory list, stock operations, movement history                |
+| **Purchasing**    | Suppliers, purchase orders, partial and full receiving into stock                                                                   | Suppliers, POs, receiving                                         |
+| **Sales**         | Customers, sales (draft → confirm → fulfil), returns                                                                                | Sales, customers                                                  |
+| **Reports**       | Dashboard, sales / purchase / product / inventory reports, activity feed. Computed live, no rollups                                 | Overview dashboard and report screens                             |
+| **Notifications** | Low-stock alerts, per-user preferences, Expo push tokens                                                                            | Notification inbox and settings                                   |
+| **Audit**         | Audit log of important actions (who, which company, what, which request)                                                            | Audit history screens                                             |
+| **Scanning**      | `GET /products/barcode/:code` lookup, rate limited                                                                                  | Camera barcode scanner                                            |
+| **Offline**       | n/a                                                                                                                                 | Persisted read cache, connectivity states, writes blocked offline |
+| **Health**        | `GET /health` (API + database status)                                                                                               | Connectivity check                                                |
+
+Every stock change runs in a MongoDB transaction and writes an inventory movement in the
+same transaction. Stock-changing operations are **never queued offline**: if the device
+can't reach the API, the operation doesn't happen and the user is told before tapping.
+
+Design notes per area: [`apps/api/docs/`](apps/api/docs) (start with
+[`tenancy.md`](apps/api/docs/tenancy.md)) and [`apps/mobile/docs/`](apps/mobile/docs).
 
 ---
 
@@ -16,26 +42,27 @@ in a pnpm workspace.
 stocker/
 ├─ apps/
 │  ├─ api/        NestJS 11 + Mongoose 9 REST API
-│  └─ mobile/     Expo SDK 57 + Expo Router + NativeWind app
-├─ docker-compose.yml   optional local MongoDB
-├─ pnpm-workspace.yaml
-└─ package.json         workspace scripts
+│  │  ├─ src/modules/   feature modules (auth, companies, catalog, inventory, ...)
+│  │  ├─ src/scripts/   seeds, migrations, super-admin bootstrap
+│  │  └─ docs/          design docs per area
+│  └─ mobile/     Expo SDK 57 + Expo Router + NativeWind
+│     ├─ app/           routes ((auth), (app), (app)/(tabs))
+│     ├─ features/      vertical slices: API calls, hooks, wire-contract specs
+│     ├─ components/    shared UI (ui, form, layout, feedback, overlay)
+│     └─ lib/           API client, query cache, auth, network, theme
+├─ docker-compose.yml   local MongoDB replica set
+└─ CLAUDE.md            project rules
 ```
-
-Each app owns its own README with details:
-
-- [`apps/mobile/README.md`](apps/mobile/README.md) — app structure and design-system rules
-- [`apps/api/README.md`](apps/api/README.md) — API structure and the response contract
 
 ---
 
 ## Prerequisites
 
-| Tool    | Version    | Notes                                          |
-| ------- | ---------- | ---------------------------------------------- |
-| Node.js | ≥ 20.19    | Mongoose 9 requires it                         |
-| pnpm    | ≥ 10       | `corepack enable` or `npm i -g pnpm`           |
-| MongoDB | any recent | local install, Docker, or a free Atlas cluster |
+| Tool    | Version | Notes                                                       |
+| ------- | ------- | ----------------------------------------------------------- |
+| Node.js | ≥ 20.19 | required by Mongoose 9                                      |
+| pnpm    | ≥ 10    | `corepack enable`. Never use npm in this repo.              |
+| MongoDB | 8.x     | **must be a replica set** — Docker (below), local, or Atlas |
 
 ---
 
@@ -48,31 +75,45 @@ cp apps/api/.env.example    apps/api/.env
 cp apps/mobile/.env.example apps/mobile/.env
 ```
 
-Then edit `apps/api/.env`. Three values have no usable default:
+### Database
 
-| Variable             | Notes                                                     |
-| -------------------- | --------------------------------------------------------- |
-| `MONGODB_URI`        | any reachable MongoDB                                      |
-| `JWT_ACCESS_SECRET`  | ≥ 32 chars                                                 |
-| `JWT_REFRESH_SECRET` | ≥ 32 chars, and **different** from the access secret       |
+Stock operations use transactions, and MongoDB only allows transactions on a replica set.
+The compose file runs a single-node replica set (`rs0`) and initiates it automatically:
 
-Generate each secret with:
+```bash
+docker compose up -d --wait
+```
+
+```
+MONGODB_URI=mongodb://127.0.0.1:27017/stocker?replicaSet=rs0
+```
+
+Atlas clusters are replica sets already. A native local install has to be converted —
+see [`apps/api/docs/inventory.md`](apps/api/docs/inventory.md#transaction-requirements--read-this-first).
+Against a standalone mongod, the API boots and logs an error, then refuses every stock write.
+
+### API secrets
+
+`apps/api/.env` needs two different JWT secrets of at least 32 characters each. Generate
+each one separately:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 ```
 
-The API refuses to boot if a secret is missing, too short, or reused across both — using one
-key for both would let a refresh token authenticate as an access token.
+The API refuses to boot if either is missing, too short, or both are the same.
 
-**Need a MongoDB?** Any one of these works:
+### Mobile → API address
 
-```bash
-docker compose up -d          # then MONGODB_URI=mongodb://127.0.0.1:27017/stocker
-```
+`EXPO_PUBLIC_API_URL` in `apps/mobile/.env` must be reachable from the device:
 
-…or point `MONGODB_URI` at a local install, or at a free
-[Atlas](https://www.mongodb.com/atlas) cluster.
+| Target             | Value                       |
+| ------------------ | --------------------------- |
+| iOS simulator, web | `http://localhost:3000`     |
+| Android emulator   | `http://10.0.2.2:3000`      |
+| Physical device    | `http://<your-LAN-IP>:3000` |
+
+Restart the Expo server after changing it; the value is inlined at bundle time.
 
 ---
 
@@ -81,44 +122,64 @@ docker compose up -d          # then MONGODB_URI=mongodb://127.0.0.1:27017/stock
 Two terminals:
 
 ```bash
-pnpm dev:api        # NestJS on http://localhost:3000
-pnpm dev:mobile     # Expo dev server
+pnpm dev:api        # NestJS on http://0.0.0.0:3000, watch mode
+pnpm dev:mobile     # Expo dev server (press a / i / w, or scan with Expo Go)
 ```
 
-Check the API is up:
+Check the API:
 
 ```bash
 curl http://localhost:3000/health
 ```
 
-```json
-{
-  "success": true,
-  "data": {
-    "status": "ok",
-    "message": "Inventory API is running",
-    "database": { "status": "connected", "name": "stocker" }
-  },
-  "timestamp": "…",
-  "path": "/health"
-}
+All other routes are under `/api/v1`. Company-scoped routes need an `X-Company-Id` header.
+
+### First run: a super admin and a company
+
+Nobody can create companies until a `SUPER_ADMIN` exists, and that role can't be granted
+over the API. In development:
+
+```bash
+# 1. register an account in the app (or POST /api/v1/auth/register)
+
+# 2. make it the platform super admin
+pnpm --filter @stocker/api grant:super-admin -- you@example.com
+
+# 3. or skip straight to a company with that account as ADMIN
+pnpm --filter @stocker/api seed:dev-company -- you@example.com "Step Enterprise"
 ```
 
-The mobile **Overview** screen calls this same endpoint and renders the result, which is the
-end-to-end integration check for this phase.
+Optional sample data, in order (each takes the company slug printed by step 3):
 
-### Connecting the app to the API
+```bash
+pnpm --filter @stocker/api seed:catalog    -- <slug>
+pnpm --filter @stocker/api seed:inventory  -- <slug>
+pnpm --filter @stocker/api seed:purchasing -- <slug>
+pnpm --filter @stocker/api seed:sales      -- <slug>
+pnpm --filter @stocker/api seed:analytics  -- <slug>
+```
 
-`EXPO_PUBLIC_API_URL` in `apps/mobile/.env` must be reachable **from the device**, which is not
-the same as reachable from your laptop:
+Scripts refuse to run when `NODE_ENV=production` unless explicitly overridden.
 
-| Target             | Value                       |
-| ------------------ | --------------------------- |
-| iOS simulator, web | `http://localhost:3000`     |
-| Android emulator   | `http://10.0.2.2:3000`      |
-| Physical device    | `http://<your-LAN-IP>:3000` |
+---
 
-The API binds to `0.0.0.0` so emulators and devices on your network can reach it.
+## Tests
+
+```bash
+pnpm --filter @stocker/api test
+pnpm --filter @stocker/mobile test
+```
+
+API e2e suites drop their database when done, and refuse any database not named
+`stocker_test*`. The non-transactional suites (auth, catalog, companies) use the dev
+replica set on `27017`. The transactional suites (inventory, purchasing, sales,
+notifications, reports, audit) default to a separate set on `27018` named `rstest`:
+
+```bash
+docker compose --profile test up -d --wait   # throwaway, data in tmpfs
+```
+
+Each one accepts an override, e.g. `INVENTORY_TEST_MONGODB_URI`.
 
 ---
 
@@ -133,46 +194,29 @@ The API binds to `0.0.0.0` so emulators and devices on your network can reach it
 | `pnpm lint`       | Lint every app                      |
 | `pnpm format`     | Prettier write across the workspace |
 
-Target one app directly with `pnpm --filter @stocker/api …` or `--filter @stocker/mobile …`.
+Target one app with `pnpm --filter @stocker/api …` or `pnpm --filter @stocker/mobile …`.
+
+API maintenance scripts (`apps/api/package.json`): `sync:indexes` (run after deploys that add
+indexes; production has `autoIndex` off), `migrate:phase3`, `migrate:phase12`.
 
 ---
 
 ## Architecture notes
 
-**Monorepo.** pnpm workspace with `nodeLinker: hoisted`. The hoisted linker is required: Metro
-cannot resolve pnpm's default symlinked layout, and NativeWind re-exports a JSX runtime from a
-transitive dependency.
+**Monorepo.** pnpm workspace with `nodeLinker: hoisted`. Metro can't resolve pnpm's default
+symlinked layout.
 
-**API.** Modular NestJS. Configuration is validated at boot (`src/config`), Mongoose is wired in
-`src/database`, and `src/common` holds the cross-cutting layer — a global response interceptor
-that wraps every success in a `{ success, data, timestamp, path }` envelope, and a global
-exception filter that turns every error, including Mongoose's, into the matching
-`{ success: false, error: { code, message, details? } }` shape. Feature modules live in
-`src/modules`; only `health` exists so far. Everything else routes under `/api/v1`; `/health` is
-deliberately excluded from that prefix as a probe convention.
+**API.** Modular NestJS. Config validated at boot (`src/config`). Every success is wrapped in
+`{ success, data, timestamp, path }`; every error becomes
+`{ success: false, error: { code, message, details? } }`. Money is stored as integer paise.
 
-**Mobile.** Expo Router file-based routing. Shared UI is split by role — `components/ui`
-(primitives), `components/form`, `components/layout`, `components/feedback`, `components/overlay`
-— while `features/` holds vertical slices (`features/health` is the template). `lib/` holds
-cross-cutting infrastructure: the Axios client with its auth-token seam, the TanStack Query
-client, environment parsing and validation helpers. Server state belongs to TanStack Query;
-Zustand holds only client state.
+**Tenancy.** Every company-owned document carries `company`; the company-context guard
+verifies membership on every scoped request. See [`tenancy.md`](apps/api/docs/tenancy.md).
 
-**Design system.** Colours are semantic tokens defined once as CSS variables in
-`apps/mobile/global.css` and consumed exclusively through NativeWind classes (`bg-surface`,
-`text-muted`). Light and dark are the same token names with different values, so themes swap
-without any component knowing. Every contrast pair is checked against WCAG 2.1 AA by
-`pnpm --filter @stocker/mobile check:contrast`.
+**Mobile.** Expo Router file-based routing. Server state in TanStack Query (persisted for
+offline reads), client state in Zustand. `features/*/wire-contract.spec.ts` pins the API
+shapes the app depends on — update them whenever a contract changes.
 
----
-
-## Scope
-
-**In this phase:** monorepo and tooling, the design system and component library, navigation,
-theming (light/dark), the API client and error handling, TanStack Query and Zustand setup,
-validation architecture on both sides, the response envelope, global error handling, MongoDB
-connectivity, and `GET /health` consumed by the app.
-
-**Not in this phase:** login/registration, JWT and refresh tokens, roles and permissions,
-companies, products, categories, inventory movements, suppliers, purchase orders, sales,
-barcode scanning, reports, notifications, offline support, Redis, deployment.
+**Design system.** Semantic colour tokens defined once in `apps/mobile/global.css` and used only
+through NativeWind classes. Light and dark share token names. Contrast is checked against
+WCAG 2.1 AA by `pnpm --filter @stocker/mobile check:contrast`.

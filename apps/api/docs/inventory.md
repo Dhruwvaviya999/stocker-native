@@ -44,6 +44,10 @@ MongoDB supports transactions on a replica set or a sharded cluster. A
 **single-node replica set** is the normal local answer: same data, same port,
 same dbPath.
 
+Docker (simplest): `docker compose up -d --wait` from the repo root runs a
+single-node set named `rs0` and initiates it automatically. Use
+`MONGODB_URI=mongodb://127.0.0.1:27017/stocker?replicaSet=rs0`.
+
 Windows, converting an existing service (**as administrator**):
 
 ```powershell
@@ -73,18 +77,28 @@ node -e "const m=require('mongoose');(async()=>{const c=await m.createConnection
 
 ### A throwaway replica set, without touching your service
 
-Useful for running the test suite when the main deployment is standalone:
+The transactional e2e suites (inventory, inventory operations, purchasing,
+sales, notifications, reports, audit) default to
+`mongodb://127.0.0.1:27018/stocker_test_<suite>?replicaSet=rstest`. Docker
+provides exactly that set, with its data in tmpfs:
+
+```bash
+docker compose --profile test up -d --wait
+```
+
+Without Docker:
 
 ```bash
 mongod --replSet rstest --port 27018 --bind_ip 127.0.0.1 \
        --dbpath /tmp/rs-data --logpath /tmp/rs-log/mongod.log --fork
-# then initiate as above, against 127.0.0.1:27018
+# then initiate as above, with _id 'rstest' and host '127.0.0.1:27018'
 ```
 
-The inventory test suite defaults to
-`mongodb://127.0.0.1:27018/stocker_test_inventory?replicaSet=rstest` and honours
-`INVENTORY_TEST_MONGODB_URI`. It **refuses to run** without transactions rather
-than passing a suite that can only assert refusals.
+Each suite honours its own override (`INVENTORY_TEST_MONGODB_URI`,
+`PURCHASING_TEST_MONGODB_URI`, ...). The inventory suite **refuses to run**
+without transactions rather than passing a suite that can only assert
+refusals. The non-transactional suites (auth, catalog, barcode, companies) use
+`127.0.0.1:27017`, the dev set.
 
 Production: any replica set or sharded cluster. Atlas qualifies by default.
 
