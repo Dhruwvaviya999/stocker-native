@@ -37,6 +37,13 @@ function FormError({ message }: { message: string }) {
   );
 }
 
+/**
+ * Company sign-in: company code + username + password.
+ *
+ * There is no sign-up. Company users are created by their company's
+ * administrator, and companies by the platform admin — who signs in on the
+ * separate platform screen linked at the bottom.
+ */
 export default function LoginScreen() {
   const router = useRouter();
   const login = useLogin();
@@ -44,7 +51,7 @@ export default function LoginScreen() {
   const { control, handleSubmit } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
     mode: 'onTouched',
-    defaultValues: { email: '', password: '' },
+    defaultValues: { companyCode: '', username: '', password: '' },
   });
 
   // A successful sign-in starts the session, which flips `(auth)/_layout` into a
@@ -61,7 +68,7 @@ export default function LoginScreen() {
             Stocker
           </Text>
           <Text variant="body" tone="muted">
-            Sign in to your inventory workspace
+            Sign in to your company workspace
           </Text>
         </View>
 
@@ -70,16 +77,28 @@ export default function LoginScreen() {
 
           <FormField
             control={control}
-            name="email"
-            label="Email"
+            name="companyCode"
+            label="Company code"
             required
-            placeholder="you@company.com"
-            leftIcon="mail-outline"
-            keyboardType="email-address"
+            placeholder="e.g. STEP"
+            leftIcon="business-outline"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            autoComplete="off"
+            returnKeyType="next"
+          />
+
+          <FormField
+            control={control}
+            name="username"
+            label="Username"
+            required
+            placeholder="e.g. staff01"
+            leftIcon="person-outline"
             autoCapitalize="none"
             autoCorrect={false}
-            textContentType="emailAddress"
-            autoComplete="email"
+            textContentType="username"
+            autoComplete="username"
             returnKeyType="next"
           />
 
@@ -107,20 +126,18 @@ export default function LoginScreen() {
             onPress={() => {
               void submit();
             }}
-            accessibilityHint="Signs in with the email and password entered above"
+            accessibilityHint="Signs in with the company code, username and password entered above"
             className="mt-2"
           />
         </View>
 
-        <View className="flex-row flex-wrap items-center justify-center">
-          <Text variant="bodySm" tone="muted">
-            Don&apos;t have an account?
-          </Text>
+        <View className="items-center">
           <Button
-            label="Create one"
+            label="Platform admin login"
             variant="ghost"
-            onPress={() => router.push('/register')}
-            accessibilityHint="Opens the account creation screen"
+            size="sm"
+            onPress={() => router.push('/platform-login')}
+            accessibilityHint="Opens the sign-in screen for platform administrators"
           />
         </View>
       </View>

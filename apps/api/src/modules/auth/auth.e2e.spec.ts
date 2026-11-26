@@ -7,9 +7,13 @@ import type { Server } from 'node:http';
 import request from 'supertest';
 
 import { ErrorCode } from '@/common';
-import { DEFAULT_GLOBAL_ROLE, GlobalRole } from '@/modules/users/enums/global-role.enum';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { UsersService } from '@/modules/users/users.service';
 import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
+import { createTestSuperAdmin, type TestActor } from '@/testing/test-identity';
+
+import { PasswordService } from './password.service';
 
 /**
  * Runs against the real MongoDB at 127.0.0.1:27017, in a database of its own.
@@ -49,8 +53,8 @@ function applyTestEnvironment(): void {
   // The lowest cost the config validator accepts. Production uses 12; the extra
   // four doublings would add minutes to a suite that hashes on nearly every test.
   process.env.BCRYPT_ROUNDS = '10';
-  // The suites register dozens of accounts from one address, which the real
-  // registration limit refuses. The limiter is asserted for real in
+  // The suites sign dozens of accounts in from one address, which the real
+  // login limit refuses. The limiter is asserted for real in
   // `src/security/security.e2e.spec.ts`, which switches it back on.
   process.env.RATE_LIMIT_ENABLED = 'false';
 
@@ -64,6 +68,8 @@ const ACCESS_TTL_SECONDS = 15 * 60;
 const ROUTES = {
   register: '/api/v1/auth/register',
   login: '/api/v1/auth/login',
+  platformLogin: '/api/v1/auth/platform/login',
+  companies: '/api/v1/companies',
   refresh: '/api/v1/auth/refresh',
   logout: '/api/v1/auth/logout',
   me: '/api/v1/auth/me',
@@ -76,8 +82,8 @@ const VALID_USER = {
   password: 'Correct-Horse-9',
 } as const;
 
-/** The same address as VALID_USER.email, written in another case. */
-const SAME_EMAIL_OTHER_CASE = 'USER@Example.com';
+const COMPANY_CODE = 'STEP';
+const ADMIN_USERNAME = 'admin01';
 
 // ---------------------------------------------------------------------------
 // Wire-shape narrowing. supertest hands back an untyped body, so every response
@@ -88,7 +94,7 @@ const SAME_EMAIL_OTHER_CASE = 'USER@Example.com';
 interface AuthUserBody {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
   /** Phase 3 renamed this from `role`; company authority lives on memberships. */
   globalRole: string;
   isActive: boolean;
@@ -171,7 +177,7 @@ function asAuthUser(data: unknown): AuthUserBody {
     !isRecord(data) ||
     typeof data['id'] !== 'string' ||
     typeof data['name'] !== 'string' ||
-    typeof data['email'] !== 'string' ||
+    (typeof data['email'] !== 'string' && data['email'] !== null) ||
     typeof data['globalRole'] !== 'string' ||
     typeof data['isActive'] !== 'boolean'
   ) {
@@ -180,7 +186,7 @@ function asAuthUser(data: unknown): AuthUserBody {
   return {
     id: data['id'],
     name: data['name'],
-    email: data['email'],
+    email: data['email'] as string | null,
     globalRole: data['globalRole'],
     isActive: data['isActive'],
   };
@@ -292,25 +298,56 @@ describe('Authentication (e2e)', () => {
   // Helpers that speak HTTP
   // -------------------------------------------------------------------------
 
-  async function register(
-    body: Record<string, unknown> = VALID_USER,
-  ): Promise<{ status: number; body: unknown; text: string }> {
-    const response = await request(server).post(ROUTES.register).send(body);
-    return { status: response.status, body: response.body, text: response.text };
-  }
+  let root: TestActor | undefined;
 
-  async function registerFixture(): Promise<AuthResponseBody> {
-    const response = await register();
-    expect(response.status).toBe(201);
-    return asAuthResponse(successData(response.body));
+  beforeEach(() => {
+    // Every collection is emptied between tests, so the platform account goes too.
+    root = undefined;
+  });
+
+  /** The SUPER_ADMIN creates a company and its admin01 through the real endpoint. */
+  async function createCompany(
+    code: string = COMPANY_CODE,
+    admin: Record<string, unknown> = VALID_USER,
+  ): Promise<{ companyId: string; body: unknown; status: number }> {
+    root ??= await createTestSuperAdmin(app);
+    const response = await request(server)
+      .post(ROUTES.companies)
+      .set('Authorization', `Bearer ${root.token}`)
+      .send({ name: `${code} Footwear`, code, admin });
+    const data = response.status === 201 ? successData(response.body) : null;
+    const company = isRecord(data) && isRecord(data['company']) ? data['company'] : {};
+    return { companyId: String(company['id']), body: response.body, status: response.status };
   }
 
   async function login(
-    email: string,
+    companyCode: string,
+    username: string,
+    password: string,
+  ): Promise<{ status: number; body: unknown; text: string }> {
+    const response = await request(server)
+      .post(ROUTES.login)
+      .send({ companyCode, username, password });
+    return { status: response.status, body: response.body, text: response.text };
+  }
+
+  async function platformLogin(
+    identifier: string,
     password: string,
   ): Promise<{ status: number; body: unknown }> {
-    const response = await request(server).post(ROUTES.login).send({ email, password });
+    const response = await request(server)
+      .post(ROUTES.platformLogin)
+      .send({ identifier, password });
     return { status: response.status, body: response.body };
+  }
+
+  /** STEP exists with admin01; signs admin01 in and returns the session. */
+  async function registerFixture(): Promise<AuthResponseBody> {
+    const created = await createCompany();
+    expect(created.status).toBe(201);
+    const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
+    expect(response.status).toBe(200);
+    return asAuthResponse(successData(response.body));
   }
 
   async function refresh(refreshToken: string): Promise<{ status: number; body: unknown }> {
@@ -341,216 +378,266 @@ describe('Authentication (e2e)', () => {
     return stored;
   }
 
+  /** A platform account written directly, as `grant:super-admin` does. */
+  async function createPlatformAccount(input: {
+    platformUsername?: string;
+    email?: string;
+    globalRole?: GlobalRole;
+  }): Promise<void> {
+    const passwordHash = await app.get(PasswordService).hash(VALID_USER.password);
+    await app.get(UsersService).create({
+      name: 'Platform Person',
+      platformUsername: input.platformUsername,
+      email: input.email,
+      passwordHash,
+      globalRole: input.globalRole ?? GlobalRole.SUPER_ADMIN,
+    });
+  }
+
+  function companyOf(body: unknown): unknown {
+    const data = successData(body);
+    return isRecord(data) ? data['company'] : undefined;
+  }
+
   // -------------------------------------------------------------------------
-  // Registration
+  // Registration is gone
   // -------------------------------------------------------------------------
 
   describe('POST /auth/register', () => {
-    it('creates the account and returns the user with both tokens', async () => {
-      const response = await register();
+    it('no longer exists: there is no public self-registration', async () => {
+      const response = await request(server).post(ROUTES.register).send(VALID_USER);
 
-      expect(response.status).toBe(201);
-
-      const data = asAuthResponse(successData(response.body));
-      expect(data.user.id).not.toHaveLength(0);
-      expect(data.user.name).toBe(VALID_USER.name);
-      expect(data.user.email).toBe(VALID_USER.email);
-      expect(data.user.isActive).toBe(true);
-      expect(data.accessToken).not.toBe(data.refreshToken);
-      expect(data.expiresIn).toBe(ACCESS_TTL_SECONDS);
-    });
-
-    it('never leaks password material in the response body', async () => {
-      const response = await register();
-
-      // Asserted on the raw serialised payload: a nested or renamed field would
-      // still be caught, unlike a property-by-property check.
-      expect(response.text).not.toContain('passwordHash');
-      expect(response.text).not.toContain(VALID_USER.password);
-      expect(response.text.toLowerCase()).not.toContain('password');
-    });
-
-    it('stores a bcrypt hash, never the plaintext password', async () => {
-      await registerFixture();
-
-      const stored = await findStoredUser(VALID_USER.email);
-
-      expect(stored.passwordHash).not.toBe(VALID_USER.password);
-      expect(stored.passwordHash.length).toBeGreaterThan(VALID_USER.password.length);
-      await expect(bcrypt.compare(VALID_USER.password, stored.passwordHash)).resolves.toBe(true);
-      await expect(bcrypt.compare('not-the-password', stored.passwordHash)).resolves.toBe(false);
-    });
-
-    it('assigns the default global role, which is MEMBER, and no company', async () => {
-      const data = await registerFixture();
-
-      expect(DEFAULT_GLOBAL_ROLE).toBe(GlobalRole.MEMBER);
-      expect(data.user.globalRole).toBe(GlobalRole.MEMBER);
-      expect((await findStoredUser(VALID_USER.email)).globalRole).toBe(GlobalRole.MEMBER);
-
-      // Registration grants NO company authority whatsoever. A new account
-      // belongs nowhere until an administrator adds it to a company.
-      const current = asCurrentUser(successData((await me(data.accessToken)).body));
-      expect(current.companies).toEqual([]);
-      expect(current.activeCompany).toBeNull();
-      expect(current.permissions).toEqual([]);
-    });
-
-    it.each(['role', 'globalRole'])(
-      'rejects an attempt to self-assign a privileged %s',
-      async (field) => {
-        const response = await register({ ...VALID_USER, [field]: 'SUPER_ADMIN' });
-
-        // `forbidNonWhitelisted` is the defence: neither field is on
-        // RegisterDto, so the request is refused outright rather than silently
-        // stripped.
-        expect(response.status).toBe(400);
-
-        const error = errorBody(response.body);
-        expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
-        expect(error.details.map((detail) => detail.field)).toContain(field);
-
-        // The escalation must leave nothing behind — not an elevated account,
-        // and not a downgraded one created as a side effect.
-        await expect(userModel.countDocuments({}).exec()).resolves.toBe(0);
-        await expect(
-          userModel.countDocuments({ globalRole: { $ne: GlobalRole.MEMBER } }).exec(),
-        ).resolves.toBe(0);
-      },
-    );
-
-    it('rejects a duplicate email with AUTH_EMAIL_EXISTS', async () => {
-      await registerFixture();
-
-      const response = await register({ ...VALID_USER, name: 'Someone Else' });
-
-      expect(response.status).toBe(409);
-      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_EMAIL_EXISTS);
-      await expect(userModel.countDocuments({}).exec()).resolves.toBe(1);
-    });
-
-    it('treats a differently-cased email as the same account', async () => {
-      await registerFixture();
-
-      const collision = await register({ ...VALID_USER, email: SAME_EMAIL_OTHER_CASE });
-
-      expect(collision.status).toBe(409);
-      expect(errorBody(collision.body).code).toBe(ErrorCode.AUTH_EMAIL_EXISTS);
-
-      // A genuinely different address is still accepted, so the rejection above
-      // is case-folding and not a blanket refusal.
-      const distinct = await register({ ...VALID_USER, email: 'someone.else@example.com' });
-      expect(distinct.status).toBe(201);
-
-      // Asserted through the raw driver, which bypasses the schema's `lowercase`
-      // setter: a Mongoose query would fold the case itself and pass even if the
-      // stored value had never been normalised. This proves what is on disk.
-      await expect(userModel.collection.countDocuments({ email: VALID_USER.email })).resolves.toBe(
-        1,
-      );
-      await expect(
-        userModel.collection.countDocuments({ email: SAME_EMAIL_OTHER_CASE }),
-      ).resolves.toBe(0);
-    });
-
-    it('reports every offending field on invalid input', async () => {
-      const response = await register({ name: '', email: 'not-an-email', password: 'short' });
-
-      expect(response.status).toBe(400);
-
-      const error = errorBody(response.body);
-      expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
-
-      const fields = error.details.map((detail) => detail.field);
-      expect(fields).toContain('name');
-      expect(fields).toContain('email');
-      expect(fields).toContain('password');
-      for (const detail of error.details) {
-        expect(detail.constraints.length).toBeGreaterThan(0);
-      }
-    });
-
-    it('rejects a missing name outright', async () => {
-      const response = await register({ email: VALID_USER.email, password: VALID_USER.password });
-
-      expect(response.status).toBe(400);
-      expect(errorBody(response.body).details.map((detail) => detail.field)).toContain('name');
+      expect(response.status).toBe(404);
+      expect(await userModel.countDocuments().exec()).toBe(0);
     });
   });
 
   // -------------------------------------------------------------------------
-  // Login
+  // Company login
   // -------------------------------------------------------------------------
 
   describe('POST /auth/login', () => {
-    it('issues a fresh token pair and records the sign-in', async () => {
-      await registerFixture();
+    it('issues a token pair, names the company and records the sign-in', async () => {
+      await createCompany();
 
-      const response = await login(VALID_USER.email, VALID_USER.password);
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
 
       expect(response.status).toBe(200);
-
       const data = asAuthResponse(successData(response.body));
-      expect(data.user.email).toBe(VALID_USER.email);
-      expect(data.accessToken).not.toHaveLength(0);
-      expect(data.refreshToken).not.toHaveLength(0);
+      expect(data.user).toMatchObject({
+        name: VALID_USER.name,
+        email: VALID_USER.email,
+        globalRole: GlobalRole.MEMBER,
+        isActive: true,
+      });
       expect(data.expiresIn).toBe(ACCESS_TTL_SECONDS);
+      expect(companyOf(response.body)).toMatchObject({
+        company: { code: COMPANY_CODE, isActive: true },
+        role: 'ADMIN',
+        username: ADMIN_USERNAME,
+        isActive: true,
+      });
 
-      const { lastLoginAt } = await findStoredUser(VALID_USER.email);
-      expect(lastLoginAt).toBeInstanceOf(Date);
-      if (lastLoginAt instanceof Date) {
-        expect(Date.now() - lastLoginAt.getTime()).toBeLessThan(60_000);
-      }
+      const stored = await findStoredUser(VALID_USER.email);
+      expect(stored.lastLoginAt).toBeInstanceOf(Date);
+      await expect(me(data.accessToken)).resolves.toMatchObject({ status: 200 });
     });
 
-    it('accepts a differently-cased email for an existing account', async () => {
-      await registerFixture();
+    it('normalises the company code to upper case and the username to lower case', async () => {
+      await createCompany();
 
-      const response = await login(SAME_EMAIL_OTHER_CASE, VALID_USER.password);
+      const response = await login('  step ', ' ADMIN01 ', VALID_USER.password);
 
       expect(response.status).toBe(200);
-      expect(asAuthResponse(successData(response.body)).user.email).toBe(VALID_USER.email);
     });
 
-    it('cannot be used to enumerate accounts', async () => {
-      await registerFixture();
+    it('never leaks password material, and stores only a bcrypt hash', async () => {
+      await createCompany();
 
-      const wrongPassword = await login(VALID_USER.email, 'Wrong-Password-1');
-      const unknownEmail = await login('nobody@example.com', VALID_USER.password);
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
 
+      expect(response.text).not.toContain('passwordHash');
+      expect(response.text).not.toContain(VALID_USER.password);
+      const stored = await findStoredUser(VALID_USER.email);
+      expect(stored.passwordHash).not.toBe(VALID_USER.password);
+      await expect(bcrypt.compare(VALID_USER.password, stored.passwordHash)).resolves.toBe(true);
+    });
+
+    it('answers AUTH_COMPANY_NOT_FOUND for an unknown company code', async () => {
+      await createCompany();
+
+      const response = await login('NOPE', ADMIN_USERNAME, VALID_USER.password);
+
+      expect(response.status).toBe(404);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_COMPANY_NOT_FOUND);
+    });
+
+    it('answers AUTH_COMPANY_INACTIVE for a suspended company', async () => {
+      await createCompany();
+      await connection
+        .collection('companies')
+        .updateOne({ code: COMPANY_CODE }, { $set: { isActive: false } });
+
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
+
+      expect(response.status).toBe(403);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_COMPANY_INACTIVE);
+    });
+
+    it('cannot enumerate usernames: unknown user and wrong password look identical', async () => {
+      await createCompany();
+
+      const unknown = await login(COMPANY_CODE, 'staff99', VALID_USER.password);
+      const wrongPassword = await login(COMPANY_CODE, ADMIN_USERNAME, 'Wrong-Password-1');
+
+      expect(unknown.status).toBe(401);
       expect(wrongPassword.status).toBe(401);
-      expect(unknownEmail.status).toBe(401);
+      const unknownError = errorBody(unknown.body);
+      const wrongError = errorBody(wrongPassword.body);
+      expect(unknownError.code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+      expect(wrongError.code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+      expect(unknownError.message).toBe(wrongError.message);
+    });
 
-      const wrongPasswordError = errorBody(wrongPassword.body);
-      const unknownEmailError = errorBody(unknownEmail.body);
+    it('keeps the same username in two companies apart', async () => {
+      await createCompany('STEP');
+      await createCompany('OTHER', {
+        ...VALID_USER,
+        email: 'other@example.com',
+        password: 'Other-Horse-9',
+      });
 
-      expect(wrongPasswordError.code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
-      // Identical code AND identical message: any difference between the two is
-      // an oracle telling an attacker which addresses are registered.
-      expect(unknownEmailError.code).toBe(wrongPasswordError.code);
-      expect(unknownEmailError.message).toBe(wrongPasswordError.message);
+      // admin01 exists in both, each with its own password.
+      const crossed = await login('STEP', ADMIN_USERNAME, 'Other-Horse-9');
+      const own = await login('OTHER', ADMIN_USERNAME, 'Other-Horse-9');
+
+      expect(crossed.status).toBe(401);
+      expect(own.status).toBe(200);
+      expect(companyOf(own.body)).toMatchObject({ company: { code: 'OTHER' } });
     });
 
     it('refuses a deactivated account with AUTH_ACCOUNT_DISABLED', async () => {
-      await registerFixture();
+      await createCompany();
       await userModel.updateOne({ email: VALID_USER.email }, { $set: { isActive: false } }).exec();
 
-      const response = await login(VALID_USER.email, VALID_USER.password);
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
 
       expect(response.status).toBe(403);
       expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_ACCOUNT_DISABLED);
     });
 
+    it('refuses a deactivated membership with AUTH_ACCOUNT_DISABLED', async () => {
+      await createCompany();
+      await connection
+        .collection('company_memberships')
+        .updateOne({ username: ADMIN_USERNAME }, { $set: { isActive: false } });
+
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password);
+
+      expect(response.status).toBe(403);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_ACCOUNT_DISABLED);
+    });
+
+    it('reports a disabled account only to someone who knows the password', async () => {
+      await createCompany();
+      await userModel.updateOne({ email: VALID_USER.email }, { $set: { isActive: false } }).exec();
+
+      const response = await login(COMPANY_CODE, ADMIN_USERNAME, 'Wrong-Password-1');
+
+      expect(response.status).toBe(401);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+    });
+
     it('rejects a malformed body before touching the database', async () => {
-      const response = await request(server).post(ROUTES.login).send({ email: 'nope' });
+      const response = await request(server)
+        .post(ROUTES.login)
+        .send({ username: ADMIN_USERNAME, password: VALID_USER.password });
 
       expect(response.status).toBe(400);
-      expect(errorBody(response.body).code).toBe(ErrorCode.VALIDATION_ERROR);
+      const error = errorBody(response.body);
+      expect(error.code).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(error.details.map((detail) => detail.field)).toContain('companyCode');
+    });
+
+    it('rejects the old email-based body', async () => {
+      await createCompany();
+
+      const response = await request(server)
+        .post(ROUTES.login)
+        .send({ email: VALID_USER.email, password: VALID_USER.password });
+
+      expect(response.status).toBe(400);
     });
   });
 
   // -------------------------------------------------------------------------
-  // The protected endpoint
+  // Platform login
+  // -------------------------------------------------------------------------
+
+  describe('POST /auth/platform/login', () => {
+    it('signs a SUPER_ADMIN in by platform username, in any case', async () => {
+      await createPlatformAccount({ platformUsername: 'root' });
+
+      const response = await platformLogin('ROOT', VALID_USER.password);
+
+      expect(response.status).toBe(200);
+      const data = asAuthResponse(successData(response.body));
+      expect(data.user.globalRole).toBe(GlobalRole.SUPER_ADMIN);
+      expect(companyOf(response.body)).toBeUndefined();
+    });
+
+    it('signs a SUPER_ADMIN in by email', async () => {
+      await createPlatformAccount({ email: 'ops@example.com' });
+
+      const response = await platformLogin('Ops@Example.com', VALID_USER.password);
+
+      expect(response.status).toBe(200);
+    });
+
+    it('refuses a company user with AUTH_INVALID_CREDENTIALS, even with the right password', async () => {
+      await createCompany();
+
+      const response = await platformLogin(VALID_USER.email, VALID_USER.password);
+
+      expect(response.status).toBe(401);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+    });
+
+    it('refuses a MEMBER platform account the same way', async () => {
+      await createPlatformAccount({ platformUsername: 'notroot', globalRole: GlobalRole.MEMBER });
+
+      const response = await platformLogin('notroot', VALID_USER.password);
+
+      expect(response.status).toBe(401);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+    });
+
+    it('refuses a wrong password and an unknown identifier identically', async () => {
+      await createPlatformAccount({ platformUsername: 'root' });
+
+      const wrong = await platformLogin('root', 'Wrong-Password-1');
+      const unknown = await platformLogin('nobody', VALID_USER.password);
+
+      expect(errorBody(wrong.body).code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+      expect(errorBody(unknown.body).code).toBe(ErrorCode.AUTH_INVALID_CREDENTIALS);
+      expect(errorBody(wrong.body).message).toBe(errorBody(unknown.body).message);
+    });
+
+    it('refuses a deactivated SUPER_ADMIN with AUTH_ACCOUNT_DISABLED', async () => {
+      await createPlatformAccount({ platformUsername: 'root' });
+      await userModel
+        .updateOne({ platformUsername: 'root' }, { $set: { isActive: false } })
+        .exec();
+
+      const response = await platformLogin('root', VALID_USER.password);
+
+      expect(response.status).toBe(403);
+      expect(errorBody(response.body).code).toBe(ErrorCode.AUTH_ACCOUNT_DISABLED);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Session endpoints (behaviour unchanged by the login rework)
   // -------------------------------------------------------------------------
 
   describe('GET /auth/me', () => {
@@ -587,6 +674,12 @@ describe('Authentication (e2e)', () => {
 
       const current = asCurrentUser(successData(response.body));
       expect(current.user).toEqual(session.user);
+      expect(current.companies).toEqual([
+        expect.objectContaining({
+          username: ADMIN_USERNAME,
+          company: expect.objectContaining({ code: COMPANY_CODE }),
+        }),
+      ]);
       expect(response.text).not.toContain('passwordHash');
       expect(response.text).not.toContain(VALID_USER.password);
       // Company context is reported, but no refresh-token material rides along.
@@ -685,7 +778,7 @@ describe('Authentication (e2e)', () => {
     it('keeps separate sessions independent', async () => {
       const first = await registerFixture();
       const second = asAuthResponse(
-        successData((await login(VALID_USER.email, VALID_USER.password)).body),
+        successData((await login(COMPANY_CODE, ADMIN_USERNAME, VALID_USER.password)).body),
       );
 
       // Burning the first session's family must not sign the second one out.

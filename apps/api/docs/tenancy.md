@@ -171,17 +171,39 @@ already entitled to know.
 
 ## Bootstrap
 
-`SUPER_ADMIN` is not grantable over the API by anything — not registration, not
-the member editor, not another `SUPER_ADMIN`. A new deployment therefore has
-nobody who can create the first company. Close that loop from the shell:
+`SUPER_ADMIN` is not grantable over the API by anything, and there is no public
+registration. A new deployment therefore has nobody who can create the first
+company. Close that loop from the shell:
 
 ```bash
-# 1. register an account through the app, then:
-pnpm --filter @stocker/api grant:super-admin -- you@example.com
+# 1. create (or promote) a platform account; prints a generated password
+#    unless STOCKER_SUPER_ADMIN_PASSWORD is set
+pnpm --filter @stocker/api grant:super-admin -- platformadmin
 
-# 2. as that user, POST /api/v1/companies { name, adminEmail }
-#    which creates the company AND installs its first ADMIN in one operation.
+# 2. sign in with POST /api/v1/auth/platform/login { identifier, password }
+#    (or "Platform admin login" in the app), then
+#    POST /api/v1/companies { name, code, admin: { name, password, email? } }
+#    which creates the company AND its first ADMIN, username admin01.
 ```
+
+## Company identity and login
+
+- `Company.code` (e.g. `STEP`) is uppercase, unique, and used for display and
+  login only. Every reference to a company is its `_id`.
+- Usernames live on `CompanyMembership`, unique per company, generated from the
+  role as `<role><NN>` (`admin01`, `manager01`, `staff02`) by
+  `CompanyUsersService` using the shared sequence counter. They are never
+  reused and never renamed on a role change.
+- Company login is company code + username + password
+  (`POST /api/v1/auth/login`). Failures: `AUTH_COMPANY_NOT_FOUND`,
+  `AUTH_COMPANY_INACTIVE`, `AUTH_INVALID_CREDENTIALS` (unknown username and wrong
+  password are indistinguishable), `AUTH_ACCOUNT_DISABLED` (user or membership
+  inactive).
+- The password belongs to the user, not the membership. A company ADMIN may
+  reset a member's password only when that account belongs to no other company
+  and is not a platform account; otherwise one tenant's admin could take over
+  the person's access to another tenant.
+- Upgrading an existing database: `pnpm --filter @stocker/api migrate:company-identity`.
 
 The trust boundary is shell access to the server, not the API.
 

@@ -161,9 +161,12 @@ function AccountCard({ user }: AccountCardProps) {
           <Text variant="body" weight="semibold" numberOfLines={1}>
             {user.name}
           </Text>
-          <Text variant="bodySm" tone="muted" numberOfLines={1} selectable>
-            {user.email}
-          </Text>
+          {/* Email is optional for company users, who sign in with a username. */}
+          {user.email ? (
+            <Text variant="bodySm" tone="muted" numberOfLines={1} selectable>
+              {user.email}
+            </Text>
+          ) : null}
         </View>
         {/* Platform authority is worth surfacing; ordinary membership is not —
             a member's role belongs to the company card below. */}
@@ -186,7 +189,7 @@ function CompanyCard({ membership }: CompanyCardProps) {
           {membership.company.name}
         </Text>
         <Text variant="bodySm" tone="muted" numberOfLines={1}>
-          {membership.company.slug}
+          {membership.company.code} · {membership.username}
         </Text>
       </View>
       <Badge label={COMPANY_ROLE_LABEL[membership.role]} tone="primary" />
@@ -245,7 +248,7 @@ export default function SettingsScreen() {
       ? {
           key: 'profile',
           label: 'Company profile',
-          description: 'Name and identifier',
+          description: 'Name and company code',
           icon: 'business-outline' as const,
           href: '/company-profile' as const,
         }
@@ -254,7 +257,7 @@ export default function SettingsScreen() {
       ? {
           key: 'members',
           label: 'Members',
-          description: 'Add people and manage their roles',
+          description: 'Create users, roles and passwords',
           icon: 'people-outline' as const,
           href: '/company-members' as const,
         }
@@ -278,6 +281,20 @@ export default function SettingsScreen() {
       <Header large title="Settings" subtitle="Company, account and appearance" />
 
       <View className="gap-6 pb-6">
+        {user?.globalRole === 'SUPER_ADMIN' ? (
+          <Section title="Platform">
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              <NavRow
+                label="Companies"
+                description="Create companies and their first admin"
+                icon="business-outline"
+                divided={false}
+                onPress={() => router.push('/platform-companies')}
+              />
+            </Card>
+          </Section>
+        ) : null}
+
         {activeCompany ? (
           <Section
             title="Company"

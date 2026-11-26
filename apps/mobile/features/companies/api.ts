@@ -17,10 +17,12 @@ import {
   companyMemberSchema,
   companyMembershipSchema,
   companySchema,
+  createdCompanySchema,
   type Company,
   type CompanyMember,
   type CompanyMembership,
   type CompanyRole,
+  type CreatedCompany,
 } from './types';
 
 const COMPANIES_BASE = '/api/v1/companies';
@@ -46,17 +48,75 @@ export async function fetchCompanyMembers(companyId: string, options?: RequestOp
   return companyMemberSchema.array().parse(payload);
 }
 
-export interface AddMemberInput {
-  email: string;
+/**
+ * Creates a company user directly. The username is NOT part of the request —
+ * the server generates it per role (staff01, staff02...) and returns it.
+ */
+export interface CreateMemberInput {
+  name: string;
   role: CompanyRole;
+  password: string;
+  /** Optional for company users. Omitted from the body when blank. */
+  email?: string;
 }
 
-export async function addCompanyMember(
+/** Drops a blank optional email so the server never sees `""`. */
+function withOptionalEmail<T extends { email?: string }>(input: T): T {
+  const email = input.email?.trim();
+  if (email === undefined || email === '') {
+    const { email: _omitted, ...rest } = input;
+    return rest as T;
+  }
+  return { ...input, email };
+}
+
+export async function createCompanyMember(
   companyId: string,
-  input: AddMemberInput,
+  input: CreateMemberInput,
 ): Promise<CompanyMember> {
-  const payload: unknown = await apiPost(`${COMPANIES_BASE}/${companyId}/members`, input);
+  const payload: unknown = await apiPost(
+    `${COMPANIES_BASE}/${companyId}/members`,
+    withOptionalEmail(input),
+  );
   return companyMemberSchema.parse(payload);
+}
+
+/** Sets a new password for a member. The server answers with no payload. */
+export async function resetCompanyMemberPassword(
+  companyId: string,
+  membershipId: string,
+  password: string,
+): Promise<void> {
+  await apiPost(`${COMPANIES_BASE}/${companyId}/members/${membershipId}/password`, { password });
+}
+
+/** Every company on the platform. SUPER_ADMIN only (`platform:company_list`). */
+export async function fetchAllCompanies(options?: RequestOptions): Promise<Company[]> {
+  const payload: unknown = await apiGet(COMPANIES_BASE, options);
+  return companySchema.array().parse(payload);
+}
+
+export interface CreateCompanyInput {
+  name: string;
+  code: string;
+  admin: {
+    name: string;
+    password: string;
+    email?: string;
+  };
+}
+
+/**
+ * Creates a company together with its first ADMIN (username `admin01`).
+ * SUPER_ADMIN only (`platform:company_create`).
+ */
+export async function createCompany(input: CreateCompanyInput): Promise<CreatedCompany> {
+  const payload: unknown = await apiPost(COMPANIES_BASE, {
+    name: input.name.trim(),
+    code: input.code.trim().toUpperCase(),
+    admin: withOptionalEmail(input.admin),
+  });
+  return createdCompanySchema.parse(payload);
 }
 
 export interface UpdateMemberInput {

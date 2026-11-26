@@ -16,8 +16,8 @@ import { markBoot } from '@/lib/boot-timing';
 import { useNetworkStatus } from '@/lib/network';
 import { useAuthStatus, useSessionVerified, type AuthStatus } from '@/store/auth-store';
 
-import { login, logoutRequest, register } from './api';
-import { type LoginValues, type RegisterValues } from './schemas';
+import { login, logoutRequest, platformLogin } from './api';
+import { type LoginValues, type PlatformLoginValues } from './schemas';
 import {
   endSession,
   installAuthInterceptors,
@@ -25,7 +25,7 @@ import {
   revalidateSession,
   startSession,
 } from './session';
-import { type AuthResponse } from './types';
+import { type AuthResponse, type CompanyLoginResponse } from './types';
 
 /**
  * A mutation result plus a ready-to-render `errorMessage`, so a screen never has
@@ -39,8 +39,8 @@ function toErrorMessage(error: Error | null): string | null {
   return error === null ? null : getUserMessage(normalizeError(error));
 }
 
-export function useLogin(): AuthMutationResult<LoginValues, AuthResponse> {
-  const mutation = useMutation<AuthResponse, Error, LoginValues>({
+export function useLogin(): AuthMutationResult<LoginValues, CompanyLoginResponse> {
+  const mutation = useMutation<CompanyLoginResponse, Error, LoginValues>({
     mutationFn: login,
     // Returning the promise keeps the mutation pending until the tokens are
     // stored, so nothing can observe "signed in" before the session exists.
@@ -50,9 +50,10 @@ export function useLogin(): AuthMutationResult<LoginValues, AuthResponse> {
   return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
 }
 
-export function useRegister(): AuthMutationResult<RegisterValues, AuthResponse> {
-  const mutation = useMutation<AuthResponse, Error, RegisterValues>({
-    mutationFn: register,
+/** Platform (SUPER_ADMIN) sign-in. Same session start; no company is selected. */
+export function usePlatformLogin(): AuthMutationResult<PlatformLoginValues, AuthResponse> {
+  const mutation = useMutation<AuthResponse, Error, PlatformLoginValues>({
+    mutationFn: platformLogin,
     onSuccess: startSession,
   });
 

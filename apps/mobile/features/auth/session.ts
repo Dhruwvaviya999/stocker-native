@@ -283,8 +283,14 @@ export async function selectCompany(companyId: string): Promise<void> {
 }
 
 /**
- * Sign-in and sign-up both land here: tokens to storage, user to the store, and
- * then one `/auth/me` to discover which companies this account can enter.
+ * Company and platform sign-in both land here: tokens to storage, user to the
+ * store, and then one `/auth/me` to discover which companies this account can
+ * enter.
+ *
+ * A COMPANY sign-in names the company the user signed into. It is made the
+ * active one before the `/auth/me` round trip, so `syncCompanyContext` picks it
+ * (rule 1, "already selected in this session") and the request carries it —
+ * someone who typed STEP lands in STEP, not in whatever this device remembered.
  */
 export async function startSession(response: AuthResponse): Promise<void> {
   await saveTokens({
@@ -292,6 +298,11 @@ export async function startSession(response: AuthResponse): Promise<void> {
     refreshToken: response.refreshToken,
   });
   getAuthStoreActions().setSession(response.user);
+
+  if (response.company !== undefined) {
+    getCompanyStoreActions().setActiveCompanyId(response.company.company.id);
+    await saveActiveCompanyId(response.company.company.id);
+  }
 
   try {
     await syncCompanyContext();

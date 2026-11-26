@@ -9,32 +9,36 @@
 
 import { apiGet, apiPost, type RequestOptions } from '@/lib/api';
 
-import { type LoginValues, type RegisterValues } from './schemas';
+import { type LoginValues, type PlatformLoginValues } from './schemas';
 import {
   authResponseSchema,
+  companyLoginResponseSchema,
   currentUserSchema,
   type AuthResponse,
+  type CompanyLoginResponse,
   type CurrentUser,
 } from './types';
 
 const AUTH_BASE = '/api/v1/auth';
 
-export async function login(values: LoginValues): Promise<AuthResponse> {
+/**
+ * Company sign-in. The code and username are normalised here as well as in the
+ * form schema, so any caller gets the server's rule: code uppercase, username
+ * lowercase. The body is built explicitly — the API rejects unknown fields.
+ */
+export async function login(values: LoginValues): Promise<CompanyLoginResponse> {
   const payload: unknown = await apiPost(`${AUTH_BASE}/login`, {
-    email: values.email,
+    companyCode: values.companyCode.trim().toUpperCase(),
+    username: values.username.trim().toLowerCase(),
     password: values.password,
   });
-  return authResponseSchema.parse(payload);
+  return companyLoginResponseSchema.parse(payload);
 }
 
-/**
- * `confirmPassword` is a form-only field: the API rejects unknown properties, so
- * the body is built explicitly rather than by forwarding `values`.
- */
-export async function register(values: RegisterValues): Promise<AuthResponse> {
-  const payload: unknown = await apiPost(`${AUTH_BASE}/register`, {
-    name: values.name,
-    email: values.email,
+/** Platform (SUPER_ADMIN) sign-in. Identifier is a username or an email. */
+export async function platformLogin(values: PlatformLoginValues): Promise<AuthResponse> {
+  const payload: unknown = await apiPost(`${AUTH_BASE}/platform/login`, {
+    identifier: values.identifier.trim(),
     password: values.password,
   });
   return authResponseSchema.parse(payload);

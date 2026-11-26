@@ -416,7 +416,7 @@ pnpm --filter @stocker/api sync:indexes
 ## Development seed
 
 ```bash
-pnpm --filter @stocker/api seed:purchasing -- <company-slug>
+pnpm --filter @stocker/api seed:purchasing -- <company-code>
 ```
 
 Creates suppliers and a spread of orders across every status, receiving some of

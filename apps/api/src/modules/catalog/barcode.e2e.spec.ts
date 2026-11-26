@@ -11,7 +11,6 @@ import {
   CompanyMembership,
   type CompanyMembershipDocument,
 } from '@/modules/companies/schemas/company-membership.schema';
-import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 
 import { ProductUnit } from './enums/product-unit.enum';
@@ -23,6 +22,7 @@ import {
 } from './schemas/product-variant.schema';
 import { Product, type ProductDocument } from './schemas/product.schema';
 import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
+import { createTestCompany, createTestUser, type TestCompanyMember } from '@/testing/test-identity';
 
 /**
  * ITS OWN DATABASE, not the catalog suite's.
@@ -67,11 +67,9 @@ function applyTestEnvironment(): void {
 // import time, so a later assignment would connect to the developer's database.
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -355,16 +353,8 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
 
   async function registerActor(name: string): Promise<Actor> {
     const email = uniqueEmail(name);
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: `Barcode ${name}`, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    return { email, userId: String(data['user']['id']), token: data['accessToken'] };
+    const actor = await createTestUser(app, { name: `Barcode ${name}`, email });
+    return actor;
   }
 
   function authed(
@@ -379,38 +369,16 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
 
   /** A whole tenant: a company plus an ADMIN, a MANAGER and a STAFF. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     uniqueCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `${prefix} Retail ${String(uniqueCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Barcode ${prefix}-admin`,
+      memberNames: [`Barcode ${prefix}-manager`, `Barcode ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-
-    const data = successData(created.body);
-    if (!isRecord(data) || !isRecord(data['company'])) {
-      throw new Error(`unexpected company payload: ${describeValue(data)}`);
-    }
-    const companyId = String(data['company']['id']);
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     return { companyId, admin, manager, staff };
   }

@@ -7,40 +7,40 @@ import { AuditService, auditText } from '@/modules/audit/audit.service';
 import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
 import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
+import { PasswordService } from '@/modules/auth/password.service';
+import { RefreshToken, type RefreshTokenDocument } from '@/modules/auth/schemas/refresh-token.schema';
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { UsersService } from '@/modules/users/users.service';
+
+import { CompanyUsersService } from './company-users.service';
 
 import {
   type CompanyMemberView,
   toCompanyMemberView,
 } from './dto/company-response.dto';
-import type { AddMemberDto, UpdateMemberDto } from './dto/company-request.dto';
+import type {
+  CreateMemberDto,
+  ResetMemberPasswordDto,
+  UpdateMemberDto,
+} from './dto/company-request.dto';
 import { canGrantRole, CompanyRole } from './enums/company-role.enum';
 import {
   CompanyMembership,
   type CompanyMembershipDocument,
 } from './schemas/company-membership.schema';
 
-const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 const MEMBER_NOT_FOUND_MESSAGE = 'Member not found in this company.';
-const USER_NOT_FOUND_MESSAGE =
-  'No account exists with that email. Ask them to register first, then add them.';
-const ALREADY_MEMBER_MESSAGE = 'That person is already a member of this company.';
+const SHARED_ACCOUNT_MESSAGE =
+  "This person's account is also used in another company, so its password cannot be reset from here.";
+const PLATFORM_ACCOUNT_MESSAGE = 'A platform administrator account cannot be reset from here.';
 const CANNOT_GRANT_ROLE_MESSAGE = 'You cannot grant a role higher than your own.';
 const SELF_MANAGEMENT_MESSAGE =
   'You cannot change your own membership. Ask another administrator.';
 const LAST_ADMIN_MESSAGE =
   'This is the last active administrator. Appoint another one first.';
 const NO_CHANGES_MESSAGE = 'Provide a role or an active state to change.';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isDuplicateKeyError(value: unknown): boolean {
-  return isRecord(value) && value['code'] === DUPLICATE_KEY_ERROR_CODE;
-}
 
 function memberNotFound(): AppException {
   return new AppException(
@@ -76,7 +76,11 @@ export class MembershipsService {
   constructor(
     @InjectModel(CompanyMembership.name)
     private readonly membershipModel: Model<CompanyMembershipDocument>,
+    @InjectModel(RefreshToken.name)
+    private readonly refreshTokenModel: Model<RefreshTokenDocument>,
     private readonly usersService: UsersService,
+    private readonly companyUsers: CompanyUsersService,
+    private readonly passwordService: PasswordService,
     private readonly audit: AuditService,
   ) {}
 
@@ -106,77 +110,110 @@ export class MembershipsService {
           : toCompanyMemberView(membership, {
               id: user._id.toString(),
               name: user.name,
-              email: user.email,
+              email: user.email ?? null,
             });
       })
       .filter((view): view is CompanyMemberView => view !== null);
   }
 
-  /** Adds an existing account to the company in context. */
-  async add(
+  /**
+   * Creates a user directly inside the company in context.
+   *
+   * The username is generated from the role (`staff03`) and returned, so the
+   * administrator can hand it over together with the company code and the
+   * password they chose.
+   */
+  async create(
     context: CompanyContext,
     actor: AuthUser,
-    dto: AddMemberDto,
+    dto: CreateMemberDto,
   ): Promise<CompanyMemberView> {
     this.assertCanGrant(context, dto.role);
 
-    const user = await this.usersService.findByEmail(dto.email);
+    const { user, membership } = await this.companyUsers.create(new Types.ObjectId(context.id), {
+      name: dto.name,
+      password: dto.password,
+      email: dto.email,
+      role: dto.role,
+    });
+
+    // The email is deliberately absent from both the summary and the
+    // metadata — the username and the name identify the person.
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_ADDED,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: `Created ${auditText(user.name)} (${membership.username}) as ${dto.role}`,
+      metadata: { role: dto.role, userId: user._id.toString(), username: membership.username },
+    });
+
+    return toCompanyMemberView(membership, {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email ?? null,
+    });
+  }
+
+  /**
+   * Sets a new password for a member and signs them out everywhere.
+   *
+   * The password belongs to the ACCOUNT, not the membership, so resetting it
+   * here would also change how that person signs into any other company. An
+   * administrator of one tenant must not hold that power over another, so the
+   * reset is refused for an account with memberships elsewhere (and for
+   * platform accounts). Same actor-versus-target rules as a role change: not
+   * yourself, and not anyone above your own role.
+   */
+  async resetPassword(
+    context: CompanyContext,
+    actor: AuthUser,
+    membershipId: string,
+    dto: ResetMemberPasswordDto,
+  ): Promise<void> {
+    const membership = await this.findMemberOrThrow(context, membershipId);
+    this.assertNotSelf(context, membership);
+    this.assertCanGrant(context, membership.role);
+
+    const user = await this.usersService.findById(membership.user.toString());
     if (user === null) {
-      // Distinguishable from "already a member" on purpose: an administrator
-      // needs to know which of the two happened to act on it. Both require
-      // `company:manage_users`, so this is not an open enumeration surface.
-      throw new AppException(
-        ErrorCode.MEMBERSHIP_NOT_FOUND,
-        USER_NOT_FOUND_MESSAGE,
-        HttpStatus.NOT_FOUND,
-      );
+      throw memberNotFound();
+    }
+    if (user.globalRole === GlobalRole.SUPER_ADMIN) {
+      throw forbidden(ErrorCode.PERMISSION_DENIED, PLATFORM_ACCOUNT_MESSAGE);
     }
 
-    try {
-      const membership = await this.membershipModel.create({
-        user: user._id,
-        company: new Types.ObjectId(context.id),
-        role: dto.role,
-        isActive: true,
-      });
-
-      // AFTER the write, so a duplicate-key refusal below never records an
-      // addition that did not happen. The email is deliberately absent from
-      // both the summary and the metadata — the membership id and the name
-      // identify the person, and section 60 keeps addresses out of here.
-      await this.audit.record(context, actor, {
-        action: AuditAction.MEMBER_ADDED,
-        targetType: AuditTargetType.MEMBERSHIP,
-        targetId: membership._id,
-        summary: `Added ${auditText(user.name)} as ${dto.role}`,
-        metadata: { role: dto.role, userId: user._id.toString() },
-      });
-
-      return toCompanyMemberView(membership, {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-      });
-    } catch (error: unknown) {
-      // The unique { user, company } index is the authority, including for a
-      // member who was previously deactivated — their row still exists.
-      if (isDuplicateKeyError(error)) {
-        throw new AppException(
-          ErrorCode.MEMBERSHIP_ALREADY_EXISTS,
-          ALREADY_MEMBER_MESSAGE,
-          HttpStatus.CONFLICT,
-        );
-      }
-      throw error;
+    const elsewhere = await this.membershipModel
+      .exists({ user: user._id, company: { $ne: new Types.ObjectId(context.id) } })
+      .exec();
+    if (elsewhere !== null) {
+      throw forbidden(ErrorCode.PERMISSION_DENIED, SHARED_ACCOUNT_MESSAGE);
     }
+
+    const passwordHash = await this.passwordService.hash(dto.password);
+    await this.usersService.setPasswordHash(user._id.toString(), passwordHash);
+
+    // Every refresh token goes: a reset usually means the old password (or a
+    // device holding a session) is no longer trusted. Same effect as
+    // TokenService.revokeAllForUser, which this module cannot import without
+    // a cycle (AuthModule imports CompaniesModule).
+    await this.refreshTokenModel
+      .updateMany({ user: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } })
+      .exec();
+
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_PASSWORD_RESET,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: `Reset the password of ${auditText(user.name)} (${membership.username})`,
+      metadata: { userId: user._id.toString(), username: membership.username },
+    });
   }
 
   /**
    * Changes a member's role, their access, or both.
    *
-   * Reactivating a previously removed member is this same call with
-   * `isActive: true` — which is why `add` refusing a duplicate is not a dead
-   * end.
+   * Reactivating a deactivated member is this same call with
+   * `isActive: true`.
    */
   async update(
     context: CompanyContext,
@@ -274,7 +311,7 @@ export class MembershipsService {
     return toCompanyMemberView(membership, {
       id: user._id.toString(),
       name: user.name,
-      email: user.email,
+      email: user.email ?? null,
     });
   }
 

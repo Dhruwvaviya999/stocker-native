@@ -38,14 +38,25 @@ export class User {
    * is normalised on the way in instead. `UsersService.normalizeEmail` applies
    * the same rule to reads so lookups line up with what was stored.
    */
-  @Prop({ type: String, required: true, trim: true, lowercase: true })
-  email: string;
+  @Prop({ type: String, required: false, trim: true, lowercase: true })
+  email?: string;
+
+  /**
+   * Login name for the PLATFORM login (`POST /auth/platform/login`) only.
+   *
+   * Company users never use this: their username lives on the membership,
+   * because it is unique per company rather than globally. Only SUPER_ADMIN
+   * accounts are expected to carry one, and the platform login accepts it or
+   * the email interchangeably.
+   */
+  @Prop({ type: String, required: false, trim: true, lowercase: true })
+  platformUsername?: string;
 
   /**
    * SECURITY: `select: false` means every ordinary query returns a user WITHOUT
    * the hash. Reading it requires an explicit `.select('+passwordHash')`, so a
    * leak has to be opted into rather than merely forgotten — which is why the
-   * only caller that opts in is `findByEmailWithPassword`.
+   * only callers that opt in are the `*WithPassword` reads in UsersService.
    */
   @Prop({ type: String, required: true, select: false })
   passwordHash: string;
@@ -98,4 +109,14 @@ export const UserSchema = SchemaFactory.createForClass(User);
  * built automatically in development only; a production database needs it
  * created out of band.
  */
-UserSchema.index({ email: 1 }, { unique: true });
+UserSchema.index(
+  { email: 1 },
+  // Partial: email is optional for company users, and a plain unique index
+  // would let only ONE user exist without an email.
+  { unique: true, partialFilterExpression: { email: { $type: 'string' } } },
+);
+
+UserSchema.index(
+  { platformUsername: 1 },
+  { unique: true, partialFilterExpression: { platformUsername: { $type: 'string' } } },
+);

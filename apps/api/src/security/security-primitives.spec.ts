@@ -160,11 +160,8 @@ describe('rate-limit policies', () => {
     expect(RATE_LIMITS.login.limit).toBeGreaterThanOrEqual(5);
   });
 
-  it('keeps registration tight enough to make enumeration impractical', () => {
-    // Registration answers "that email is taken", so this limit IS the
-    // mitigation for that oracle.
-    expect(RATE_LIMITS.register.limit).toBeLessThanOrEqual(10);
-    expect(RATE_LIMITS.register.windowMs).toBeGreaterThanOrEqual(30 * 60_000);
+  it('has no registration bucket — there is no public registration', () => {
+    expect(Object.keys(RATE_LIMITS)).not.toContain('register');
   });
 
   it('leaves the barcode scanner well above a human scan rate', () => {

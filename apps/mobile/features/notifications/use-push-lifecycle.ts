@@ -20,7 +20,7 @@ import { useEffect } from 'react';
 import { createLogger } from '@/lib/logger';
 import { useActiveCompanyId } from '@/store/company-store';
 
-import { ensurePushRegistration } from './push';
+import { ensurePushRegistration, loadNotifications } from './push';
 
 const log = createLogger('push');
 
@@ -110,15 +110,11 @@ export function useNotificationTapHandler(): void {
     let remove: (() => void) | null = null;
 
     void (async () => {
-      let notifications: typeof import('expo-notifications');
-      try {
-        // Lazy, for the same reasons as in `./push.ts`: no native module in the
-        // web bundle or the test environment, and a build without it still runs.
-        notifications = await import('expo-notifications');
-      } catch {
-        return;
-      }
-      if (cancelled) return;
+      // Lazy and guarded, for the same reasons as in `./push.ts`: no native
+      // module in the web bundle or the test environment, a build without it
+      // still runs, and Expo Go on Android never loads it at all.
+      const notifications = await loadNotifications();
+      if (notifications === null || cancelled) return;
 
       const subscription = notifications.addNotificationResponseReceivedListener((response) => {
         const id = inventoryIdFromPushData(response.notification.request.content.data);

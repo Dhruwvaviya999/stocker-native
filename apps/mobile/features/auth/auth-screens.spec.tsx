@@ -1,5 +1,5 @@
 /**
- * The sign-in and sign-up screens (sections 21, 22, 27).
+ * The company sign-in and platform sign-in screens (sections 21, 22, 27).
  *
  * The real screens are rendered with the real design system, the real form
  * stack and the real session layer; only the HTTP transport is mocked. So a
@@ -9,13 +9,13 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import LoginScreen from '@/app/(auth)/login';
-import RegisterScreen from '@/app/(auth)/register';
+import PlatformLoginScreen from '@/app/(auth)/platform-login';
 import { ApiError } from '@/lib/api';
-import { loadTokens } from '@/lib/auth';
+import { getActiveCompanyId, loadTokens } from '@/lib/auth';
 import { useAuthStore } from '@/store/auth-store';
 import { renderWithProviders } from '@/test-utils';
 
-import type { AuthResponse } from './types';
+import type { AuthResponse, CompanyLoginResponse } from './types';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -27,7 +27,7 @@ jest.mock('expo-router', () => ({
 
 jest.mock('@/features/auth/api', () => ({
   login: jest.fn(),
-  register: jest.fn(),
+  platformLogin: jest.fn(),
   refreshSession: jest.fn(),
   logoutRequest: jest.fn(),
   fetchMe: jest.fn(),
@@ -35,34 +35,72 @@ jest.mock('@/features/auth/api', () => ({
 
 const api = jest.requireMock('@/features/auth/api') as {
   login: jest.Mock;
-  register: jest.Mock;
+  platformLogin: jest.Mock;
+  fetchMe: jest.Mock;
 };
 
-const AUTH_RESPONSE: AuthResponse = {
+const MEMBERSHIP = {
+  company: { id: 'company-step', name: 'Step Enterprise', code: 'STEP', isActive: true },
+  membershipId: 'm-1',
+  role: 'ADMIN' as const,
+  username: 'admin01',
+  isActive: true,
+};
+
+const AUTH_RESPONSE: CompanyLoginResponse = {
   user: {
     id: 'user-1',
     name: 'Ada Lovelace',
-    email: 'ada@example.com',
+    email: null,
     globalRole: 'MEMBER',
     isActive: true,
   },
   accessToken: 'access-1',
   refreshToken: 'refresh-1',
   expiresIn: 900,
+  company: MEMBERSHIP,
 };
+
+const PLATFORM_RESPONSE: AuthResponse = {
+  user: {
+    id: 'root-1',
+    name: 'Platform Admin',
+    email: 'ops@example.com',
+    globalRole: 'SUPER_ADMIN',
+    isActive: true,
+  },
+  accessToken: 'access-p',
+  refreshToken: 'refresh-p',
+  expiresIn: 900,
+};
+
+async function fillCompanyLogin(code: string, username: string, password: string): Promise<void> {
+  await fireEvent.changeText(screen.getByLabelText('Company code'), code);
+  await fireEvent.changeText(screen.getByLabelText('Username'), username);
+  await fireEvent.changeText(screen.getByLabelText('Password'), password);
+}
 
 beforeEach(() => {
   useAuthStore.setState({ status: 'unauthenticated', user: null });
+  api.fetchMe.mockResolvedValue({
+    user: AUTH_RESPONSE.user,
+    companies: [MEMBERSHIP],
+    activeCompany: MEMBERSHIP,
+    permissions: [],
+  });
 });
 
 describe('LoginScreen', () => {
-  it('renders the fields a sign-in needs and nothing more', async () => {
+  it('renders company code, username and password — and no email or sign-up', async () => {
     await renderWithProviders(<LoginScreen />);
 
-    expect(screen.getByLabelText('Email')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Company code')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Username')).toBeOnTheScreen();
     expect(screen.getByLabelText('Password')).toBeOnTheScreen();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen();
-    // Deferred to a later phase — it must not have crept in.
+    expect(screen.queryByLabelText('Email')).toBeNull();
+    // Public self-registration is gone.
+    expect(screen.queryByRole('button', { name: 'Create one' })).toBeNull();
     expect(screen.queryByText(/forgot/i)).toBeNull();
   });
 
@@ -71,17 +109,17 @@ describe('LoginScreen', () => {
 
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('Enter a valid email address.')).toBeOnTheScreen();
+    expect(await screen.findByText('Company code is required.')).toBeOnTheScreen();
+    expect(screen.getByText('Username is required.')).toBeOnTheScreen();
     expect(screen.getByText('Password is required.')).toBeOnTheScreen();
     expect(api.login).not.toHaveBeenCalled();
   });
 
-  it('signs in, stores the tokens and flips the store to authenticated', async () => {
+  it('signs in with normalised values, stores the tokens and enters the company', async () => {
     api.login.mockResolvedValueOnce(AUTH_RESPONSE);
     await renderWithProviders(<LoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
-    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
+    await fillCompanyLogin(' step ', 'Admin01', 'Password123');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
@@ -90,29 +128,31 @@ describe('LoginScreen', () => {
 
     // React Query passes a second context argument; only the variables matter.
     expect(api.login.mock.calls[0]?.[0]).toEqual({
-      email: 'ada@example.com',
+      companyCode: 'STEP',
+      username: 'admin01',
       password: 'Password123',
     });
     await expect(loadTokens()).resolves.toEqual({
       accessToken: 'access-1',
       refreshToken: 'refresh-1',
     });
+    // The company signed into becomes the active one.
+    await expect(getActiveCompanyId()).resolves.toBe('company-step');
     // Navigation is the route guard's job; the screen must not race it.
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('shows a busy button while the request is in flight', async () => {
-    let resolveLogin: (value: AuthResponse) => void = () => undefined;
+    let resolveLogin: (value: CompanyLoginResponse) => void = () => undefined;
     api.login.mockImplementationOnce(
       () =>
-        new Promise<AuthResponse>((resolve) => {
+        new Promise<CompanyLoginResponse>((resolve) => {
           resolveLogin = resolve;
         }),
     );
     await renderWithProviders(<LoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
-    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
+    await fillCompanyLogin('STEP', 'admin01', 'Password123');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
@@ -125,17 +165,19 @@ describe('LoginScreen', () => {
     });
   });
 
-  it('surfaces the API failure as a readable message and stays put', async () => {
-    api.login.mockRejectedValueOnce(
-      new ApiError('Incorrect email or password.', { code: 'UNAUTHORIZED', status: 401 }),
-    );
+  it.each([
+    ['AUTH_COMPANY_NOT_FOUND', 404, "We couldn't find a company with that code."],
+    ['AUTH_COMPANY_INACTIVE', 403, "This company's account is suspended. Contact support."],
+    ['AUTH_INVALID_CREDENTIALS', 401, 'Incorrect username or password.'],
+    ['AUTH_ACCOUNT_DISABLED', 403, 'Your account has been deactivated. Ask your administrator.'],
+  ] as const)('maps %s to a friendly message and stays put', async (code, status, message) => {
+    api.login.mockRejectedValueOnce(new ApiError('server wording', { code, status }));
     await renderWithProviders(<LoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
-    await fireEvent.changeText(screen.getByLabelText('Password'), 'Wrong-Password1');
+    await fillCompanyLogin('STEP', 'admin01', 'Wrong-Password1');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('Your session has expired. Please sign in again.')).toBeOnTheScreen();
+    expect(await screen.findByText(message)).toBeOnTheScreen();
     expect(useAuthStore.getState().status).toBe('unauthenticated');
   });
 
@@ -145,8 +187,7 @@ describe('LoginScreen', () => {
     );
     await renderWithProviders(<LoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
-    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
+    await fillCompanyLogin('STEP', 'admin01', 'Password123');
     await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(
@@ -164,80 +205,63 @@ describe('LoginScreen', () => {
     expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
   });
 
-  it('offers a route to registration', async () => {
+  it('links to the platform admin sign-in', async () => {
     await renderWithProviders(<LoginScreen />);
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Create one' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Platform admin login' }));
 
-    expect(mockPush).toHaveBeenCalledWith('/register');
+    expect(mockPush).toHaveBeenCalledWith('/platform-login');
   });
 });
 
-describe('RegisterScreen', () => {
-  it('validates every field before it will call the API', async () => {
-    await renderWithProviders(<RegisterScreen />);
-
-    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
-
-    expect(await screen.findByText('Name is required.')).toBeOnTheScreen();
-    expect(screen.getByText('Enter a valid email address.')).toBeOnTheScreen();
-    expect(api.register).not.toHaveBeenCalled();
+describe('PlatformLoginScreen', () => {
+  beforeEach(() => {
+    api.fetchMe.mockResolvedValue({
+      user: PLATFORM_RESPONSE.user,
+      companies: [],
+      activeCompany: null,
+      permissions: ['platform:company_create', 'platform:company_list'],
+    });
   });
 
-  it('rejects a mismatched confirmation without a round trip', async () => {
-    await renderWithProviders(<RegisterScreen />);
+  it('validates before calling the API', async () => {
+    await renderWithProviders(<PlatformLoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Name'), 'Ada Lovelace');
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
-    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
-    await fireEvent.changeText(screen.getByLabelText('Confirm password'), 'Password124');
-    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(await screen.findByText('Passwords do not match.')).toBeOnTheScreen();
-    expect(api.register).not.toHaveBeenCalled();
+    expect(await screen.findByText('Username or email is required.')).toBeOnTheScreen();
+    expect(api.platformLogin).not.toHaveBeenCalled();
   });
 
-  it('registers and signs the new account straight in', async () => {
-    api.register.mockResolvedValueOnce(AUTH_RESPONSE);
-    await renderWithProviders(<RegisterScreen />);
+  it('signs a platform admin in with an identifier and password', async () => {
+    api.platformLogin.mockResolvedValueOnce(PLATFORM_RESPONSE);
+    await renderWithProviders(<PlatformLoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Name'), 'Ada Lovelace');
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'ada@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Username or email'), 'ops@example.com');
     await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
-    await fireEvent.changeText(screen.getByLabelText('Confirm password'), 'Password123');
-    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
     await waitFor(() => {
       expect(useAuthStore.getState().status).toBe('authenticated');
     });
-
-    // `confirmPassword` is a form-only field; the API rejects unknown properties.
-    expect(api.register.mock.calls[0]?.[0]).toEqual({
-      name: 'Ada Lovelace',
-      email: 'ada@example.com',
+    expect(api.platformLogin.mock.calls[0]?.[0]).toEqual({
+      identifier: 'ops@example.com',
       password: 'Password123',
-      confirmPassword: 'Password123',
     });
+    expect(useAuthStore.getState().user?.globalRole).toBe('SUPER_ADMIN');
   });
 
-  it('shows the duplicate-email failure returned by the API', async () => {
-    api.register.mockRejectedValueOnce(
-      new ApiError('An account with this email already exists.', {
-        code: 'CONFLICT',
-        status: 409,
-      }),
+  it('shows the generic failure for a non-platform account', async () => {
+    api.platformLogin.mockRejectedValueOnce(
+      new ApiError('server wording', { code: 'AUTH_INVALID_CREDENTIALS', status: 401 }),
     );
-    await renderWithProviders(<RegisterScreen />);
+    await renderWithProviders(<PlatformLoginScreen />);
 
-    await fireEvent.changeText(screen.getByLabelText('Name'), 'Ada Lovelace');
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'taken@example.com');
+    await fireEvent.changeText(screen.getByLabelText('Username or email'), 'admin01');
     await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
-    await fireEvent.changeText(screen.getByLabelText('Confirm password'), 'Password123');
-    await fireEvent.press(screen.getByRole('button', { name: 'Create account' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Sign in' }));
 
-    expect(
-      await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
-    ).toBeOnTheScreen();
+    expect(await screen.findByText('Incorrect username or password.')).toBeOnTheScreen();
     expect(useAuthStore.getState().status).toBe('unauthenticated');
   });
 });

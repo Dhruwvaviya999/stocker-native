@@ -1,8 +1,8 @@
 /**
  * Fills one company with enough trading history to exercise the reports.
  *
- *   pnpm --filter @stocker/api seed:analytics -- stocker-dev
- *   pnpm --filter @stocker/api seed:analytics -- stocker-dev large
+ *   pnpm --filter @stocker/api seed:analytics -- STEP
+ *   pnpm --filter @stocker/api seed:analytics -- STEP large
  *
  * WHY THIS EXISTS SEPARATELY FROM `seed:sales`. That script creates a handful of
  * sales to demonstrate the lifecycle, and every one of them happens NOW. A
@@ -148,10 +148,10 @@ async function main(): Promise<void> {
   if (!assertSafeScriptEnvironment(logger, 'Seeding analytics data')) {
     process.exit(1);
   }
-  const [slug, scaleName = 'small'] = process.argv.slice(2);
+  const [code, scaleName = 'small'] = process.argv.slice(2);
 
-  if (slug === undefined || slug === '') {
-    logger.error('Usage: seed:analytics -- <company-slug> [small|large]');
+  if (code === undefined || code === '') {
+    logger.error('Usage: seed:analytics -- <company-code> [small|large]');
     process.exit(1);
   }
 
@@ -192,9 +192,9 @@ async function main(): Promise<void> {
     const receiving = app.get(PurchaseReceivingService);
     const inventory = app.get(InventoryWriteService);
 
-    const company = await companyModel.findOne({ slug }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -225,7 +225,7 @@ async function main(): Promise<void> {
     const actor = toAuthUser(userDoc);
     const context: CompanyContext = {
       id: companyId,
-      slug: company.slug,
+      code: company.code,
       name: company.name,
       membership: { id: membership._id.toString(), role: membership.role },
     };

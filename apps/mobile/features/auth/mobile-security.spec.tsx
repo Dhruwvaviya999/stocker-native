@@ -53,7 +53,8 @@ const USER: AuthUser = {
 };
 
 const ALPHA = {
-  company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+  company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+  username: 'user01',
   membershipId: 'm-a',
   role: 'ADMIN' as const,
   isActive: true,

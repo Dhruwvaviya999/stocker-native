@@ -15,12 +15,12 @@ import {
 } from '@/modules/inventory/schemas/inventory-movement.schema';
 import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/inventory.schema';
 import { TransactionService } from '@/modules/inventory/transaction.service';
-import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 
 import { SaleStatus } from './enums/sale-status.enum';
 import { Customer, type CustomerDocument } from './schemas/customer.schema';
 import { Sale, type SaleDocument } from './schemas/sale.schema';
+import { createTestCompany, type TestCompanyMember } from '@/testing/test-identity';
 import { resolveTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
@@ -62,11 +62,9 @@ function applyTestEnvironment(): void {
 
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -279,21 +277,6 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
   // -------------------------------------------------------------------------
 
   let emailCounter = 0;
-  async function registerActor(name: string): Promise<Actor> {
-    emailCounter += 1;
-    const email = `${name}.${String(emailCounter)}@sales.test`;
-    const fullName = `Sell ${name}`;
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: fullName, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    return { email, name: fullName, userId: String(data['user']['id']), token: data['accessToken'] };
-  }
 
   function authed(
     method: 'get' | 'post' | 'patch' | 'delete',
@@ -307,37 +290,16 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
 
   /** A company with all three roles, a customer and three variants. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     emailCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `Sell ${prefix} ${String(emailCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Sell ${prefix}-admin`,
+      memberNames: [`Sell ${prefix}-manager`, `Sell ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-    const companyData = successData(created.body);
-    if (!isRecord(companyData) || !isRecord(companyData['company'])) {
-      throw new Error(`unexpected company payload: ${describeValue(companyData)}`);
-    }
-    const companyId = String(companyData['company']['id']);
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     const category = await authed('post', ROUTES.categories, admin, companyId).send({
       name: 'Shoes',

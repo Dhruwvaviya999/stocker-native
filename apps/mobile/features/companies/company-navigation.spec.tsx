@@ -45,7 +45,8 @@ jest.mock('expo-router', () => {
 });
 
 const ALPHA: CompanyMembership = {
-  company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+  company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+  username: 'user01',
   membershipId: 'm-a',
   role: 'STAFF',
   isActive: true,

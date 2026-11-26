@@ -44,6 +44,7 @@ export const auditActionSchema = z.enum([
   'MEMBER_ROLE_CHANGED',
   'MEMBER_DEACTIVATED',
   'MEMBER_REACTIVATED',
+  'MEMBER_PASSWORD_RESET',
   'MEMBER_REMOVED',
 
   'CATEGORY_CREATED',
@@ -181,6 +182,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   MEMBER_ROLE_CHANGED: 'Member role changed',
   MEMBER_DEACTIVATED: 'Member deactivated',
   MEMBER_REACTIVATED: 'Member reactivated',
+  MEMBER_PASSWORD_RESET: 'Member password reset',
   MEMBER_REMOVED: 'Member removed',
 
   CATEGORY_CREATED: 'Category created',

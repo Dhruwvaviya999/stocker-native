@@ -27,7 +27,6 @@ import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/i
 import { calculateStockState } from '@/modules/inventory/stock-state';
 import { recalculateStatePipeline } from '@/modules/inventory/stock-state.pipeline';
 import { TransactionService } from '@/modules/inventory/transaction.service';
-import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 import { dropTestDatabase, resolveTestDatabase } from '@/testing/test-database';
 
@@ -37,6 +36,7 @@ import { NotificationType } from './enums/notification-type.enum';
 import { PushPlatform } from './enums/push-platform.enum';
 import { Notification, type NotificationDocument } from './schemas/notification.schema';
 import { PushToken, type PushTokenDocument } from './schemas/push-token.schema';
+import { createTestCompany, type TestCompanyMember } from '@/testing/test-identity';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_notifications?replicaSet=rstest';
 
@@ -67,11 +67,9 @@ function applyTestEnvironment(): void {
 
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -259,21 +257,6 @@ describe('Low stock, reorder policy and notifications (e2e)', () => {
 
   let emailCounter = 0;
 
-  async function registerActor(name: string): Promise<Actor> {
-    emailCounter += 1;
-    const email = `${name}.${String(emailCounter)}@notify.test`;
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: `Notify ${name}`, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = asRecord(successData(response.body));
-    return {
-      email,
-      userId: str(asRecord(data['user']), 'id'),
-      token: str(data, 'accessToken'),
-    };
-  }
 
   function authed(
     method: 'get' | 'post' | 'patch' | 'delete',
@@ -286,33 +269,16 @@ describe('Low stock, reorder policy and notifications (e2e)', () => {
   }
 
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     emailCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `Notify ${prefix} ${String(emailCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Notify ${prefix}-admin`,
+      memberNames: [`Notify ${prefix}-manager`, `Notify ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-    const companyId = str(asRecord(asRecord(successData(created.body))['company']), 'id');
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     const category = await authed('post', ROUTES.categories, admin, companyId).send({
       name: 'Shoes',

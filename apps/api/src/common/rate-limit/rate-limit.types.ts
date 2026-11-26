@@ -49,16 +49,6 @@ export const RATE_LIMITS = {
   login: { name: 'login', limit: 10, windowMs: 5 * MINUTE, countSuccesses: false },
 
   /**
-   * Registration. Five per hour per address.
-   *
-   * This is the mitigation for the one enumeration surface the API knowingly
-   * keeps: registration answers "that email is taken", which is an oracle. Five
-   * an hour makes enumerating a customer list impractical while leaving room
-   * for a company signing several staff up in one sitting.
-   */
-  register: { name: 'register', limit: 5, windowMs: 60 * MINUTE, countSuccesses: true },
-
-  /**
    * Refresh. Thirty per five minutes.
    *
    * A healthy client refreshes roughly once per access-token lifetime — four an

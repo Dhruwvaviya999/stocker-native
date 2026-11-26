@@ -494,7 +494,7 @@ and `limit` is capped at 100. See
 ## Development seed
 
 ```bash
-pnpm --filter @stocker/api seed:inventory -- <company-slug>
+pnpm --filter @stocker/api seed:inventory -- <company-code>
 ```
 
 Stocks the company's existing variants at both locations through the real

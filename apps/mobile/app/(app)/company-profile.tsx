@@ -50,8 +50,8 @@ function InfoRow({ label, value, divided }: InfoRowProps) {
 /**
  * Company settings.
  *
- * Only the name is editable. The slug is the company's stable identifier —
- * changing it would break every reference held elsewhere for no real benefit —
+ * Only the name is editable. The company code is what every member types to
+ * sign in — changing it would lock them all out at once —
  * and activation is a platform decision rather than one a company's own
  * administrator should be able to take by accident. Both are shown read-only so
  * the screen still answers "what is this company?".
@@ -92,7 +92,8 @@ export default function CompanyProfileScreen() {
 
       <View className="gap-6 pb-6">
         <Card variant="outlined" padding="none" className="overflow-hidden">
-          <InfoRow label="Identifier" value={activeCompany.company.slug} divided={false} />
+          <InfoRow label="Company code" value={activeCompany.company.code} divided={false} />
+          <InfoRow label="Your username" value={activeCompany.username} divided />
           <InfoRow label="Your role" value={COMPANY_ROLE_LABEL[activeCompany.role]} divided />
           <InfoRow
             label="Status"

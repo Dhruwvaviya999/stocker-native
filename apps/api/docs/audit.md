@@ -315,8 +315,8 @@ Enforced by a normalised denylist in `sanitiseMetadata` — `passwordHash`,
 `password_hash` and `PASSWORD-HASH` are the same key — and asserted twice:
 `audit-logic.spec.ts` proves the sanitiser drops nineteen spellings, and
 `audit.e2e.spec.ts` sweeps every document in the collection after a full
-workflow, using the very password that was posted to `/auth/register` in the
-same suite as the sharpest probe.
+workflow, using the very password the suite created its users with as the
+sharpest probe.
 
 When an audit write fails, the log line carries the request id, the action and
 the target type. **Not the summary and not the metadata** — the failure of an

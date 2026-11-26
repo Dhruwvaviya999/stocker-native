@@ -324,7 +324,8 @@ function signedIn(permissions: readonly string[]): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Stocker Dev', slug: 'stocker-dev', isActive: true },
+        company: { id: 'company-a', name: 'Stocker Dev', code: 'STOCKERDEV', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,

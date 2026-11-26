@@ -272,7 +272,7 @@ in `apiClient` and again in the session bridge — because the losers of that ra
 would present an already-rotated refresh token and be signed out.
 
 A replayed request is marked, so a second 401 on the replay cannot start a
-refresh loop. `/auth/login`, `/auth/register`, `/auth/refresh` and
+refresh loop. `/auth/login`, `/auth/platform/login`, `/auth/refresh` and
 `/auth/logout` never trigger a refresh at all.
 
 ### A network failure is not a session failure

@@ -1,7 +1,7 @@
 /**
  * Fills one company's catalog with realistic sample data.
  *
- *   pnpm --filter @stocker/api seed:catalog -- stocker-dev
+ *   pnpm --filter @stocker/api seed:catalog -- STEP
  *
  * Runs through the real services, so everything it creates obeys the same
  * validation, uniqueness and tenant rules a request would — a seed that wrote
@@ -143,12 +143,12 @@ async function main(): Promise<void> {
   if (!assertSafeScriptEnvironment(logger, 'Seeding catalog data')) {
     process.exit(1);
   }
-  const slug = parseArgs(process.argv);
+  const code = parseArgs(process.argv);
 
-  if (slug === null) {
+  if (code === null) {
     logger.error(
-      'Usage: pnpm --filter @stocker/api seed:catalog -- <company-slug>\n' +
-        'Find the slug in the app under Settings > Company, or in the companies collection.',
+      'Usage: pnpm --filter @stocker/api seed:catalog -- <company-code>\n' +
+        'Find the code in the app under Settings > Company, or in the companies collection.',
     );
     process.exit(1);
   }
@@ -168,9 +168,9 @@ async function main(): Promise<void> {
     const brandsService = app.get(BrandsService);
     const productsService = app.get(ProductsService);
 
-    const company = await companyModel.findOne({ slug: slug.toLowerCase() }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -191,7 +191,7 @@ async function main(): Promise<void> {
      */
     const context: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
 
@@ -206,7 +206,7 @@ async function main(): Promise<void> {
      */
     const seedActor = null;
 
-    logger.log(`Seeding the catalog for "${company.name}" (${company.slug})`);
+    logger.log(`Seeding the catalog for "${company.name}" (${company.code})`);
 
     const categoryIds = new Map<string, string>();
     for (const name of CATEGORIES) {

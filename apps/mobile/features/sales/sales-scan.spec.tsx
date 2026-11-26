@@ -346,7 +346,8 @@ function signedIn(): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,

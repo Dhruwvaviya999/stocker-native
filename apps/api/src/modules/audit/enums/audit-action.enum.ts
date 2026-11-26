@@ -36,6 +36,7 @@ export enum AuditAction {
   MEMBER_DEACTIVATED = 'MEMBER_DEACTIVATED',
   MEMBER_REACTIVATED = 'MEMBER_REACTIVATED',
   MEMBER_REMOVED = 'MEMBER_REMOVED',
+  MEMBER_PASSWORD_RESET = 'MEMBER_PASSWORD_RESET',
 
   /* --- Catalog ----------------------------------------------------------- */
   CATEGORY_CREATED = 'CATEGORY_CREATED',
@@ -128,6 +129,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   [AuditAction.MEMBER_DEACTIVATED]: 'Member deactivated',
   [AuditAction.MEMBER_REACTIVATED]: 'Member reactivated',
   [AuditAction.MEMBER_REMOVED]: 'Member removed',
+  [AuditAction.MEMBER_PASSWORD_RESET]: 'Member password reset',
 
   [AuditAction.CATEGORY_CREATED]: 'Category created',
   [AuditAction.CATEGORY_UPDATED]: 'Category updated',

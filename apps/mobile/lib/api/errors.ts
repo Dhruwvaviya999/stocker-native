@@ -171,12 +171,14 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   RATE_LIMITED: 'Too many requests. Please wait a moment and try again.',
   INTERNAL_SERVER_ERROR: 'Something went wrong on our end. Please try again shortly.',
   SERVICE_UNAVAILABLE: 'The service is temporarily unavailable. Please try again shortly.',
-  AUTH_INVALID_CREDENTIALS: 'That email or password is incorrect.',
+  AUTH_INVALID_CREDENTIALS: 'Incorrect username or password.',
   AUTH_UNAUTHORIZED: 'Your session has expired. Please sign in again.',
   AUTH_TOKEN_EXPIRED: 'Your session has expired. Please sign in again.',
   AUTH_REFRESH_INVALID: 'Your session has expired. Please sign in again.',
-  AUTH_ACCOUNT_DISABLED: 'This account has been disabled. Contact your administrator.',
+  AUTH_ACCOUNT_DISABLED: 'Your account has been deactivated. Ask your administrator.',
   AUTH_EMAIL_EXISTS: 'An account with that email already exists.',
+  AUTH_COMPANY_NOT_FOUND: "We couldn't find a company with that code.",
+  AUTH_COMPANY_INACTIVE: "This company's account is suspended. Contact support.",
 
   // All three "cannot see this company" cases share one message, because the
   // server deliberately does not distinguish them — telling them apart would
@@ -184,7 +186,7 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   COMPANY_NOT_FOUND: "We couldn't find that company.",
   COMPANY_INACTIVE: 'That company is no longer active.',
   COMPANY_ACCESS_DENIED: "You don't have access to that company.",
-  COMPANY_SLUG_EXISTS: 'That company address is already taken.',
+  COMPANY_CODE_EXISTS: 'That company code is already taken.',
   MEMBERSHIP_NOT_FOUND: "We couldn't find that member.",
   MEMBERSHIP_INACTIVE: "That member's access has been removed.",
   MEMBERSHIP_ALREADY_EXISTS: 'That person is already a member of this company.',

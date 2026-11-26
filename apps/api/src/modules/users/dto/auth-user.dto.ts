@@ -17,7 +17,8 @@ import type { UserDocument } from '../schemas/user.schema';
 export interface AuthUser {
   id: string;
   name: string;
-  email: string;
+  /** Optional: company users created by an administrator may have none. */
+  email: string | null;
   /** Platform authority only. Company authority lives on the membership. */
   globalRole: GlobalRole;
   isActive: boolean;
@@ -34,7 +35,7 @@ export function toAuthUser(user: UserDocument): AuthUser {
   return {
     id: user._id.toString(),
     name: user.name,
-    email: user.email,
+    email: user.email ?? null,
     globalRole: user.globalRole,
     isActive: user.isActive,
   };

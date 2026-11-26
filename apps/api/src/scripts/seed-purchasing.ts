@@ -1,7 +1,7 @@
 /**
  * Fills one company's purchasing data with realistic sample records.
  *
- *   pnpm --filter @stocker/api seed:purchasing -- stocker-dev
+ *   pnpm --filter @stocker/api seed:purchasing -- STEP
  *
  * Runs through the real services, so everything it creates obeys the same
  * validation, state machine and tenant rules a request would — and the receipts
@@ -110,12 +110,12 @@ async function main(): Promise<void> {
   if (!assertSafeScriptEnvironment(logger, 'Seeding purchasing data')) {
     process.exit(1);
   }
-  const slug = parseArgs(process.argv);
+  const code = parseArgs(process.argv);
 
-  if (slug === null) {
+  if (code === null) {
     logger.error(
-      'Usage: pnpm --filter @stocker/api seed:purchasing -- <company-slug>\n' +
-        'Seed the catalog first: pnpm --filter @stocker/api seed:catalog -- <company-slug>',
+      'Usage: pnpm --filter @stocker/api seed:purchasing -- <company-code>\n' +
+        'Seed the catalog first: pnpm --filter @stocker/api seed:catalog -- <company-code>',
     );
     process.exit(1);
   }
@@ -154,9 +154,9 @@ async function main(): Promise<void> {
       process.exit(1);
     }
 
-    const company = await companyModel.findOne({ slug: slug.toLowerCase() }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -204,19 +204,19 @@ async function main(): Promise<void> {
     if (variants.length < 5) {
       logger.error(
         `"${company.name}" has ${String(variants.length)} active variant(s); at least 5 are needed. ` +
-          `Run: pnpm --filter @stocker/api seed:catalog -- ${company.slug}`,
+          `Run: pnpm --filter @stocker/api seed:catalog -- ${company.code}`,
       );
       process.exit(1);
     }
 
     const context: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
     const actor = toAuthUser(actorDoc);
 
-    logger.log(`Seeding purchasing for "${company.name}" (${company.slug}) as ${actor.email}`);
+    logger.log(`Seeding purchasing for "${company.name}" (${company.code}) as ${adminMembership.username}`);
 
     const supplierIds: string[] = [];
     for (const seed of SUPPLIERS) {

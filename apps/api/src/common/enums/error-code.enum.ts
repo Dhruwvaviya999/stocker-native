@@ -29,6 +29,15 @@ export enum ErrorCode {
   AUTH_REFRESH_INVALID = 'AUTH_REFRESH_INVALID',
   AUTH_ACCOUNT_DISABLED = 'AUTH_ACCOUNT_DISABLED',
   AUTH_EMAIL_EXISTS = 'AUTH_EMAIL_EXISTS',
+  /**
+   * Company login (company code + username + password). The company checks are
+   * reported before credentials on purpose: a company code is printed on the
+   * shop's own paperwork and is not a secret, so naming a mistyped code is
+   * worth more to a real user than hiding it is worth against an attacker.
+   * Unknown username and wrong password still share AUTH_INVALID_CREDENTIALS.
+   */
+  AUTH_COMPANY_NOT_FOUND = 'AUTH_COMPANY_NOT_FOUND',
+  AUTH_COMPANY_INACTIVE = 'AUTH_COMPANY_INACTIVE',
 
   /**
    * Tenancy and authorisation.
@@ -45,7 +54,7 @@ export enum ErrorCode {
   COMPANY_NOT_FOUND = 'COMPANY_NOT_FOUND',
   COMPANY_INACTIVE = 'COMPANY_INACTIVE',
   COMPANY_ACCESS_DENIED = 'COMPANY_ACCESS_DENIED',
-  COMPANY_SLUG_EXISTS = 'COMPANY_SLUG_EXISTS',
+  COMPANY_CODE_EXISTS = 'COMPANY_CODE_EXISTS',
   MEMBERSHIP_NOT_FOUND = 'MEMBERSHIP_NOT_FOUND',
   MEMBERSHIP_INACTIVE = 'MEMBERSHIP_INACTIVE',
   MEMBERSHIP_ALREADY_EXISTS = 'MEMBERSHIP_ALREADY_EXISTS',

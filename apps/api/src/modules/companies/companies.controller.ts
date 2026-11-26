@@ -8,14 +8,17 @@ import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import { CompaniesService } from './companies.service';
-import type {
-  CompanyMemberView,
-  CompanyMembershipView,
-  CompanyView,
+import {
+  type CompanyMemberView,
+  type CompanyMembershipView,
+  type CompanyView,
+  type CreatedCompanyView,
+  toCompanyView,
 } from './dto/company-response.dto';
 import {
-  AddMemberDto,
   CreateCompanyDto,
+  CreateMemberDto,
+  ResetMemberPasswordDto,
   UpdateCompanyDto,
   UpdateMemberDto,
 } from './dto/company-request.dto';
@@ -36,11 +39,10 @@ export class CompaniesController {
   constructor(private readonly companiesService: CompaniesService) {}
 
   /**
-   * Creates a company and installs its first ADMIN in one operation.
+   * Creates a company and its first ADMIN (`admin01`) in one operation.
    *
-   * SUPER_ADMIN only. Deliberately not self-service: section 14 rules out
-   * letting an ordinary account create tenants, and an open endpoint here would
-   * let anyone who can register mint companies at will.
+   * SUPER_ADMIN only. There is no self-service sign-up: tenants are onboarded
+   * by the platform.
    */
   @RequirePermissions('platform:company_create')
   @Post()
@@ -48,7 +50,7 @@ export class CompaniesController {
   create(
     @CurrentUser() user: AuthUser,
     @Body() dto: CreateCompanyDto,
-  ): Promise<CompanyMembershipView> {
+  ): Promise<CreatedCompanyView> {
     return this.companiesService.create(user, dto);
   }
 
@@ -92,13 +94,7 @@ export class CompanyScopedController {
   @RequirePermissions('company:read')
   @Get()
   async get(@CurrentCompany() company: CompanyContext): Promise<CompanyView> {
-    const document = await this.companiesService.findByIdOrThrow(company.id);
-    return {
-      id: document._id.toString(),
-      name: document.name,
-      slug: document.slug,
-      isActive: document.isActive,
-    };
+    return toCompanyView(await this.companiesService.findByIdOrThrow(company.id));
   }
 
   @RequirePermissions('company:update')
@@ -119,15 +115,29 @@ export class CompanyScopedController {
     return this.membershipsService.list(company);
   }
 
+  /** Creates a user in this company; the response carries the generated username. */
   @RequirePermissions('company:manage_users')
   @Post('members')
   @HttpCode(HttpStatus.CREATED)
-  addMember(
+  createMember(
     @CurrentCompany() company: CompanyContext,
     @CurrentUser() user: AuthUser,
-    @Body() dto: AddMemberDto,
+    @Body() dto: CreateMemberDto,
   ): Promise<CompanyMemberView> {
-    return this.membershipsService.add(company, user, dto);
+    return this.membershipsService.create(company, user, dto);
+  }
+
+  @RequirePermissions('company:manage_users')
+  @Post('members/:membershipId/password')
+  @HttpCode(HttpStatus.OK)
+  async resetMemberPassword(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Param('membershipId') membershipId: string,
+    @Body() dto: ResetMemberPasswordDto,
+  ): Promise<null> {
+    await this.membershipsService.resetPassword(company, user, membershipId, dto);
+    return null;
   }
 
   @RequirePermissions('company:manage_users')

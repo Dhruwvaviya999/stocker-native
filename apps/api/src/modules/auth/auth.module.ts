@@ -10,7 +10,6 @@ import { UsersModule } from '@/modules/users/users.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-import { PasswordService } from './password.service';
 import { RefreshToken, RefreshTokenSchema } from './schemas/refresh-token.schema';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { TokenService } from './token.service';
@@ -34,7 +33,6 @@ import { TokenService } from './token.service';
   providers: [
     AuthService,
     TokenService,
-    PasswordService,
     JwtStrategy,
     // Global: every route in the application is authenticated unless it is
     // marked `@Public()`. Nest hoists APP_GUARD providers out of this module,

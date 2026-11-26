@@ -1,11 +1,12 @@
 import { type INestApplication, RequestMethod } from '@nestjs/common';
-import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import type { Connection } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
 import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
+import { createTestSuperAdmin, createTestUser } from '@/testing/test-identity';
 
 /**
  * The security suite (sections 59 and 92).
@@ -41,8 +42,8 @@ function applyTestEnvironment(): void {
   /*
    * ON, unlike every other suite.
    *
-   * The other e2e files switch the limiter off because they register dozens of
-   * accounts from one address. This one is where the shipped limits are proved,
+   * The other e2e files switch the limiter off because they sign dozens of
+   * accounts in from one address. This one is where the shipped limits are proved,
    * so it runs with the real thing — which is also why every fixture below is
    * created ONCE in `beforeAll` rather than per test.
    */
@@ -94,6 +95,9 @@ interface Actor {
   userId: string;
   accessToken: string;
   refreshToken: string;
+  /** Company login identity; empty for an account that belongs to no company. */
+  companyCode: string;
+  username: string;
 }
 
 interface Tenant {
@@ -131,60 +135,67 @@ describe('security (e2e)', () => {
     await connection.dropDatabase();
 
     /*
-     * Registration is limited to five per hour per address and this suite needs
-     * seven accounts, so the fixtures are created with the limiter's own store
-     * cleared between them. That is not cheating the test: the limiter is
-     * asserted directly in its own describe block below, against the real
-     * counters, and clearing here keeps that assertion honest by making sure
-     * nothing else has already spent the budget.
+     * Login is limited too, so the limiter's store is cleared before each
+     * fixture sign-in. That is not cheating the test: the limiter is asserted
+     * directly in its own describe block below, against the real counters, and
+     * clearing here keeps that assertion honest.
      */
     const { RateLimitStore } = await import('@/common');
     const store = app.get(RateLimitStore);
 
-    const registerActor = async (email: string): Promise<Actor> => {
+    const loginActor = async (companyCode: string, username: string): Promise<Actor> => {
       store.clear();
       const response = await request(server)
-        .post(ROUTES.register)
-        .send({ name: email, email, password: PASSWORD });
-      expect(response.status).toBe(201);
+        .post(ROUTES.login)
+        .send({ companyCode, username, password: PASSWORD });
+      expect(response.status).toBe(200);
 
       const data = successData(response.body);
-      if (!isRecord(data) || !isRecord(data['user'])) throw new Error('bad register payload');
+      if (!isRecord(data) || !isRecord(data['user'])) throw new Error('bad login payload');
       return {
-        email,
+        email: String(data['user']['email']),
         userId: String(data['user']['id']),
         accessToken: String(data['accessToken']),
         refreshToken: String(data['refreshToken']),
+        companyCode,
+        username,
       };
     };
 
-    const userModel = app.get<Model<{ globalRole: string }>>(getModelToken('User'));
+    // No endpoint grants SUPER_ADMIN — that is asserted below. Production uses
+    // `pnpm grant:super-admin`; the fixture writes the account directly.
+    const root = await createTestSuperAdmin(app);
 
     const buildTenant = async (prefix: string): Promise<Tenant> => {
-      const root = await registerActor(`${prefix}.root@example.com`);
-      // No endpoint grants SUPER_ADMIN — that is asserted below. Production
-      // uses `pnpm grant:super-admin`, which performs this same write.
-      await userModel.updateOne({ _id: root.userId }, { $set: { globalRole: 'SUPER_ADMIN' } }).exec();
-
-      const admin = await registerActor(`${prefix}.admin@example.com`);
-      const staff = await registerActor(`${prefix}.staff@example.com`);
-
+      const companyCode = prefix.toUpperCase();
       const created = await request(server)
         .post(ROUTES.companies)
-        .set('Authorization', `Bearer ${root.accessToken}`)
-        .send({ name: `${prefix} Trading`, adminEmail: admin.email });
+        .set('Authorization', `Bearer ${root.token}`)
+        .send({
+          name: `${prefix} Trading`,
+          code: companyCode,
+          admin: { name: `${prefix} admin`, password: PASSWORD, email: `${prefix}.admin@example.com` },
+        });
       expect(created.status).toBe(201);
       const companyId = String((successData(created.body) as Record<string, Record<string, unknown>>)['company']['id']);
+      const admin = await loginActor(companyCode, 'admin01');
 
       const asAdmin = (method: 'get' | 'post' | 'patch', path: string) =>
         request(server)[method](path)
           .set('Authorization', `Bearer ${admin.accessToken}`)
           .set('X-Company-Id', companyId);
 
-      await asAdmin('post', `${ROUTES.companies}/${companyId}/members`).send({
-        email: staff.email,
+      const addedStaff = await asAdmin('post', `${ROUTES.companies}/${companyId}/members`).send({
+        name: `${prefix} staff`,
         role: 'STAFF',
+        password: PASSWORD,
+        email: `${prefix}.staff@example.com`,
       });
+      expect(addedStaff.status).toBe(201);
+      const staff = await loginActor(
+        companyCode,
+        String((successData(addedStaff.body) as Record<string, unknown>)['username']),
+      );
 
       const category = await asAdmin('post', ROUTES.categories).send({ name: `${prefix} Shoes` });
       const brand = await asAdmin('post', ROUTES.brands).send({ name: `${prefix} Brand` });
@@ -218,7 +229,19 @@ describe('security (e2e)', () => {
 
     alpha = await buildTenant('alpha');
     beta = await buildTenant('beta');
-    outsider = await registerActor('outsider@example.com');
+    const outsiderUser = await createTestUser(app, {
+      name: 'Outsider',
+      email: 'outsider@example.com',
+      password: PASSWORD,
+    });
+    outsider = {
+      email: outsiderUser.email,
+      userId: outsiderUser.userId,
+      accessToken: outsiderUser.token,
+      refreshToken: '',
+      companyCode: '',
+      username: '',
+    };
 
     store.clear();
   }, 120_000);
@@ -284,15 +307,8 @@ describe('security (e2e)', () => {
     });
 
     it('refuses a token for a user that no longer exists', async () => {
-      const ghost = await request(server)
-        .post(ROUTES.register)
-        .send({ name: 'Ghost', email: 'ghost@example.com', password: PASSWORD });
-      // Registration may be throttled by an earlier test; either way the point
-      // below is about deletion, so skip when the account could not be made.
-      if (ghost.status !== 201) return;
-
-      const data = successData(ghost.body) as Record<string, Record<string, unknown>>;
-      const token = String(data['accessToken']);
+      const ghost = await createTestUser(app, { name: 'Ghost', email: 'ghost@example.com' });
+      const token = ghost.token;
       await connection.collection('users').deleteOne({ email: 'ghost@example.com' });
 
       const response = await request(server)
@@ -399,13 +415,23 @@ describe('security (e2e)', () => {
   /* ---------------------------------------------------------------------- */
 
   describe('privilege escalation', () => {
-    it('ignores a globalRole supplied at registration', async () => {
+    it('has no public registration endpoint', async () => {
       const response = await request(server).post(ROUTES.register).send({
         name: 'Climber',
         email: 'climber@example.com',
         password: PASSWORD,
-        globalRole: 'SUPER_ADMIN',
       });
+
+      expect(response.status).toBe(404);
+    });
+
+    it('ignores a globalRole smuggled into member creation', async () => {
+      const response = await as(
+        'post',
+        `${ROUTES.companies}/${alpha.companyId}/members`,
+        alpha.admin,
+        alpha.companyId,
+      ).send({ name: 'Climber', role: 'STAFF', password: PASSWORD, globalRole: 'SUPER_ADMIN' });
 
       // `forbidNonWhitelisted` rejects the unknown property outright, which is
       // the stronger answer — the field never reaches a service at all.
@@ -742,7 +768,7 @@ describe('security (e2e)', () => {
   describe('rate limiting', () => {
     it('throttles repeated failed logins and returns 429 with Retry-After', async () => {
       const attempt = () =>
-        request(server).post(ROUTES.login).send({ email: alpha.admin.email, password: 'wrong-one' });
+        request(server).post(ROUTES.login).send({ companyCode: alpha.admin.companyCode, username: alpha.admin.username, password: 'wrong-one' });
 
       let throttled: request.Response | undefined;
       for (let i = 0; i < 15; i += 1) {
@@ -762,10 +788,10 @@ describe('security (e2e)', () => {
     it('says nothing about the account in a throttled response', async () => {
       const response = await request(server)
         .post(ROUTES.login)
-        .send({ email: 'nobody-at-all@example.com', password: 'wrong' });
+        .send({ companyCode: alpha.admin.companyCode, username: 'nobody-at-all', password: 'wrong' });
 
       const body = JSON.stringify(response.body);
-      expect(body).not.toContain('nobody-at-all@example.com');
+      expect(body).not.toContain('nobody-at-all');
       expect(body).not.toMatch(/exists|unknown account|no such user/i);
     });
 
@@ -777,14 +803,14 @@ describe('security (e2e)', () => {
       for (let i = 0; i < 9; i += 1) {
         const response = await request(server)
           .post(ROUTES.login)
-          .send({ email: alpha.admin.email, password: PASSWORD });
+          .send({ companyCode: alpha.admin.companyCode, username: alpha.admin.username, password: PASSWORD });
         expect(response.status).toBe(200);
       }
 
       // Nine successes have cost nothing, so a tenth still gets through.
       const tenth = await request(server)
         .post(ROUTES.login)
-        .send({ email: alpha.admin.email, password: PASSWORD });
+        .send({ companyCode: alpha.admin.companyCode, username: alpha.admin.username, password: PASSWORD });
       expect(tenth.status).toBe(200);
 
       store.clear();
@@ -810,7 +836,7 @@ describe('security (e2e)', () => {
 
       const login = await request(server)
         .post(ROUTES.login)
-        .send({ email: alpha.staff.email, password: PASSWORD });
+        .send({ companyCode: alpha.staff.companyCode, username: alpha.staff.username, password: PASSWORD });
       expect(login.status).toBe(200);
       const first = String((successData(login.body) as Record<string, unknown>)['refreshToken']);
 
@@ -835,7 +861,7 @@ describe('security (e2e)', () => {
 
       const login = await request(server)
         .post(ROUTES.login)
-        .send({ email: beta.staff.email, password: PASSWORD });
+        .send({ companyCode: beta.staff.companyCode, username: beta.staff.username, password: PASSWORD });
       const token = String((successData(login.body) as Record<string, unknown>)['refreshToken']);
 
       await request(server).post(ROUTES.logout).send({ refreshToken: token }).expect(200);

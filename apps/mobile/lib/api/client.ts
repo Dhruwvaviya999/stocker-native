@@ -152,7 +152,12 @@ interface RetryableRequestConfig extends InternalAxiosRequestConfig {
  * Endpoints that must never trigger a refresh. A 401 from `/auth/login` means
  * "wrong password", not "expired token" — refreshing on it would loop.
  */
-const AUTH_ENDPOINT_PATHS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+const AUTH_ENDPOINT_PATHS = [
+  '/auth/login',
+  '/auth/platform/login',
+  '/auth/refresh',
+  '/auth/logout',
+];
 
 function isAuthEndpointRequest(config: InternalAxiosRequestConfig): boolean {
   const url = config.url;

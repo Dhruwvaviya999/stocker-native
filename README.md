@@ -13,7 +13,7 @@ including the places where the code does not follow them yet.
 
 | Area              | API (`apps/api/src/modules`)                                                                                                        | Mobile (`apps/mobile`)                                            |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| **Auth**          | Register, login, refresh (rotated, replay-checked), logout, `me`. Separate HS256 keys for access and refresh tokens. Rate limits.   | Login and register screens, tokens in SecureStore                 |
+| **Auth**          | Company login (code + username + password), platform admin login, refresh (rotated, replay-checked), logout, `me`. No public sign-up. Rate limits. | Login and register screens, tokens in SecureStore                 |
 | **Companies**     | Companies (created by `SUPER_ADMIN`), memberships with `ADMIN` / `MANAGER` / `STAFF` roles, per-request company context             | Company picker, members, company profile                          |
 | **Authorization** | `authz` guards and permission decorators; every company-owned query scoped by `company`                                             | Screens and actions gated by role                                 |
 | **Catalog**       | Brands, categories, products (article no., prices, images), variants (size, color, SKU, barcode)                                    | Product list and detail, brands, categories                       |
@@ -134,30 +134,48 @@ curl http://localhost:3000/health
 
 All other routes are under `/api/v1`. Company-scoped routes need an `X-Company-Id` header.
 
-### First run: a super admin and a company
-
-Nobody can create companies until a `SUPER_ADMIN` exists, and that role can't be granted
-over the API. In development:
+### First run: Step Enterprise
 
 ```bash
-# 1. register an account in the app (or POST /api/v1/auth/register)
-
-# 2. make it the platform super admin
-pnpm --filter @stocker/api grant:super-admin -- you@example.com
-
-# 3. or skip straight to a company with that account as ADMIN
-pnpm --filter @stocker/api seed:dev-company -- you@example.com "Step Enterprise"
+pnpm --filter @stocker/api seed:dev-company
 ```
 
-Optional sample data, in order (each takes the company slug printed by step 3):
+Creates company **STEP** ("Step Enterprise") with users `admin01`, `manager01` and `staff01`,
+all with the development password `StepDev2026` (override with `STOCKER_SEED_PASSWORD`). Sign in
+on the app with company code `STEP`, a username and that password.
+
+Optional sample data, in order:
 
 ```bash
-pnpm --filter @stocker/api seed:catalog    -- <slug>
-pnpm --filter @stocker/api seed:inventory  -- <slug>
-pnpm --filter @stocker/api seed:purchasing -- <slug>
-pnpm --filter @stocker/api seed:sales      -- <slug>
-pnpm --filter @stocker/api seed:analytics  -- <slug>
+pnpm --filter @stocker/api seed:catalog    -- STEP
+pnpm --filter @stocker/api seed:inventory  -- STEP
+pnpm --filter @stocker/api seed:purchasing -- STEP
+pnpm --filter @stocker/api seed:sales      -- STEP
+pnpm --filter @stocker/api seed:analytics  -- STEP
 ```
+
+### Platform admin
+
+There is no public sign-up. Companies (with their first `admin01`) are created by a
+`SUPER_ADMIN`, and the first one is created from the shell:
+
+```bash
+pnpm --filter @stocker/api grant:super-admin -- platformadmin
+```
+
+That prints a generated password once (or uses `STOCKER_SUPER_ADMIN_PASSWORD`). Sign in via
+**Platform admin login** in the app.
+
+### Upgrading an existing database
+
+Companies used to have a `slug` and users signed in by email. Convert once:
+
+```bash
+pnpm --filter @stocker/api migrate:company-identity
+```
+
+It turns slugs into codes (printed — tell each company theirs), gives every membership a
+`<role><NN>` username, and makes the email index partial.
 
 Scripts refuse to run when `NODE_ENV=production` unless explicitly overridden.
 

@@ -268,8 +268,7 @@ Opt-in per route, never global.
 
 | route | limit | window | counts |
 | --- | --- | --- | --- |
-| `POST /auth/login` | 10 | 5 min | **failures only** |
-| `POST /auth/register` | 5 | 60 min | all |
+| `POST /auth/login`, `POST /auth/platform/login` (shared bucket) | 10 | 5 min | **failures only** |
 | `POST /auth/refresh` | 30 | 5 min | all |
 | `GET /products/barcode/:code` | 200 | 1 min | all |
 
@@ -300,7 +299,7 @@ Memory is bounded: a fixed window (not sliding — a sliding window needs an
 unbounded timestamp list per key, which is the exhaustion problem a limiter is
 meant to prevent), a 10,000-key ceiling, and an amortised sweep.
 
-`RATE_LIMIT_ENABLED=false` exists so the e2e suites can register freely. **The
+`RATE_LIMIT_ENABLED=false` exists so the e2e suites can sign in freely. **The
 API refuses to start with it disabled when `NODE_ENV=production`.**
 
 ---
@@ -455,12 +454,12 @@ it.
 
 Each of these is a real gap, stated rather than papered over.
 
-1. **Registration reveals whether an email is registered.** `POST /auth/register`
-   answers "an account with this email already exists". The alternative — accept
-   silently and send a verification email — needs email infrastructure this
-   application does not have, and a vague answer would leave a real user unable
-   to tell a typo from a duplicate. Mitigated by the 5-per-hour limit, which
-   makes walking a customer list impractical. **Sign-in is not an oracle.**
+1. **Company login reveals whether a company code exists.** It answers
+   `AUTH_COMPANY_NOT_FOUND` / `AUTH_COMPANY_INACTIVE` before checking
+   credentials, because a company code is printed on the shop's own paperwork
+   and a clear "wrong code" is worth more to real users. Usernames are not
+   revealed: unknown username and wrong password share one answer and one
+   bcrypt cost. There is no registration endpoint any more.
 2. **The rate limiter is single-instance.** See §7.
 3. **`trust proxy` is not configured**, so behind a reverse proxy every caller
    currently counts as the proxy and the limit becomes global rather than per

@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { PasswordService } from '@/modules/auth/password.service';
+
 import { User, UserSchema } from './schemas/user.schema';
 import { UsersService } from './users.service';
 
@@ -14,7 +16,10 @@ import { UsersService } from './users.service';
  */
 @Module({
   imports: [MongooseModule.forFeature([{ name: User.name, schema: UserSchema }])],
-  providers: [UsersService],
-  exports: [UsersService, MongooseModule],
+  // PasswordService is provided HERE (its file stays with the auth code) so the
+  // companies module can hash passwords for the users it creates without
+  // importing AuthModule, which already imports CompaniesModule.
+  providers: [UsersService, PasswordService],
+  exports: [UsersService, PasswordService, MongooseModule],
 })
 export class UsersModule {}

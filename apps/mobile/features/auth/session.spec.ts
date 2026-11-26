@@ -38,7 +38,8 @@ const USER: AuthUser = {
 
 function membership(id: string, name: string, role: 'ADMIN' | 'MANAGER' | 'STAFF') {
   return {
-    company: { id, name, slug: name.toLowerCase(), isActive: true },
+    company: { id, name, code: name.toUpperCase().replace(/[^A-Z0-9]/g, ''), isActive: true },
+    username: 'user01',
     membershipId: `m-${id}`,
     role,
     isActive: true,

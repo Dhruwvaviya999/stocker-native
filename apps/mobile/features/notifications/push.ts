@@ -30,7 +30,7 @@
  * `describeToken` exists for the one case where a log line genuinely helps.
  */
 
-import Constants from 'expo-constants';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Platform } from 'react-native';
 
 import { createLogger } from '@/lib/logger';
@@ -89,6 +89,22 @@ function projectId(): string | null {
 }
 
 /**
+ * True inside the Expo Go app on Android.
+ *
+ * Expo Go dropped Android remote push in SDK 53, and merely EVALUATING the
+ * `expo-notifications` module there prints a red "removed from Expo Go" error.
+ * So on that one combination the module is never loaded and push reports
+ * itself as unavailable. A development build (`expo run:android`, EAS) is
+ * unaffected and gets full push.
+ */
+export function isExpoGoOnAndroid(): boolean {
+  return (
+    Platform.OS === 'android' &&
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient
+  );
+}
+
+/**
  * Loads `expo-notifications` lazily.
  *
  * ============ WHY THIS IS NOT A TOP-LEVEL IMPORT ============
@@ -104,7 +120,10 @@ function projectId(): string | null {
  * "the app does not start".
  * ============================================================
  */
-async function loadNotifications(): Promise<typeof import('expo-notifications') | null> {
+export async function loadNotifications(): Promise<typeof import('expo-notifications') | null> {
+  if (isExpoGoOnAndroid()) {
+    return null;
+  }
   try {
     return await import('expo-notifications');
   } catch {

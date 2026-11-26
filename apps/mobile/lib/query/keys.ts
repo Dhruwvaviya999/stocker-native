@@ -39,6 +39,8 @@ const companyRoot = ['companies'] as const;
 export const companyKeys = {
   all: companyRoot,
   members: (companyId: string) => [...companyRoot, companyId, 'members'] as const,
+  /** Every company on the platform (SUPER_ADMIN). Not scoped to one company. */
+  platform: () => [...companyRoot, 'platform'] as const,
 } as const;
 
 const catalogRoot = ['catalog'] as const;

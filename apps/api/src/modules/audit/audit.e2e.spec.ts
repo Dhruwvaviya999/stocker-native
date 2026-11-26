@@ -34,6 +34,7 @@ import { dropTestDatabase, resolveTestDatabase } from '@/testing/test-database';
 import { AuditAction } from './enums/audit-action.enum';
 import { AuditActorType, AuditTargetType } from './enums/audit-target.enum';
 import { AuditLog, type AuditLogDocument } from './schemas/audit-log.schema';
+import { createTestCompany, createTestUser, type TestCompanyMember } from '@/testing/test-identity';
 
 const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_audit?replicaSet=rstest';
 const TEST_TARGET = resolveTestDatabase(DEFAULT_URI, 'AUDIT_TEST_MONGODB_URI');
@@ -58,7 +59,6 @@ const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -224,13 +224,8 @@ describe('Audit trail (e2e)', () => {
     emailCounter += 1;
     const email = `${label}.${String(emailCounter)}@audit.test`;
     const name = `Audit ${label}`;
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = asRecord(successData(response.body));
-    return { email, name, userId: str(asRecord(data['user']), 'id'), token: str(data, 'accessToken') };
+    const actor = await createTestUser(app, { name: name, email });
+    return { ...actor, name: name };
   }
 
   function authed(
@@ -245,33 +240,16 @@ describe('Audit trail (e2e)', () => {
 
   /** A company with three roles and one product, built through the real API. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     emailCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `Audit ${prefix} ${String(emailCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Audit ${prefix}-admin`,
+      memberNames: [`Audit ${prefix}-manager`, `Audit ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-    const companyId = str(asRecord(asRecord(successData(created.body))['company']), 'id');
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     const category = await authed('post', ROUTES.categories, admin, companyId).send({
       name: `Shoes ${prefix}`,
@@ -1128,7 +1106,7 @@ describe('Audit trail (e2e)', () => {
       // The SUPER_ADMIN who created it held no membership in it, so no role is
       // claimed — the initial ADMIN membership belongs to somebody else.
       expect(record.actorRole).toBeUndefined();
-      expect(record.actorName).toContain('created-root');
+      expect(record.actorName).toBe('Platform Root');
     });
   });
 
@@ -1902,7 +1880,7 @@ describe('Audit trail (e2e)', () => {
       );
 
       await service.record(
-        { id: tenant.companyId, slug: 'x', name: 'x' },
+        { id: tenant.companyId, code: 'X', name: 'x' },
         { id: tenant.admin.userId, name: 'X', email: 'x@x.test', globalRole: GlobalRole.MEMBER, isActive: true },
         {
           action: AuditAction.PRODUCT_UPDATED,

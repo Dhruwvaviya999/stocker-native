@@ -265,7 +265,7 @@ serves no query is pure write cost.
 ## Development data
 
 ```bash
-pnpm --filter @stocker/api seed:catalog -- <company-slug>
+pnpm --filter @stocker/api seed:catalog -- <company-code>
 ```
 
 Creates sample categories, brands, products and variants for one company. It

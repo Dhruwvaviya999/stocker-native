@@ -13,6 +13,7 @@ import {
 } from '@/features/companies';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompanyId, useCompanies } from '@/store/company-store';
 
 const CHECK_ICON_SIZE = 20;
@@ -55,7 +56,7 @@ function CompanyRow({ membership, selected, disabled, divided, onPress }: Compan
           {membership.company.name}
         </Text>
         <Text variant="caption" tone="subtle" numberOfLines={1}>
-          {membership.company.slug}
+          {membership.company.code} · {membership.username}
         </Text>
       </View>
 
@@ -82,6 +83,7 @@ export default function SelectCompanyScreen() {
   const select = useSelectCompany();
   const logout = useLogout();
   const colors = useThemeColors();
+  const user = useCurrentUser();
 
   const handleSelect = (companyId: string): void => {
     select.mutate(companyId, {
@@ -92,6 +94,30 @@ export default function SelectCompanyScreen() {
       },
     });
   };
+
+  // A platform admin belongs to no company by design — their work is the
+  // company list, not a company.
+  if (companies.length === 0 && user?.globalRole === 'SUPER_ADMIN') {
+    return (
+      <Screen padded edges={['top', 'bottom']}>
+        <EmptyState
+          icon="business-outline"
+          title="Platform admin"
+          description="You manage companies rather than working inside one."
+          actionLabel="Manage companies"
+          onAction={() => router.push('/platform-companies')}
+        />
+        <Button
+          label="Sign out"
+          variant="ghost"
+          fullWidth
+          loading={logout.isPending}
+          onPress={() => logout.mutate()}
+          accessibilityHint="Signs out and returns to the sign in screen"
+        />
+      </Screen>
+    );
+  }
 
   if (companies.length === 0) {
     return (
