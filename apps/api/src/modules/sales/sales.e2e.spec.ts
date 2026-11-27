@@ -1264,7 +1264,7 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
       expect(await quantityAt(tenant.companyId, tenant.variantIds[0]!, InventoryLocation.SHOP))
         .toBe(20);
 
-      const movements = await movementModel.find({ type: MovementType.RETURN }).exec();
+      const movements = await movementModel.find({ type: MovementType.SALES_RETURN }).exec();
       expect(movements.length).toBe(1);
       expect(movements[0]!.referenceType).toBe('SALE');
       expect(movements[0]!.referenceId?.toString()).toBe(sale.id);
@@ -1337,7 +1337,7 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
 
       expect(response.status).toBe(409);
       expect(errorCode(response.body)).toBe(ErrorCode.SALE_INVALID_STATUS);
-      expect(await movementModel.countDocuments({ type: MovementType.RETURN })).toBe(0);
+      expect(await movementModel.countDocuments({ type: MovementType.SALES_RETURN })).toBe(0);
     });
   });
 
@@ -1470,7 +1470,7 @@ describe('Sales: customers, orders, fulfilment and returns (e2e)', () => {
 
       expect(await quantityAt(tenant.companyId, tenant.variantIds[0]!, InventoryLocation.SHOP))
         .toBe(20);
-      expect(await movementModel.countDocuments({ type: MovementType.RETURN })).toBe(1);
+      expect(await movementModel.countDocuments({ type: MovementType.SALES_RETURN })).toBe(1);
     });
 
     it('scopes keys per company, so two tenants may use the same one', async () => {

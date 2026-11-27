@@ -26,7 +26,8 @@ export const MOVEMENT_TYPE_LABEL: Readonly<Record<MovementType, string>> = {
   TRANSFER_OUT: 'Transfer out',
   TRANSFER_IN: 'Transfer in',
   ADJUSTMENT: 'Adjustment',
-  RETURN: 'Return',
+  PURCHASE_RETURN: 'Purchase return',
+  SALES_RETURN: 'Sales return',
 };
 
 /**
@@ -39,7 +40,8 @@ export const MOVEMENT_TYPE_ICON = {
   TRANSFER_OUT: 'arrow-forward-circle',
   TRANSFER_IN: 'arrow-back-circle',
   ADJUSTMENT: 'construct',
-  RETURN: 'return-down-back',
+  PURCHASE_RETURN: 'return-up-forward',
+  SALES_RETURN: 'return-down-back',
 } as const satisfies Record<MovementType, string>;
 
 /**
@@ -53,10 +55,11 @@ export function movementDelta(movement: Pick<Movement, 'type' | 'quantity'>): nu
   switch (movement.type) {
     case 'PURCHASE':
     case 'TRANSFER_IN':
-    case 'RETURN':
+    case 'SALES_RETURN':
       return Math.abs(movement.quantity);
     case 'SALE':
     case 'TRANSFER_OUT':
+    case 'PURCHASE_RETURN':
       return -Math.abs(movement.quantity);
     case 'ADJUSTMENT':
       // Already signed by the server. Passed through UNCHANGED — recomputing it

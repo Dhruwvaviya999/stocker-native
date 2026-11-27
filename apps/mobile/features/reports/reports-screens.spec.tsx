@@ -256,11 +256,13 @@ function movementSummary() {
       { type: 'TRANSFER_OUT' as const, movements: 0, units: 0, netUnits: 0 },
       { type: 'TRANSFER_IN' as const, movements: 0, units: 0, netUnits: 0 },
       { type: 'ADJUSTMENT' as const, movements: 0, units: 0, netUnits: 0 },
-      { type: 'RETURN' as const, movements: 1, units: 4, netUnits: 4 },
+      { type: 'SALES_RETURN' as const, movements: 1, units: 4, netUnits: 4 },
+      { type: 'PURCHASE_RETURN' as const, movements: 1, units: 3, netUnits: -3 },
     ],
     unitsReceived: 256,
     unitsIssued: 10,
     unitsReturned: 4,
+    unitsReturnedToSupplier: 3,
     unitsTransferred: 0,
     netAdjustmentUnits: 0,
   };
@@ -271,7 +273,7 @@ function movementTrend() {
     period: PERIOD,
     bucket: 'DAY' as const,
     points: [
-      { bucketStart: new Date(2026, 7, 1).toISOString(), received: 256, issued: 10, returned: 4, adjusted: 0 },
+      { bucketStart: new Date(2026, 7, 1).toISOString(), received: 256, issued: 10, returned: 4, returnedToSupplier: 3, adjusted: 0 },
     ],
   };
 }
@@ -609,6 +611,16 @@ describe('InventoryReportScreen', () => {
     expect(await screen.findByText('On the shelves now')).toBeTruthy();
     expect(screen.getByText(/Not affected by the period below/)).toBeTruthy();
     expect(screen.getByText('What moved')).toBeTruthy();
+  });
+
+  it('reports customer returns and returns to suppliers separately', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    expect(await screen.findByText('Customer returns')).toBeTruthy();
+    expect(screen.getByText('Returned to supplier')).toBeTruthy();
+    expect(screen.getByText('Sales return')).toBeTruthy();
+    expect(screen.getByText('Purchase return')).toBeTruthy();
   });
 
   it('shows the location split with figures that add up', async () => {

@@ -8,7 +8,7 @@ import request from 'supertest';
 import { ErrorCode } from '@/common';
 import { CompanyRole } from '@/modules/companies/enums/company-role.enum';
 import { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
-import { MovementType } from '@/modules/inventory/enums/movement-type.enum';
+import { MOVEMENT_TYPES, MovementType } from '@/modules/inventory/enums/movement-type.enum';
 import { TransactionService } from '@/modules/inventory/transaction.service';
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { GlobalRole } from '@/modules/users/enums/global-role.enum';
@@ -1150,8 +1150,8 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
       expect(num(row(MovementType.SALE), 'units')).toBe(10);
       expect(num(row(MovementType.SALE), 'netUnits')).toBe(-10);
 
-      expect(num(row(MovementType.RETURN), 'units')).toBe(4);
-      expect(num(row(MovementType.RETURN), 'netUnits')).toBe(4);
+      expect(num(row(MovementType.SALES_RETURN), 'units')).toBe(4);
+      expect(num(row(MovementType.SALES_RETURN), 'netUnits')).toBe(4);
 
       expect(num(summary, 'unitsReceived')).toBe(256);
       expect(num(summary, 'unitsIssued')).toBe(10);
@@ -1173,7 +1173,7 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
       const rows = asArray(asRecord(successData(response.body))['rows']);
       // Every member of the enum, present. A missing key is indistinguishable
       // from a bug; an explicit zero is an answer.
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(MOVEMENT_TYPES.length);
       const adjustment = asRecord(rows.find((row) => row['type'] === MovementType.ADJUSTMENT));
       expect(num(adjustment, 'movements')).toBe(0);
       expect(num(adjustment, 'units')).toBe(0);

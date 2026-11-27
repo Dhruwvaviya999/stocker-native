@@ -160,6 +160,13 @@ export enum ErrorCode {
   RECEIVING_EMPTY = 'RECEIVING_EMPTY',
 
   /**
+   * Returning received goods to a supplier. EXCEEDS_RECEIVED carries the
+   * returnable quantity in `details`, like RECEIVING_EXCEEDS_ORDERED.
+   */
+  PURCHASE_RETURN_NOT_ALLOWED = 'PURCHASE_RETURN_NOT_ALLOWED',
+  PURCHASE_RETURN_EXCEEDS_RECEIVED = 'PURCHASE_RETURN_EXCEEDS_RECEIVED',
+
+  /**
    * Customers.
    *
    * CUSTOMER_INACTIVE is separate from CUSTOMER_NOT_FOUND for the same reason

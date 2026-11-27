@@ -71,7 +71,10 @@ export const auditActionSchema = z.enum([
   'INVENTORY_STOCK_OUT',
   'INVENTORY_TRANSFER',
   'INVENTORY_ADJUSTMENT',
+  /** Legacy: written before returns were split by direction. */
   'INVENTORY_RETURN',
+  'INVENTORY_SALES_RETURN',
+  'INVENTORY_PURCHASE_RETURN',
   'INVENTORY_REORDER_SETTINGS_UPDATED',
 
   'SUPPLIER_CREATED',
@@ -83,6 +86,7 @@ export const auditActionSchema = z.enum([
   'PURCHASE_SUBMITTED',
   'PURCHASE_CANCELLED',
   'PURCHASE_RECEIVED',
+  'PURCHASE_RETURNED',
 
   'CUSTOMER_CREATED',
   'CUSTOMER_UPDATED',
@@ -210,6 +214,8 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   INVENTORY_TRANSFER: 'Stock transferred',
   INVENTORY_ADJUSTMENT: 'Stock adjusted',
   INVENTORY_RETURN: 'Stock returned',
+  INVENTORY_SALES_RETURN: 'Sales return',
+  INVENTORY_PURCHASE_RETURN: 'Purchase return',
   INVENTORY_REORDER_SETTINGS_UPDATED: 'Reorder settings updated',
 
   SUPPLIER_CREATED: 'Supplier created',
@@ -221,6 +227,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   PURCHASE_SUBMITTED: 'Purchase order submitted',
   PURCHASE_CANCELLED: 'Purchase order cancelled',
   PURCHASE_RECEIVED: 'Purchase received',
+  PURCHASE_RETURNED: 'Purchase returned',
 
   CUSTOMER_CREATED: 'Customer created',
   CUSTOMER_UPDATED: 'Customer updated',
@@ -277,6 +284,7 @@ export const AUDIT_ACTION_OPTIONS: readonly AuditAction[] = [
   'SALE_CANCELLED',
   'SALE_RETURNED',
   'PURCHASE_RECEIVED',
+  'PURCHASE_RETURNED',
   'PURCHASE_CANCELLED',
 ];
 

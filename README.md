@@ -186,6 +186,15 @@ pnpm --filter @stocker/api migrate:variant-size-type
 It backfills BIG, reports variants missing size or colour, and lists any duplicates and stops
 before building the index (nothing is deleted).
 
+Purchase-order statuses were renamed (ORDERED → PENDING, PARTIALLY_RECEIVED → PARTIAL) and the
+generic RETURN movement was split into SALES_RETURN / PURCHASE_RETURN:
+
+```bash
+pnpm --filter @stocker/api migrate:movement-types
+```
+
+Returns it cannot classify are reported, not guessed.
+
 Scripts refuse to run when `NODE_ENV=production` unless explicitly overridden.
 
 ---

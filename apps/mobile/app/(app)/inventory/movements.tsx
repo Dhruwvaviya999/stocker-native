@@ -31,7 +31,8 @@ const TYPE_OPTIONS: readonly MovementType[] = [
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'ADJUSTMENT',
-  'RETURN',
+  'PURCHASE_RETURN',
+  'SALES_RETURN',
 ];
 
 /**

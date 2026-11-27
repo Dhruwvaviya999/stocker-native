@@ -75,7 +75,4 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 Upcoming tasks will fix these. Until then, don't build new work on top of the old behaviour.
 
-- **PO statuses**: code uses `ORDERED` and `PARTIALLY_RECEIVED` instead of `PENDING` and `PARTIAL`.
-- **Return movements**: single `RETURN` type (sales returns only). No `PURCHASE_RETURN` or
-  `SALES_RETURN`; purchase returns don't exist.
 - **Theme**: primary accent is blue in `global.css`, not red.

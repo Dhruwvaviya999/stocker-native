@@ -152,6 +152,8 @@ export const purchasingKeys = {
     [...purchasingRoot, companyId, 'orders', 'detail', orderId] as const,
   receipts: (companyId: string, orderId: string) =>
     [...purchasingRoot, companyId, 'orders', 'receipts', orderId] as const,
+  returns: (companyId: string, orderId: string) =>
+    [...purchasingRoot, companyId, 'orders', 'returns', orderId] as const,
 } as const;
 
 const salesRoot = ['sales'] as const;

@@ -16,8 +16,8 @@ import type { PurchaseOrderStatus } from './types';
 
 export const PURCHASE_STATUS_LABEL: Readonly<Record<PurchaseOrderStatus, string>> = {
   DRAFT: 'Draft',
-  ORDERED: 'Ordered',
-  PARTIALLY_RECEIVED: 'Partially received',
+  PENDING: 'Pending',
+  PARTIAL: 'Partial',
   RECEIVED: 'Received',
   CANCELLED: 'Cancelled',
 };
@@ -31,16 +31,16 @@ export const PURCHASE_STATUS_LABEL: Readonly<Record<PurchaseOrderStatus, string>
  */
 export const PURCHASE_STATUS_TONE: Readonly<Record<PurchaseOrderStatus, BadgeTone>> = {
   DRAFT: 'neutral',
-  ORDERED: 'primary',
-  PARTIALLY_RECEIVED: 'warning',
+  PENDING: 'primary',
+  PARTIAL: 'warning',
   RECEIVED: 'success',
   CANCELLED: 'destructive',
 };
 
 export const PURCHASE_STATUS_ICON = {
   DRAFT: 'create-outline',
-  ORDERED: 'paper-plane-outline',
-  PARTIALLY_RECEIVED: 'hourglass-outline',
+  PENDING: 'paper-plane-outline',
+  PARTIAL: 'hourglass-outline',
   RECEIVED: 'checkmark-circle-outline',
   CANCELLED: 'close-circle-outline',
 } as const satisfies Record<PurchaseOrderStatus, IoniconName>;
@@ -48,8 +48,8 @@ export const PURCHASE_STATUS_ICON = {
 /** Every status, in the order the list screen's filter chips show them. */
 export const PURCHASE_STATUSES: readonly PurchaseOrderStatus[] = [
   'DRAFT',
-  'ORDERED',
-  'PARTIALLY_RECEIVED',
+  'PENDING',
+  'PARTIAL',
   'RECEIVED',
   'CANCELLED',
 ];
@@ -64,24 +64,37 @@ export function canSubmit(status: PurchaseOrderStatus): boolean {
 }
 
 /**
- * Cancellable from DRAFT and ORDERED only.
+ * Cancellable from DRAFT and PENDING only.
  *
- * NOT from PARTIALLY_RECEIVED: some of those goods are on a shelf and their
+ * NOT from PARTIAL: some of those goods are on a shelf and their
  * movements are already in the ledger, so marking the order cancelled would
  * claim they never arrived.
  */
 export function canCancel(status: PurchaseOrderStatus): boolean {
-  return status === 'DRAFT' || status === 'ORDERED';
+  return status === 'DRAFT' || status === 'PENDING';
 }
 
 /** Goods may arrive against a live order, never a draft or a closed one. */
 export function canReceive(status: PurchaseOrderStatus): boolean {
-  return status === 'ORDERED' || status === 'PARTIALLY_RECEIVED';
+  return status === 'PENDING' || status === 'PARTIAL';
+}
+
+/**
+ * Whether goods can be sent back to the supplier: the order has received stock
+ * (PARTIAL or RECEIVED) and at least one line still has units not yet returned.
+ * The status alone is not enough — a line whose deliveries were all returned has
+ * nothing left to give back. The server re-checks both.
+ */
+export function canReturnToSupplier(order: {
+  status: PurchaseOrderStatus;
+  items: readonly { returnableQuantity: number }[];
+}): boolean {
+  return hasArrivals(order.status) && order.items.some((item) => item.returnableQuantity > 0);
 }
 
 /** True once anything has arrived — used to decide whether to show history. */
 export function hasArrivals(status: PurchaseOrderStatus): boolean {
-  return status === 'PARTIALLY_RECEIVED' || status === 'RECEIVED';
+  return status === 'PARTIAL' || status === 'RECEIVED';
 }
 
 /**

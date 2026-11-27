@@ -75,7 +75,10 @@ export enum AuditAction {
   INVENTORY_STOCK_OUT = 'INVENTORY_STOCK_OUT',
   INVENTORY_TRANSFER = 'INVENTORY_TRANSFER',
   INVENTORY_ADJUSTMENT = 'INVENTORY_ADJUSTMENT',
+  /** Legacy: written before returns were split. Kept so old records still read. */
   INVENTORY_RETURN = 'INVENTORY_RETURN',
+  INVENTORY_SALES_RETURN = 'INVENTORY_SALES_RETURN',
+  INVENTORY_PURCHASE_RETURN = 'INVENTORY_PURCHASE_RETURN',
   /**
    * Who decided when the shop is told it is running out.
    *
@@ -96,6 +99,7 @@ export enum AuditAction {
   PURCHASE_SUBMITTED = 'PURCHASE_SUBMITTED',
   PURCHASE_CANCELLED = 'PURCHASE_CANCELLED',
   PURCHASE_RECEIVED = 'PURCHASE_RECEIVED',
+  PURCHASE_RETURNED = 'PURCHASE_RETURNED',
 
   /* --- Sales -------------------------------------------------------------- */
   CUSTOMER_CREATED = 'CUSTOMER_CREATED',
@@ -156,6 +160,8 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   [AuditAction.INVENTORY_TRANSFER]: 'Stock transferred',
   [AuditAction.INVENTORY_ADJUSTMENT]: 'Stock adjusted',
   [AuditAction.INVENTORY_RETURN]: 'Stock returned',
+  [AuditAction.INVENTORY_SALES_RETURN]: 'Sales return',
+  [AuditAction.INVENTORY_PURCHASE_RETURN]: 'Purchase return',
   [AuditAction.INVENTORY_REORDER_SETTINGS_UPDATED]: 'Reorder settings updated',
 
   [AuditAction.SUPPLIER_CREATED]: 'Supplier created',
@@ -167,6 +173,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   [AuditAction.PURCHASE_SUBMITTED]: 'Purchase order submitted',
   [AuditAction.PURCHASE_CANCELLED]: 'Purchase order cancelled',
   [AuditAction.PURCHASE_RECEIVED]: 'Purchase received',
+  [AuditAction.PURCHASE_RETURNED]: 'Purchase returned',
 
   [AuditAction.CUSTOMER_CREATED]: 'Customer created',
   [AuditAction.CUSTOMER_UPDATED]: 'Customer updated',

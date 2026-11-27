@@ -221,6 +221,9 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   // the useful version ("Only 10 units remain to be received").
   RECEIVING_EXCEEDS_ORDERED: 'That is more than remains to be received on this line.',
   RECEIVING_NOT_ALLOWED: "Goods can't be received against this purchase order.",
+  PURCHASE_RETURN_NOT_ALLOWED:
+    'Goods can only be returned on a purchase order that has received stock.',
+  PURCHASE_RETURN_EXCEEDS_RECEIVED: "You can't return more than was received on this line.",
   RECEIVING_EMPTY: 'Enter a quantity for at least one item.',
 
   CUSTOMER_NOT_FOUND: "We couldn't find that customer.",

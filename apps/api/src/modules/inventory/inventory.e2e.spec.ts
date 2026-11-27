@@ -842,7 +842,7 @@ describe('Inventory engine (e2e)', () => {
       const result = asMutation(successData(response.body));
       expect(result.inventory[0]?.quantity).toBe(15);
       expect(result.movements[0]).toMatchObject({
-        type: MovementType.RETURN,
+        type: MovementType.SALES_RETURN,
         quantity: 3,
         inventoryBefore: 12,
         inventoryAfter: 15,
@@ -873,7 +873,7 @@ describe('Inventory engine (e2e)', () => {
         idempotencyKey: newKey('ret3'),
       });
 
-      const movement = await movementModel.findOne({ type: MovementType.RETURN }).lean().exec();
+      const movement = await movementModel.findOne({ type: MovementType.SALES_RETURN }).lean().exec();
       // The ABSENCE is meaningful: it marks this as keyed in by a person rather
       // than raised by a sale. Phase 7 populates it.
       expect(movement?.referenceType).toBeUndefined();
@@ -1377,7 +1377,7 @@ describe('Inventory engine (e2e)', () => {
       return movements.reduce((running, movement) => {
         switch (movement.type) {
           case MovementType.PURCHASE:
-          case MovementType.RETURN:
+          case MovementType.SALES_RETURN:
           case MovementType.TRANSFER_IN:
             return running + movement.quantity;
           case MovementType.SALE:

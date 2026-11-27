@@ -7,6 +7,8 @@ import { UsersModule } from '@/modules/users/users.module';
 
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseReceivingService } from './purchase-receiving.service';
+import { PurchaseReturnsService } from './purchase-returns.service';
+import { PurchaseReturn, PurchaseReturnSchema } from './schemas/purchase-return.schema';
 import { PurchasingViewService } from './purchasing-view.service';
 import {
   PurchaseOrdersController,
@@ -46,6 +48,7 @@ import { SuppliersService } from './suppliers.service';
       { name: Supplier.name, schema: SupplierSchema },
       { name: PurchaseOrder.name, schema: PurchaseOrderSchema },
       { name: PurchaseReceipt.name, schema: PurchaseReceiptSchema },
+      { name: PurchaseReturn.name, schema: PurchaseReturnSchema },
     ]),
     // Brings InventoryWriteService and TransactionService, plus the Inventory
     // and InventoryMovement models the view layer reads back through.
@@ -60,6 +63,7 @@ import { SuppliersService } from './suppliers.service';
     SuppliersService,
     PurchaseOrdersService,
     PurchaseReceivingService,
+    PurchaseReturnsService,
     PurchasingViewService,
   ],
   // Exported for Phase 7 and for the seed scripts. A future sales module has no

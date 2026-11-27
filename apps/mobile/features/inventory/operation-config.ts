@@ -109,8 +109,9 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
   },
   return: {
     kind: 'return',
-    title: 'Return',
-    action: 'Record return',
+    // Recorded as a SALES_RETURN movement: goods a customer brought back.
+    title: 'Customer return',
+    action: 'Record customer return',
     icon: 'return-down-back',
     direction: 'increase',
     tone: 'primary',
@@ -118,7 +119,7 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     reasonRequired: false,
     quantityLabel: 'Quantity returned',
     quantityHint: 'How many units came back',
-    description: 'Puts returned goods back into stock.',
+    description: 'Puts goods a customer brought back into stock.',
   },
 };
 

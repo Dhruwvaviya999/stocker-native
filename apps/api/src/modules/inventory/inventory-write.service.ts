@@ -168,7 +168,7 @@ function fingerprint(identity: OperationIdentity): string {
  *
  *   receiveStock   goods in            (PURCHASE)
  *   issueStock     goods out           (SALE)
- *   returnStock    goods back in       (RETURN)
+ *   returnStock    goods back in       (SALES_RETURN)
  *   adjustStock    correct to a count  (ADJUSTMENT)
  *   transferStock  move between places (TRANSFER_OUT + TRANSFER_IN)
  *
@@ -208,14 +208,16 @@ function fingerprint(identity: OperationIdentity): string {
 const SINGLE_LOCATION_AUDIT_ACTION: Partial<Record<MovementType, AuditAction>> = {
   [MovementType.PURCHASE]: AuditAction.INVENTORY_STOCK_IN,
   [MovementType.SALE]: AuditAction.INVENTORY_STOCK_OUT,
-  [MovementType.RETURN]: AuditAction.INVENTORY_RETURN,
+  [MovementType.SALES_RETURN]: AuditAction.INVENTORY_SALES_RETURN,
+  [MovementType.PURCHASE_RETURN]: AuditAction.INVENTORY_PURCHASE_RETURN,
 };
 
 /** The verb each of those reads as in a summary a person will skim. */
 const SINGLE_LOCATION_AUDIT_VERB: Partial<Record<MovementType, string>> = {
   [MovementType.PURCHASE]: 'Received',
   [MovementType.SALE]: 'Issued',
-  [MovementType.RETURN]: 'Returned',
+  [MovementType.SALES_RETURN]: 'Returned',
+  [MovementType.PURCHASE_RETURN]: 'Returned to supplier',
 };
 
 @Injectable()
@@ -531,7 +533,20 @@ export class InventoryWriteService {
     actor: AuthUser,
     input: SessionStockInput,
   ): Promise<StockOperationOutcome> {
-    return this.moveStockInSession(session, context, actor, input, MovementType.RETURN);
+    return this.moveStockInSession(session, context, actor, input, MovementType.SALES_RETURN);
+  }
+
+  /**
+   * Goods going BACK to a supplier, inside the caller's transaction. Purchase
+   * returns. A decrease: refused rather than going negative, exactly like a sale.
+   */
+  async returnToSupplierInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    return this.moveStockInSession(session, context, actor, input, MovementType.PURCHASE_RETURN);
   }
 
   /** Goods arriving. Creates the position if this is the first stock there. */
@@ -587,7 +602,9 @@ export class InventoryWriteService {
     dto: StockReturnDto,
   ): Promise<StockOperationOutcome> {
     return this.runSingleLocation(context, actor, {
-      type: MovementType.RETURN,
+      // A customer bringing goods back without a sale on record. `operation`
+      // stays 'return' so idempotency keys recorded before the split still replay.
+      type: MovementType.SALES_RETURN,
       operation: 'return',
       variantId: dto.variant,
       location: dto.location,

@@ -82,6 +82,25 @@ export class PurchaseOrderItem {
   receivedQuantity: number;
 
   /**
+   * Units of this line sent BACK to the supplier (purchase returns).
+   *
+   * A counter of real events, like `receivedQuantity`, never more than it.
+   * Kept separate rather than subtracted from `receivedQuantity` so the order
+   * still says what arrived, the pending quantity (`ordered - received`) is
+   * unaffected, and a return never reopens a received order. The returnable
+   * quantity (`received - returned`) is computed on read, never stored.
+   */
+  @Prop({
+    type: Number,
+    required: true,
+    default: 0,
+    min: 0,
+    max: MAX_ORDER_QUANTITY,
+    validate: { validator: Number.isInteger, message: 'returnedQuantity must be an integer' },
+  })
+  returnedQuantity: number;
+
+  /**
    * INTEGER PAISE. The price agreed for THIS purchase.
    *
    * A historical commercial fact, not a pointer at the catalog. The product's

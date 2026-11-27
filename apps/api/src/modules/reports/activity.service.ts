@@ -451,7 +451,8 @@ function unitWord(count: number): string {
 const MOVEMENT_ACTIVITY_TYPE: Readonly<Record<MovementType, ActivityType>> = {
   [MovementType.PURCHASE]: 'STOCK_IN',
   [MovementType.SALE]: 'STOCK_OUT',
-  [MovementType.RETURN]: 'STOCK_IN',
+  [MovementType.SALES_RETURN]: 'STOCK_IN',
+  [MovementType.PURCHASE_RETURN]: 'STOCK_OUT',
   [MovementType.TRANSFER_IN]: 'STOCK_TRANSFERRED',
   [MovementType.TRANSFER_OUT]: 'STOCK_TRANSFERRED',
   [MovementType.ADJUSTMENT]: 'STOCK_ADJUSTED',
@@ -460,7 +461,8 @@ const MOVEMENT_ACTIVITY_TYPE: Readonly<Record<MovementType, ActivityType>> = {
 const MOVEMENT_TITLE: Readonly<Record<MovementType, string>> = {
   [MovementType.PURCHASE]: 'Stock booked in',
   [MovementType.SALE]: 'Stock issued',
-  [MovementType.RETURN]: 'Stock returned',
+  [MovementType.SALES_RETURN]: 'Customer return',
+  [MovementType.PURCHASE_RETURN]: 'Stock returned to supplier',
   [MovementType.TRANSFER_IN]: 'Stock transferred in',
   [MovementType.TRANSFER_OUT]: 'Stock transferred',
   [MovementType.ADJUSTMENT]: 'Stock adjusted',
@@ -469,7 +471,8 @@ const MOVEMENT_TITLE: Readonly<Record<MovementType, string>> = {
 /** Direction as a multiplier. ADJUSTMENT is 1 because its quantity is already signed. */
 const MOVEMENT_SIGN: Readonly<Record<MovementType, 1 | -1>> = {
   [MovementType.PURCHASE]: 1,
-  [MovementType.RETURN]: 1,
+  [MovementType.SALES_RETURN]: 1,
+  [MovementType.PURCHASE_RETURN]: -1,
   [MovementType.TRANSFER_IN]: 1,
   [MovementType.SALE]: -1,
   [MovementType.TRANSFER_OUT]: -1,

@@ -266,8 +266,10 @@ export interface MovementSummaryView {
   unitsReceived: number;
   /** Units that left on sales. */
   unitsIssued: number;
-  /** Units that came back from customers. */
+  /** Units that came back from customers (SALES_RETURN). */
   unitsReturned: number;
+  /** Units sent back to suppliers (PURCHASE_RETURN). */
+  unitsReturnedToSupplier: number;
   /** Units moved between locations, counted ONCE — the outbound leg only. */
   unitsTransferred: number;
   /** Signed net of every adjustment: positive found, negative written off. */
@@ -278,7 +280,10 @@ export interface MovementTrendPointView {
   bucketStart: string;
   received: number;
   issued: number;
+  /** Customer returns (SALES_RETURN). */
   returned: number;
+  /** Returns to suppliers (PURCHASE_RETURN). */
+  returnedToSupplier: number;
   /** Signed. */
   adjusted: number;
 }

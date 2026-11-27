@@ -342,7 +342,8 @@ export class InventoryReportService {
       rows: summaryRows,
       unitsReceived: unitsOf(MovementType.PURCHASE),
       unitsIssued: unitsOf(MovementType.SALE),
-      unitsReturned: unitsOf(MovementType.RETURN),
+      unitsReturned: unitsOf(MovementType.SALES_RETURN),
+      unitsReturnedToSupplier: unitsOf(MovementType.PURCHASE_RETURN),
       // ONE LEG ONLY. Counting both would double the goods; the outbound leg is
       // chosen because a transfer is initiated by sending, and every transfer
       // has exactly one of each.
@@ -374,6 +375,7 @@ export class InventoryReportService {
         received: number;
         issued: number;
         returned: number;
+        returnedToSupplier: number;
         adjusted: number;
       }>([
         {
@@ -384,7 +386,8 @@ export class InventoryReportService {
               $in: [
                 MovementType.PURCHASE,
                 MovementType.SALE,
-                MovementType.RETURN,
+                MovementType.SALES_RETURN,
+                MovementType.PURCHASE_RETURN,
                 MovementType.ADJUSTMENT,
               ],
             },
@@ -395,7 +398,8 @@ export class InventoryReportService {
             _id: bucketExpression('createdAt', bucket, period),
             received: { $sum: unitsWhenType(MovementType.PURCHASE) },
             issued: { $sum: unitsWhenType(MovementType.SALE) },
-            returned: { $sum: unitsWhenType(MovementType.RETURN) },
+            returned: { $sum: unitsWhenType(MovementType.SALES_RETURN) },
+            returnedToSupplier: { $sum: unitsWhenType(MovementType.PURCHASE_RETURN) },
             // Signed, because an adjustment's sign is its meaning.
             adjusted: {
               $sum: {
@@ -416,6 +420,7 @@ export class InventoryReportService {
         received: 0,
         issued: 0,
         returned: 0,
+        returnedToSupplier: 0,
         adjusted: 0,
       }),
       (bucketStart, row) => ({
@@ -423,6 +428,7 @@ export class InventoryReportService {
         received: row.received,
         issued: row.issued,
         returned: row.returned,
+        returnedToSupplier: row.returnedToSupplier,
         adjusted: row.adjusted,
       }),
       now,

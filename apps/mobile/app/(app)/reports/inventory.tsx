@@ -270,7 +270,11 @@ export default function InventoryReportScreen() {
               <KpiGrid>
                 <KpiCard label="Units received" value={formatCount(moved.unitsReceived)} />
                 <KpiCard label="Units issued" value={formatCount(moved.unitsIssued)} />
-                <KpiCard label="Units returned" value={formatCount(moved.unitsReturned)} />
+                <KpiCard label="Customer returns" value={formatCount(moved.unitsReturned)} />
+                <KpiCard
+                  label="Returned to supplier"
+                  value={formatCount(moved.unitsReturnedToSupplier)}
+                />
                 <KpiCard
                   label="Transferred"
                   value={formatCount(moved.unitsTransferred)}

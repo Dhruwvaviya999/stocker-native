@@ -14,10 +14,12 @@ export {
   deactivateSupplier,
   fetchPurchaseOrder,
   fetchPurchaseOrders,
+  fetchPurchaseReturns,
   fetchReceipts,
   fetchSupplier,
   fetchSuppliers,
   receivePurchaseOrder,
+  returnPurchaseOrder,
   setSupplierStatus,
   submitPurchaseOrder,
   updatePurchaseOrder,
@@ -28,6 +30,7 @@ export type {
   PurchaseOrderInput,
   PurchaseOrderItemInput,
   PurchaseOrderPageQuery,
+  PurchaseReturnInput,
   ReceiveInput,
   ReceiveLineInput,
   SupplierContactInput,
@@ -48,6 +51,7 @@ export {
   canCancel,
   canEdit,
   canReceive,
+  canReturnToSupplier,
   canSubmit,
   formatDate,
   formatDateTime,
@@ -71,6 +75,9 @@ export type { RemainingInfo } from './purchasing-errors';
 
 export { ReceiveForm } from './receive-form';
 export type { ReceiveFormProps } from './receive-form';
+
+export { ReturnForm } from './return-form';
+export type { ReturnFormProps } from './return-form';
 
 export {
   purchaseLineFormSchema,
@@ -112,6 +119,9 @@ export type {
   PurchaseOrderStatus,
   PurchaseReceipt,
   PurchaseReceiptLine,
+  PurchaseReturn,
+  PurchaseReturnLine,
+  PurchaseReturnResult,
   PurchaseVariant,
   ReceivingResult,
   Supplier,
@@ -127,7 +137,9 @@ export {
   usePurchaseOrder,
   usePurchaseOrderList,
   useReceipts,
+  usePurchaseReturns,
   useReceivePurchaseOrder,
+  useReturnPurchaseOrder,
   useSaveSupplier,
   useSetSupplierStatus,
   useSubmitPurchaseOrder,
@@ -137,6 +149,7 @@ export {
 } from './use-purchasing';
 export type {
   PurchaseOrderListResult,
+  PurchaseReturnMutationInput,
   PurchasingMutation,
   ReceiveMutationInput,
   SupplierListResult,

@@ -504,7 +504,7 @@ async function main(): Promise<void> {
             {
               referenceType: MovementReferenceType.SALE,
               referenceId: entry.saleId,
-              type: MovementType.RETURN,
+              type: MovementType.SALES_RETURN,
             },
             { $set: { createdAt: entry.returnAt } },
             { timestamps: false },

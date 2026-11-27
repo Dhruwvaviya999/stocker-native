@@ -46,7 +46,7 @@ describe('movementDelta', () => {
   it.each([
     ['PURCHASE', 12, 12],
     ['TRANSFER_IN', 5, 5],
-    ['RETURN', 3, 3],
+    ['SALES_RETURN', 3, 3],
   ] as const)('treats %s as an increase of %i', (type, quantity, expected) => {
     expect(movementDelta({ type, quantity })).toBe(expected);
   });
@@ -54,6 +54,7 @@ describe('movementDelta', () => {
   it.each([
     ['SALE', 7, -7],
     ['TRANSFER_OUT', 10, -10],
+    ['PURCHASE_RETURN', 3, -3],
   ] as const)('treats %s as a decrease of %i', (type, quantity, expected) => {
     expect(movementDelta({ type, quantity })).toBe(expected);
   });
@@ -91,7 +92,7 @@ describe('movementDirection and movementTone', () => {
   it('colours an adjustment that removes stock like any other decrease', () => {
     expect(movementTone({ type: 'ADJUSTMENT', quantity: -5 })).toBe('destructive');
     expect(movementTone({ type: 'SALE', quantity: 5 })).toBe('destructive');
-    expect(movementTone({ type: 'RETURN', quantity: 5 })).toBe('success');
+    expect(movementTone({ type: 'SALES_RETURN', quantity: 5 })).toBe('success');
   });
 });
 
