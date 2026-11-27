@@ -26,13 +26,17 @@ import {
   StockInDto,
   StockOutDto,
   StockReturnDto,
+  StockTransferBatchDto,
   StockTransferDto,
+  TransferQueryDto,
 } from './dto/inventory-request.dto';
 import type {
   InventoryDetailView,
   InventoryMovementView,
   InventoryView,
   StockMutationResult,
+  StockTransferResult,
+  StockTransferView,
 } from './dto/inventory-response.dto';
 import { InventoryQueryService } from './inventory-query.service';
 import type { StockOperationOutcome } from './inventory-write.service';
@@ -107,6 +111,28 @@ export class InventoryController {
     @Query() query: MovementQueryDto,
   ): Promise<PaginatedResult<InventoryMovementView>> {
     return this.queries.listMovements(company, query);
+  }
+
+  /**
+   * Transfer records, newest first. `inventory:history`, like the ledger they
+   * summarise. Declared before `:id` for the same reason as `movements`.
+   */
+  @RequirePermissions('inventory:history')
+  @Get('transfers')
+  listTransfers(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: TransferQueryDto,
+  ): Promise<PaginatedResult<StockTransferView>> {
+    return this.queries.listTransfers(company, query);
+  }
+
+  @RequirePermissions('inventory:history')
+  @Get('transfers/:transferId')
+  transferDetail(
+    @CurrentCompany() company: CompanyContext,
+    @Param('transferId') transferId: string,
+  ): Promise<StockTransferView> {
+    return this.queries.findTransfer(company, transferId);
   }
 
   /**
@@ -239,8 +265,25 @@ export class InventoryController {
     @CurrentCompany() company: CompanyContext,
     @CurrentUser() user: AuthUser,
     @Body() dto: StockTransferDto,
-  ): Promise<StockMutationResult> {
-    return this.project(await this.writes.transferStock(company, user, dto));
+  ): Promise<StockTransferResult> {
+    return this.queries.projectTransferOutcome(await this.writes.transferStock(company, user, dto));
+  }
+
+  /**
+   * Several variants between the same two locations as ONE transfer under one
+   * number. All lines land or none do; a short line is reported with its index.
+   */
+  @RequirePermissions('inventory:transfer')
+  @Post('transfers/batch')
+  @HttpCode(HttpStatus.OK)
+  async transferBatch(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockTransferBatchDto,
+  ): Promise<StockTransferResult> {
+    return this.queries.projectTransferOutcome(
+      await this.writes.transferStockBatch(company, user, dto),
+    );
   }
 
   @RequirePermissions('inventory:return')

@@ -180,7 +180,10 @@ Manual operations reuse `PURCHASE` / `SALE` rather than inventing
 `MANUAL_IN` / `MANUAL_OUT`. Stock arriving is a purchase whether a purchase order
 exists yet or not, and the alternative would leave Phase 6 with two types
 meaning the same thing. **`referenceType` / `referenceId` are what distinguish a
-document-raised movement from a hand-entered one** — their absence is meaningful.
+document-raised movement from a hand-entered one**: a movement raised by a purchase
+or a sale carries `PURCHASE_ORDER` or `SALE`. Hand-driven work carries no reference,
+except transfers, whose legs carry their transfer record (`TRANSFER`) — so "manual"
+is "not `PURCHASE_ORDER` or `SALE`", not "no `referenceType`".
 
 The generic `RETURN` type was split into `SALES_RETURN` (+) and `PURCHASE_RETURN` (−).
 Existing databases: `pnpm --filter @stocker/api migrate:movement-types`.
@@ -244,7 +247,10 @@ second leg of every transfer.
 
 This does not weaken the contract. The index is only a **race guard**; the
 fingerprint check runs first and catches reuse whatever operation it was reused
-for. The index settles the case where two concurrent requests both pass that
+for. It reads the ledger and the transfer records: a multi-line transfer's legs
+carry derived `trf_` keys, not the client's, so its record is what holds the key,
+and stock-in, stock-out, returns and adjustments refuse a key a transfer record
+holds. The index settles the case where two concurrent requests both pass that
 check because neither can see the other: one insert wins, the loser catches the
 duplicate, re-reads, and either replays or reports the conflict.
 
@@ -307,12 +313,15 @@ GET  /inventory                                  inventory:read
 GET  /inventory/:id/movements                    inventory:history
 GET  /inventory/movements                        inventory:history
 GET  /inventory/variants/:variantId/positions    inventory:read
+GET  /inventory/transfers                        inventory:history
+GET  /inventory/transfers/:transferId            inventory:history
 GET  /inventory/:id                              inventory:read
 
 POST /inventory/stock-in       inventory:stock_in
 POST /inventory/stock-out      inventory:stock_out
 POST /inventory/adjustments    inventory:adjust
 POST /inventory/transfers      inventory:transfer
+POST /inventory/transfers/batch  inventory:transfer
 POST /inventory/returns        inventory:return
 ```
 
@@ -530,8 +539,8 @@ One operation, because that is what a person did. Both legs carry:
 
 The ledger's unique index is `(company, idempotencyKey, type)`. One key plus two
 distinct types is exactly two rows — a third leg under one key is impossible —
-so the pair is precisely representable without a second ledger, a transfer
-collection, or a field invented to join them.
+so the pair is precisely representable without a second ledger or a field
+invented to join them.
 
 The mobile client groups on it (`transfer-grouping.ts`) and renders one row
 reading `Transfer · 5 · Shop → Godown` with both running balances. **The
@@ -543,6 +552,42 @@ history where the partner belongs to the other position — renders that leg
 alone. It is a true entry, and `counterpartLocation` still names where the stock
 went. Hiding it until a partner that will never arrive would put a hole in an
 audit trail.
+
+### Transfer records
+
+Every transfer also writes a **record** in `stock_transfers`, in the same transaction
+as its legs: `transferNumber` (`TR-2026-000012`), from, to, `lines[]` (variant,
+quantity, the two movement ids), `totalQuantity`, reason, who, when. Every leg carries
+`referenceType: TRANSFER` and `referenceId` = the record's id. The ledger is still
+the source of truth for quantities; the record is what a person quotes.
+
+- `POST /inventory/transfers` moves one variant: a one-line transfer.
+- `POST /inventory/transfers/batch` moves several:
+  `{ fromLocation, toLocation, lines: [{ variant, quantity }], reason?, idempotencyKey }`,
+  1 to 100 lines, each variant once (`400 VALIDATION_ERROR` otherwise; ids compare
+  case-insensitively). **All lines land or none do.** A short line is
+  `409 INSUFFICIENT_STOCK` with `line <index>` and `variant <id>` added to the usual
+  constraints — on every batch, one line included. `POST /inventory/transfers` keeps
+  its original constraints (no `line`).
+- The record is written FIRST in the transaction; its unique `{company, idempotencyKey}`
+  is the replay guarantee for the whole transfer (`requestFingerprint` refuses a reused key
+  with a different body). A one-line transfer's legs carry the request's key, as before;
+  a multi-line transfer's legs carry `trf_<transferId>_<line>` (a reserved prefix), one key
+  per line, because the ledger allows one OUT and one IN per key.
+- Both answer the usual mutation result plus `transfer` (the record); positions are per
+  line, source first. A replay returns the same record. `transfer` is `null` only when
+  replaying a transfer made before records existed; those old transfers have no record
+  and no reference, and are not backfilled.
+- `GET /inventory/transfers?variant=&page=&limit=` lists records newest first (`variant`
+  matches any line);
+  `GET /inventory/transfers/:transferId` reads one (`404 NOT_FOUND` across companies).
+- Numbers come from `SequenceService` (`stock-transfer`, per company per year),
+  allocated outside the transaction. A transfer refused by the stock guard can leave
+  a gap; an early availability check refuses the common case before a number is spent.
+- Unique indexes: `{company, transferNumber}`, `{company, idempotencyKey}`. Audited once
+  per transfer (`INVENTORY_TRANSFER`), however many lines.
+- The recent-activity feed still shows transfers (its manual-movement filter accepts
+  `referenceType` absent or `TRANSFER`).
 
 ### Refusals
 

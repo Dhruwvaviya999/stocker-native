@@ -15,6 +15,8 @@ export interface InsufficientStockInfo {
   requested: number;
   available: number;
   location: InventoryLocation | null;
+  /** Which line of a multi-line transfer was short (0-based); null otherwise. */
+  line: number | null;
 }
 
 /**
@@ -59,6 +61,7 @@ export function parseInsufficientStock(error: ApiError): InsufficientStockInfo |
   let requested: number | null = null;
   let available: number | null = null;
   let location: InventoryLocation | null = null;
+  let line: number | null = null;
 
   for (const constraint of constraints) {
     const [key, value] = constraint.split(' ');
@@ -67,12 +70,16 @@ export function parseInsufficientStock(error: ApiError): InsufficientStockInfo |
     if (key === 'requested') requested = Number.parseInt(value, 10);
     if (key === 'available') available = Number.parseInt(value, 10);
     if (key === 'location' && isLocation(value)) location = value;
+    if (key === 'line') {
+      const parsed = Number.parseInt(value, 10);
+      line = Number.isNaN(parsed) ? null : parsed;
+    }
   }
 
   if (requested === null || Number.isNaN(requested)) return null;
   if (available === null || Number.isNaN(available)) return null;
 
-  return { requested, available, location };
+  return { requested, available, location, line };
 }
 
 /**

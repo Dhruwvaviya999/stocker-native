@@ -224,6 +224,7 @@ describe('Inventory operations workflow (e2e)', () => {
       movementModel.deleteMany({}).exec(),
       inventoryModel.deleteMany({}).exec(),
       connection.collection('notifications').deleteMany({}),
+      connection.collection('stock_transfers').deleteMany({}),
       connection.collection('product_variants').deleteMany({}),
       connection.collection('products').deleteMany({}),
       connection.collection('categories').deleteMany({}),
@@ -546,6 +547,492 @@ describe('Inventory operations workflow (e2e)', () => {
       });
       expect(response.status).toBe(403);
       expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Transfer records                                                         */
+  /* ======================================================================== */
+
+  describe('transfer records', () => {
+    const transfersCollection = () => connection.collection('stock_transfers');
+    const year = new Date().getUTCFullYear();
+
+    async function transfer(
+      tenant: Tenant,
+      quantity: number,
+      overrides: Record<string, unknown> = {},
+    ) {
+      return authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        quantity,
+        idempotencyKey: newKey('rec'),
+        ...overrides,
+      });
+    }
+
+    function transferOf(body: unknown): Record<string, unknown> {
+      return asRecord(asRecord(successData(body))['transfer']);
+    }
+
+    it('writes a numbered record that both legs point at', async () => {
+      const tenant = await createTenant('record');
+      await stockIn(tenant, 20, InventoryLocation.GODOWN);
+
+      const response = await transfer(tenant, 6, { reason: 'Weekend display' });
+      expect(response.status).toBe(200);
+
+      const record = transferOf(response.body);
+      expect(record['transferNumber']).toBe(`TR-${String(year)}-000001`);
+      expect(record).toMatchObject({
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        totalQuantity: 6,
+        reason: 'Weekend display',
+      });
+      expect(asRecord(record['transferredBy'])['id']).toBe(tenant.manager.userId);
+      const [line] = record['lines'] as Record<string, unknown>[];
+      expect(line?.['quantity']).toBe(6);
+      expect(asRecord(line?.['product'])['variantId']).toBe(tenant.variantId);
+
+      const legs = asMutation(successData(response.body)).movements as unknown as Record<
+        string,
+        unknown
+      >[];
+      for (const leg of legs) {
+        expect(leg['referenceType']).toBe('TRANSFER');
+        expect(leg['referenceId']).toBe(record['id']);
+      }
+
+      const stored = await transfersCollection().findOne({});
+      const storedLine = (stored?.['lines'] as Record<string, unknown>[] | undefined)?.[0];
+      expect(String(storedLine?.['outMovement'])).toBe(
+        legs.find((leg) => leg['type'] === MovementType.TRANSFER_OUT)?.['id'],
+      );
+      expect(String(storedLine?.['inMovement'])).toBe(
+        legs.find((leg) => leg['type'] === MovementType.TRANSFER_IN)?.['id'],
+      );
+    });
+
+    it('numbers transfers in order, separately for each company', async () => {
+      const alpha = await createTenant('numa');
+      const beta = await createTenant('numb');
+      await stockIn(alpha, 20, InventoryLocation.GODOWN);
+      await stockIn(beta, 20, InventoryLocation.GODOWN);
+
+      const a1 = transferOf((await transfer(alpha, 1)).body)['transferNumber'];
+      const a2 = transferOf((await transfer(alpha, 1)).body)['transferNumber'];
+      const b1 = transferOf((await transfer(beta, 1)).body)['transferNumber'];
+
+      expect([a1, a2, b1]).toEqual([
+        `TR-${String(year)}-000001`,
+        `TR-${String(year)}-000002`,
+        `TR-${String(year)}-000001`,
+      ]);
+    });
+
+    it('returns the same record on a replay and writes only one', async () => {
+      const tenant = await createTenant('recreplay');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const key = newKey('recreplay');
+
+      const first = await transfer(tenant, 2, { idempotencyKey: key });
+      const second = await transfer(tenant, 2, { idempotencyKey: key });
+
+      expect(asMutation(successData(second.body)).replayed).toBe(true);
+      expect(transferOf(second.body)['id']).toBe(transferOf(first.body)['id']);
+      expect(await transfersCollection().countDocuments({})).toBe(1);
+    });
+
+    it('writes no record, and spends no number, when the source is short', async () => {
+      const tenant = await createTenant('recshort');
+      await stockIn(tenant, 3, InventoryLocation.GODOWN);
+
+      const refused = await transfer(tenant, 5);
+      expect(refused.status).toBe(409);
+      expect(errorCode(refused.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      expect(await transfersCollection().countDocuments({})).toBe(0);
+
+      // The early check refused it before a number was allocated.
+      const next = await transfer(tenant, 3);
+      expect(transferOf(next.body)['transferNumber']).toBe(`TR-${String(year)}-000001`);
+    });
+
+    it('keeps exactly one record when two transfers race for the same stock', async () => {
+      const tenant = await createTenant('recrace');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const [a, b] = await Promise.all([transfer(tenant, 7), transfer(tenant, 7)]);
+
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expect(await transfersCollection().countDocuments({})).toBe(1);
+    });
+
+    it('lists records newest first, filters by variant, and reads one', async () => {
+      const tenant = await createTenant('reclist');
+      await stockIn(tenant, 20, InventoryLocation.GODOWN);
+      await transfer(tenant, 1);
+      await transfer(tenant, 2);
+
+      // STAFF cannot transfer, but may read the history it summarises.
+      const list = await authed(
+        'get',
+        `${ROUTES.transfers}?variant=${tenant.variantId}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(list.status).toBe(200);
+      const rows = items(successData(list.body));
+      expect(rows.map((row) => row['totalQuantity'])).toEqual([2, 1]);
+
+      const other = await authed(
+        'get',
+        `${ROUTES.transfers}?variant=${new Types.ObjectId().toHexString()}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(items(successData(other.body))).toHaveLength(0);
+
+      const first = rows[0];
+      if (first === undefined) throw new Error('no transfer listed');
+      const one = await authed(
+        'get',
+        `${ROUTES.transfers}/${str(first, 'id')}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(one.status).toBe(200);
+      expect(asRecord(successData(one.body))['transferNumber']).toBe(first['transferNumber']);
+    });
+
+    /* ------------------------------ Batches ------------------------------ */
+
+    /** A second variant on the tenant's product, stocked at the godown. */
+    async function secondVariant(tenant: Tenant, godownQuantity: number): Promise<string> {
+      const product = await authed('get', `${ROUTES.inventory}?limit=1`, tenant.admin, tenant.companyId);
+      const productId = str(asRecord(items(successData(product.body))[0]?.['product']), 'productId');
+      const added = await authed(
+        'post',
+        `${ROUTES.products}/${productId}/variants`,
+        tenant.admin,
+        tenant.companyId,
+      ).send({ size: '10', color: 'Black' });
+      expect(added.status).toBe(201);
+      const variants = asRecord(successData(added.body))['variants'] as Record<string, unknown>[];
+      const id = str(variants.find((variant) => variant['size'] === '10') ?? {}, 'id');
+      await authed('post', ROUTES.stockIn, tenant.admin, tenant.companyId).send({
+        variant: id,
+        location: InventoryLocation.GODOWN,
+        quantity: godownQuantity,
+        idempotencyKey: newKey('in2'),
+      });
+      return id;
+    }
+
+    function batch(tenant: Tenant, lines: { variant: string; quantity: number }[], extra = {}) {
+      return authed('post', `${ROUTES.transfers}/batch`, tenant.manager, tenant.companyId).send({
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        lines,
+        idempotencyKey: newKey('batch'),
+        ...extra,
+      });
+    }
+
+    it('moves several variants as ONE numbered transfer', async () => {
+      const tenant = await createTenant('batch');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const other = await secondVariant(tenant, 8);
+
+      const response = await batch(tenant, [
+        { variant: tenant.variantId, quantity: 4 },
+        { variant: other, quantity: 3 },
+      ]);
+      expect(response.status).toBe(200);
+
+      const record = transferOf(response.body);
+      expect(record['transferNumber']).toBe(`TR-${String(year)}-000001`);
+      expect(record['totalQuantity']).toBe(7);
+      expect((record['lines'] as unknown[]).length).toBe(2);
+
+      // Two legs per line, each line under its own key, all pointing at the record.
+      const result = asMutation(successData(response.body));
+      expect(result.movements.map((movement) => movement.type)).toEqual([
+        MovementType.TRANSFER_OUT,
+        MovementType.TRANSFER_IN,
+        MovementType.TRANSFER_OUT,
+        MovementType.TRANSFER_IN,
+      ]);
+      const keys = result.movements.map((movement) => movement.idempotencyKey);
+      expect(keys[0]).toBe(keys[1]);
+      expect(keys[2]).toBe(keys[3]);
+      expect(keys[0]).not.toBe(keys[2]);
+      expect(keys[0]?.startsWith('trf_')).toBe(true);
+
+      // Per line, source then destination.
+      expect(result.inventory.map((position) => [position.location, position.quantity])).toEqual([
+        [InventoryLocation.GODOWN, 6],
+        [InventoryLocation.SHOP, 4],
+        [InventoryLocation.GODOWN, 5],
+        [InventoryLocation.SHOP, 3],
+      ]);
+    });
+
+    it('moves nothing when any line is short, and says which line', async () => {
+      const tenant = await createTenant('batchshort');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const other = await secondVariant(tenant, 2);
+
+      const response = await batch(tenant, [
+        { variant: tenant.variantId, quantity: 4 },
+        { variant: other, quantity: 5 },
+      ]);
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      const constraints = errorConstraints(response.body, 'quantity');
+      expect(constraints).toEqual(
+        expect.arrayContaining(['requested 5', 'available 2', 'line 1', `variant ${other}`]),
+      );
+
+      expect((await positionAt(tenant, InventoryLocation.GODOWN))?.quantity).toBe(10);
+      expect(await transfersCollection().countDocuments({})).toBe(0);
+      expect(
+        await movementModel.countDocuments({
+          type: { $in: [MovementType.TRANSFER_OUT, MovementType.TRANSFER_IN] },
+        }),
+      ).toBe(0);
+    });
+
+    it('names the line of a short ONE-line batch, but not of a single transfer', async () => {
+      const tenant = await createTenant('batchone');
+      await stockIn(tenant, 3, InventoryLocation.GODOWN);
+
+      // The batch endpoint promises the line for every shortfall, however
+      // many lines the batch happens to hold.
+      const short = await batch(tenant, [{ variant: tenant.variantId, quantity: 5 }]);
+      expect(short.status).toBe(409);
+      expect(errorCode(short.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      expect(errorConstraints(short.body, 'quantity')).toEqual(
+        expect.arrayContaining([
+          'requested 5',
+          'available 3',
+          'line 0',
+          `variant ${tenant.variantId}`,
+        ]),
+      );
+
+      // `POST /inventory/transfers` keeps exactly the constraints it always had.
+      const single = await transfer(tenant, 5);
+      expect(single.status).toBe(409);
+      expect(errorCode(single.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      expect(errorConstraints(single.body, 'quantity')).toEqual([
+        'requested 5',
+        'available 3',
+        `location ${InventoryLocation.GODOWN}`,
+      ]);
+    });
+
+    it('refuses the same variant on two lines', async () => {
+      const tenant = await createTenant('batchdup');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const response = await batch(tenant, [
+        { variant: tenant.variantId, quantity: 1 },
+        { variant: tenant.variantId, quantity: 2 },
+      ]);
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(await transfersCollection().countDocuments({})).toBe(0);
+    });
+
+    it('refuses the same variant on two lines spelled in different letter case', async () => {
+      const tenant = await createTenant('batchcase');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      // An ObjectId's hex is case-insensitive: both spellings name one variant.
+      const upper = tenant.variantId.toUpperCase();
+      expect(upper).not.toBe(tenant.variantId);
+
+      const response = await batch(tenant, [
+        { variant: tenant.variantId, quantity: 1 },
+        { variant: upper, quantity: 2 },
+      ]);
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(errorConstraints(response.body, 'lines')).toEqual([
+        `variant ${tenant.variantId} appears more than once`,
+      ]);
+      expect(await transfersCollection().countDocuments({})).toBe(0);
+      expect((await positionAt(tenant, InventoryLocation.GODOWN))?.quantity).toBe(10);
+    });
+
+    it('refuses an empty batch and a same-location batch', async () => {
+      const tenant = await createTenant('batchbad');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      expect((await batch(tenant, [])).status).toBe(400);
+      const same = await batch(tenant, [{ variant: tenant.variantId, quantity: 1 }], {
+        toLocation: InventoryLocation.GODOWN,
+      });
+      expect(same.status).toBe(400);
+      expect(errorCode(same.body)).toBe(ErrorCode.SAME_LOCATION_TRANSFER);
+    });
+
+    it('replays a retried batch, and refuses its key with different lines', async () => {
+      const tenant = await createTenant('batchreplay');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const other = await secondVariant(tenant, 10);
+      const key = newKey('batchreplay');
+      const lines = [
+        { variant: tenant.variantId, quantity: 2 },
+        { variant: other, quantity: 2 },
+      ];
+
+      const first = await batch(tenant, lines, { idempotencyKey: key });
+      const second = await batch(tenant, lines, { idempotencyKey: key });
+      expect(asMutation(successData(second.body)).replayed).toBe(true);
+      expect(transferOf(second.body)['id']).toBe(transferOf(first.body)['id']);
+      expect(asMutation(successData(second.body)).movements).toHaveLength(4);
+      expect((await positionAt(tenant, InventoryLocation.GODOWN))?.quantity).toBe(8);
+
+      const changed = await batch(tenant, [{ variant: other, quantity: 9 }], { idempotencyKey: key });
+      expect(changed.status).toBe(409);
+      expect(errorCode(changed.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+      expect(await transfersCollection().countDocuments({})).toBe(1);
+    });
+
+    it('refuses a key spent on a multi-line batch for a stock-out or an adjustment', async () => {
+      const tenant = await createTenant('batchreuse');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const other = await secondVariant(tenant, 10);
+      const key = newKey('batchreuse');
+
+      const spent = await batch(
+        tenant,
+        [
+          { variant: tenant.variantId, quantity: 2 },
+          { variant: other, quantity: 2 },
+        ],
+        { idempotencyKey: key },
+      );
+      expect(spent.status).toBe(200);
+
+      // The legs carry derived `trf_` keys, so only the record holds this one.
+      const stockOut = await authed('post', ROUTES.stockOut, tenant.manager, tenant.companyId).send(
+        {
+          variant: tenant.variantId,
+          location: InventoryLocation.SHOP,
+          quantity: 1,
+          idempotencyKey: key,
+        },
+      );
+      expect(stockOut.status).toBe(409);
+      expect(errorCode(stockOut.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+
+      const adjustment = await authed(
+        'post',
+        ROUTES.adjustments,
+        tenant.manager,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        physicalQuantity: 0,
+        reason: 'Recount',
+        idempotencyKey: key,
+      });
+      expect(adjustment.status).toBe(409);
+      expect(errorCode(adjustment.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+
+      // Nothing moved after the batch, and nothing was written under the key.
+      expect((await positionAt(tenant, InventoryLocation.SHOP))?.quantity).toBe(2);
+      expect((await positionAt(tenant, InventoryLocation.GODOWN))?.quantity).toBe(8);
+      expect(await movementModel.countDocuments({ idempotencyKey: key })).toBe(0);
+    });
+
+    it('refuses a client key in the reserved trf_ namespace', async () => {
+      const tenant = await createTenant('batchkey');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const response = await batch(tenant, [{ variant: tenant.variantId, quantity: 1 }], {
+        idempotencyKey: 'trf_000000000000000000000000_0',
+      });
+      expect(response.status).toBe(400);
+    });
+
+    it('takes a null reason as no reason, and publishes none', async () => {
+      const tenant = await createTenant('batchnull');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const response = await batch(tenant, [{ variant: tenant.variantId, quantity: 1 }], {
+        reason: null,
+      });
+      expect(response.status).toBe(200);
+
+      // Absent, not null: on the wire `reason` is a string or nothing.
+      expect(transferOf(response.body)).not.toHaveProperty('reason');
+      for (const movement of asMutation(successData(response.body)).movements) {
+        expect(movement).not.toHaveProperty('reason');
+      }
+      expect(await transfersCollection().findOne({})).not.toHaveProperty('reason');
+    });
+
+    it('refuses STAFF', async () => {
+      const tenant = await createTenant('batchstaff');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const response = await authed(
+        'post',
+        `${ROUTES.transfers}/batch`,
+        tenant.staff,
+        tenant.companyId,
+      ).send({
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        lines: [{ variant: tenant.variantId, quantity: 1 }],
+        idempotencyKey: newKey('batchstaff'),
+      });
+      expect(response.status).toBe(403);
+    });
+
+    it('lists a batch under each of its variants', async () => {
+      const tenant = await createTenant('batchlist');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const other = await secondVariant(tenant, 10);
+      await batch(tenant, [
+        { variant: tenant.variantId, quantity: 1 },
+        { variant: other, quantity: 1 },
+      ]);
+
+      for (const variant of [tenant.variantId, other]) {
+        const list = await authed(
+          'get',
+          `${ROUTES.transfers}?variant=${variant}`,
+          tenant.staff,
+          tenant.companyId,
+        );
+        expect(items(successData(list.body))).toHaveLength(1);
+      }
+    });
+
+    it('does not show one company the transfers of another', async () => {
+      const owner = await createTenant('recown');
+      const other = await createTenant('recother');
+      await stockIn(owner, 5, InventoryLocation.GODOWN);
+      const id = str(transferOf((await transfer(owner, 1)).body), 'id');
+
+      const response = await authed(
+        'get',
+        `${ROUTES.transfers}/${id}`,
+        other.admin,
+        other.companyId,
+      );
+      expect(response.status).toBe(404);
+
+      const list = await authed('get', ROUTES.transfers, other.admin, other.companyId);
+      expect(items(successData(list.body))).toHaveLength(0);
     });
   });
 

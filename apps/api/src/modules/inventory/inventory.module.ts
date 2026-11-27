@@ -13,6 +13,7 @@ import {
   InventoryMovementSchema,
 } from './schemas/inventory-movement.schema';
 import { Inventory, InventorySchema } from './schemas/inventory.schema';
+import { StockTransfer, StockTransferSchema } from './schemas/stock-transfer.schema';
 import { TransactionService } from './transaction.service';
 
 /**
@@ -33,6 +34,7 @@ import { TransactionService } from './transaction.service';
     MongooseModule.forFeature([
       { name: Inventory.name, schema: InventorySchema },
       { name: InventoryMovement.name, schema: InventoryMovementSchema },
+      { name: StockTransfer.name, schema: StockTransferSchema },
     ]),
     // Brings the ProductVariant and Product models, so a variant can be
     // resolved and tenant-checked without this module redeclaring the schemas.

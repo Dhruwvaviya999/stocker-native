@@ -50,7 +50,11 @@ export const movementTypeSchema = z.enum([
 
 export type MovementType = z.infer<typeof movementTypeSchema>;
 
-export const movementReferenceTypeSchema = z.enum(['PURCHASE', 'SALE']);
+/**
+ * Which document raised a movement. Mirrors the API's `MovementReferenceType`:
+ * a purchase order receipt or return, a sale, or a transfer record.
+ */
+export const movementReferenceTypeSchema = z.enum(['PURCHASE_ORDER', 'SALE', 'TRANSFER']);
 
 export type MovementReferenceType = z.infer<typeof movementReferenceTypeSchema>;
 
@@ -185,10 +189,37 @@ export const inventoryDetailSchema = z.object({
  * applied — `movements` are the original entries. The confirmation screen says
  * so out loud rather than reporting a second success for one action.
  */
+export const stockTransferLineSchema = z.object({
+  quantity: z.number().int().positive(),
+  product: inventoryProductSchema.nullable(),
+});
+
+/**
+ * A transfer's record (`TR-2026-000012`): `GET /inventory/transfers` and the
+ * `transfer` on a transfer's mutation result. One line or many; every ledger
+ * leg carries `referenceType: 'TRANSFER'` and this `id`.
+ */
+export const stockTransferSchema = z.object({
+  id: z.string().min(1),
+  transferNumber: z.string().min(1),
+  fromLocation: inventoryLocationSchema,
+  toLocation: inventoryLocationSchema,
+  lines: z.array(stockTransferLineSchema).min(1),
+  totalQuantity: z.number().int().positive(),
+  reason: z.string().optional(),
+  transferredBy: movementActorSchema.nullable(),
+  createdAt: z.string(),
+});
+
 export const stockMutationResultSchema = z.object({
   inventory: z.array(inventorySchema),
   movements: z.array(movementSchema),
   replayed: z.boolean(),
+  /**
+   * Only on a transfer's result. Null when replaying a transfer made before
+   * transfer records existed.
+   */
+  transfer: stockTransferSchema.nullable().optional(),
 });
 
 export type InventoryProduct = z.infer<typeof inventoryProductSchema>;
@@ -197,6 +228,8 @@ export type MovementActor = z.infer<typeof movementActorSchema>;
 export type Movement = z.infer<typeof movementSchema>;
 export type InventoryDetail = z.infer<typeof inventoryDetailSchema>;
 export type StockMutationResult = z.infer<typeof stockMutationResultSchema>;
+export type StockTransfer = z.infer<typeof stockTransferSchema>;
+export type StockTransferLine = z.infer<typeof stockTransferLineSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* List filters                                                               */

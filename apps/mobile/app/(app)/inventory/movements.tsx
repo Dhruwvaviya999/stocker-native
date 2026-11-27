@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { IconButton, Text } from '@/components/ui';
 import {
   EMPTY_MOVEMENT_FILTERS,
   getStockErrorMessage,
@@ -126,6 +126,23 @@ export default function MovementHistoryScreen() {
               : undefined
           }
           onBack={() => router.back()}
+          /*
+            Transfers open from here rather than the Inventory tab, where a
+            fourth header icon squeezed the title. A transfer is its TRANSFER
+            movements under one number, and both screens need the history
+            permission this one already has. An icon rather than a labelled
+            button: a label here would truncate "Movement history" on a
+            narrow phone, the same squeeze moved one screen over.
+          */
+          right={
+            <IconButton
+              icon="swap-horizontal"
+              accessibilityLabel="Transfers"
+              variant="ghost"
+              size="md"
+              onPress={() => router.push('/inventory/transfers')}
+            />
+          }
         />
       </View>
 

@@ -35,6 +35,7 @@ import { renderWithProviders } from '@/test-utils';
 
 import type { PurchaseOrderInput } from './api';
 import type { PurchaseOrderDetail, Supplier } from './types';
+import { VariantPicker } from './variant-picker';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -883,5 +884,54 @@ describe('the picker path', () => {
       supplier: 'sup-1',
       items: [{ variant: 'var-1', orderedQuantity: 2, unitPurchasePricePaise: 300000 }],
     });
+  });
+});
+
+/* ========================================================================= */
+/* The picker, borrowed                                                      */
+/* ========================================================================= */
+
+describe('the picker in another form', () => {
+  // The stock transfer form reuses this picker. Its wording is passed in, so a
+  // transfer never reads "On order" or mentions purchase orders; the order
+  // form keeps the defaults asserted above.
+  it('badges an already-added variant with the wording it is given', async () => {
+    signedIn(MANAGER);
+
+    const rendered = await renderWithProviders(
+      <VariantPicker
+        visible
+        onClose={jest.fn()}
+        onPick={jest.fn()}
+        excludeVariantIds={['var-1']}
+        addedLabel="Added"
+      />,
+    );
+    queryClient = rendered.queryClient;
+
+    await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
+    const row = await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG');
+    expect(within(row).getByText('Added')).toBeTruthy();
+    expect(within(row).queryByText('On order')).toBeNull();
+  });
+
+  it('says what an empty catalog means for the form using it', async () => {
+    signedIn(MANAGER);
+    catalogApi.fetchProducts.mockResolvedValue(page([]));
+
+    const rendered = await renderWithProviders(
+      <VariantPicker
+        visible
+        onClose={jest.fn()}
+        onPick={jest.fn()}
+        emptyDescription="Add products to the catalog before moving stock."
+      />,
+    );
+    queryClient = rendered.queryClient;
+
+    expect(
+      await screen.findByText('Add products to the catalog before moving stock.'),
+    ).toBeTruthy();
+    expect(screen.queryByText(/purchase order/)).toBeNull();
   });
 });

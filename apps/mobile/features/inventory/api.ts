@@ -22,6 +22,7 @@ import {
   movementSchema,
   paginationMetaSchema,
   stockMutationResultSchema,
+  stockTransferSchema,
   type Inventory,
   type InventoryDetail,
   type InventoryFilters,
@@ -30,6 +31,7 @@ import {
   type MovementFilters,
   type PersistedStockState,
   type StockMutationResult,
+  type StockTransfer,
 } from './types';
 
 const INVENTORY_BASE = '/api/v1/inventory';
@@ -88,6 +90,29 @@ export async function fetchInventory(query: InventoryPageQuery, options?: Reques
 export interface MovementPageQuery extends MovementFilters {
   page: number;
   limit: number;
+}
+
+export interface TransferPageQuery {
+  page: number;
+  limit: number;
+  /** Only this variant's transfers. */
+  variantId?: string | null | undefined;
+}
+
+/** Transfer records, newest first. */
+export async function fetchTransfers(
+  query: TransferPageQuery,
+  options?: RequestOptions,
+): Promise<Page<StockTransfer>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}/transfers${queryString({
+      page: query.page,
+      limit: query.limit,
+      variant: query.variantId,
+    })}`,
+    options,
+  );
+  return paginated(stockTransferSchema).parse(payload);
 }
 
 export async function fetchMovements(query: MovementPageQuery, options?: RequestOptions): Promise<Page<Movement>> {
@@ -296,4 +321,25 @@ export interface StockTransferInput extends StockOperationInput {
 export async function stockTransfer(input: StockTransferInput): Promise<StockMutationResult> {
   const payload: unknown = await apiPost(`${INVENTORY_BASE}/transfers`, input);
   return stockMutationResultSchema.parse(payload);
+}
+
+/** Several variants, one transfer, one number. All lines land or none do. */
+export interface StockTransferBatchInput {
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  lines: { variant: string; quantity: number }[];
+  reason?: string;
+  idempotencyKey: string;
+}
+
+export async function stockTransferBatch(
+  input: StockTransferBatchInput,
+): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/transfers/batch`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+export async function fetchTransfer(id: string, options?: RequestOptions): Promise<StockTransfer> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/transfers/${id}`, options);
+  return stockTransferSchema.parse(payload);
 }

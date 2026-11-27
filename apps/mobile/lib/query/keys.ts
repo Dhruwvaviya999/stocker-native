@@ -122,6 +122,15 @@ export const inventoryKeys = {
    */
   positionMovements: (companyId: string, inventoryId: string, filters: unknown) =>
     [...inventoryRoot, companyId, 'movements', 'position', inventoryId, filters] as const,
+  /**
+   * Transfer records. UNDER `movements` for the same reason as the position
+   * history: every stock operation already invalidates that subtree, and it
+   * stays out of the offline cache like the rest of the ledger.
+   */
+  transfers: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'movements', 'transfers', filters] as const,
+  transfer: (companyId: string, transferId: string) =>
+    [...inventoryRoot, companyId, 'movements', 'transfer', transferId] as const,
 } as const;
 
 const purchasingRoot = ['purchasing'] as const;

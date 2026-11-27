@@ -301,7 +301,20 @@ describe('parseInsufficientStock', () => {
     const parsed = parseInsufficientStock(
       insufficientStockError(['requested 30', 'available 4', 'location SHOP']),
     );
-    expect(parsed).toEqual({ requested: 30, available: 4, location: 'SHOP' });
+    expect(parsed).toEqual({ requested: 30, available: 4, location: 'SHOP', line: null });
+  });
+
+  it('reads which line of a multi-item transfer was short', () => {
+    const parsed = parseInsufficientStock(
+      insufficientStockError([
+        'requested 5',
+        'available 2',
+        'location GODOWN',
+        'line 1',
+        'variant 68af1a2b3c4d5e6f70819101',
+      ]),
+    );
+    expect(parsed).toEqual({ requested: 5, available: 2, location: 'GODOWN', line: 1 });
   });
 
   it('returns null rather than a half-parsed result', () => {
@@ -319,7 +332,7 @@ describe('parseInsufficientStock', () => {
     const parsed = parseInsufficientStock(
       insufficientStockError(['requested 30', 'available 4', 'location WAREHOUSE']),
     );
-    expect(parsed).toEqual({ requested: 30, available: 4, location: null });
+    expect(parsed).toEqual({ requested: 30, available: 4, location: null, line: null });
   });
 
   it('returns null for any other code', () => {

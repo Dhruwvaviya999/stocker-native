@@ -25,14 +25,18 @@ import {
   type InventoryQueryDto,
   type LowStockQueryDto,
   type MovementQueryDto,
+  type TransferQueryDto,
 } from './dto/inventory-request.dto';
 import {
   toInventoryView,
   toMovementView,
+  toTransferView,
   type ActorFields,
   type InventoryDetailView,
   type InventoryMovementView,
   type InventoryView,
+  type StockTransferResult,
+  type StockTransferView,
   type VariantWithProduct,
 } from './dto/inventory-response.dto';
 import type { InventoryLocation } from './enums/inventory-location.enum';
@@ -43,6 +47,7 @@ import {
   type InventoryMovementDocument,
 } from './schemas/inventory-movement.schema';
 import { Inventory, type InventoryDocument } from './schemas/inventory.schema';
+import { StockTransfer, type StockTransferDocument } from './schemas/stock-transfer.schema';
 
 /** How many recent entries the detail screen shows. Enough to explain, not a feed. */
 const RECENT_MOVEMENT_LIMIT = 20;
@@ -97,6 +102,8 @@ export class InventoryQueryService {
     private readonly productModel: Model<ProductDocument>,
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
+    @InjectModel(StockTransfer.name)
+    private readonly transferModel: Model<StockTransferDocument>,
   ) {}
 
   /* ---------------------------------------------------------------------- */
@@ -393,6 +400,79 @@ export class InventoryQueryService {
       ),
       total,
       query,
+    );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Transfers                                                              */
+  /* ---------------------------------------------------------------------- */
+
+  async listTransfers(
+    context: CompanyContext,
+    query: TransferQueryDto,
+  ): Promise<PaginatedResult<StockTransferView>> {
+    const filter: Record<string, unknown> = { company: new Types.ObjectId(context.id) };
+    if (query.variant !== undefined && Types.ObjectId.isValid(query.variant)) {
+      // Any transfer with a line for this variant.
+      filter['lines.variant'] = new Types.ObjectId(query.variant);
+    }
+    const scopedFilter = filter as QueryFilter<StockTransferDocument>;
+
+    const [transfers, total] = await Promise.all([
+      this.transferModel
+        .find(scopedFilter)
+        // `_id` breaks ties, so a page boundary never shows one twice.
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(query.skip)
+        .limit(query.limit)
+        .exec(),
+      this.transferModel.countDocuments(scopedFilter).exec(),
+    ]);
+
+    return paginate(await this.projectTransfers(transfers), total, query);
+  }
+
+  /** Scoped to the caller's company: another tenant's id is simply not found. */
+  async findTransfer(context: CompanyContext, id: string): Promise<StockTransferView> {
+    const transfer = Types.ObjectId.isValid(id)
+      ? await this.transferModel
+          .findOne({ _id: new Types.ObjectId(id), company: new Types.ObjectId(context.id) })
+          .exec()
+      : null;
+    if (transfer === null) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'That transfer could not be found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const [view] = await this.projectTransfers([transfer]);
+    return view!;
+  }
+
+  /** A transfer's mutation result: the usual projection plus its record. */
+  async projectTransferOutcome(outcome: {
+    inventory: InventoryDocument[];
+    movements: InventoryMovementDocument[];
+    replayed: boolean;
+    transfer: StockTransferDocument | null;
+  }): Promise<StockTransferResult> {
+    const [projected, transfers] = await Promise.all([
+      this.projectOutcome(outcome),
+      outcome.transfer === null ? Promise.resolve([]) : this.projectTransfers([outcome.transfer]),
+    ]);
+    return { ...projected, transfer: transfers[0] ?? null };
+  }
+
+  private async projectTransfers(
+    transfers: readonly StockTransferDocument[],
+  ): Promise<StockTransferView[]> {
+    const [catalog, actors] = await Promise.all([
+      this.loadCatalog(transfers.flatMap((transfer) => transfer.lines.map((line) => line.variant))),
+      this.loadActors(transfers.map((transfer) => transfer.transferredBy)),
+    ]);
+    return transfers.map((transfer) =>
+      toTransferView(transfer, catalog, actors.get(transfer.transferredBy.toString())),
     );
   }
 
