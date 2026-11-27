@@ -144,15 +144,26 @@ export default function InventoryScreen() {
                 <Ionicons name="alert-circle-outline" size={22} color={colors.foreground} />
               </Pressable>
               {canViewHistory ? (
-                <Pressable
-                  onPress={() => router.push('/inventory/movements')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Movement history"
-                  accessibilityHint="Opens every recorded stock movement"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="time-outline" size={22} color={colors.foreground} />
-                </Pressable>
+                <>
+                  <Pressable
+                    onPress={() => router.push('/inventory/transfers')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Transfers"
+                    accessibilityHint="Opens every numbered transfer between the shop and the godown"
+                    className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
+                  >
+                    <Ionicons name="swap-horizontal" size={22} color={colors.foreground} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push('/inventory/movements')}
+                    accessibilityRole="button"
+                    accessibilityLabel="Movement history"
+                    accessibilityHint="Opens every recorded stock movement"
+                    className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
+                  >
+                    <Ionicons name="time-outline" size={22} color={colors.foreground} />
+                  </Pressable>
+                </>
               ) : null}
             </>
           }

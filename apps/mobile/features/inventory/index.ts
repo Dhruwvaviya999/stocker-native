@@ -56,6 +56,7 @@ export {
 export type { MovementEntry } from './transfer-grouping';
 
 export { TransferRow } from './transfer-row';
+export { TransferRecordRow } from './transfer-record-row';
 
 export { totalUnits, VariantStockCard } from './variant-stock-card';
 export type { VariantStockCardProps } from './variant-stock-card';
@@ -145,6 +146,7 @@ export type {
   PersistedStockState,
   StockMutationResult,
   StockState,
+  StockTransfer,
 } from './types';
 
 export {
@@ -161,6 +163,7 @@ export {
   useStockOut,
   useStockReturn,
   useStockTransfer,
+  useTransferList,
   useUpdateReorderSettings,
   useVariantPositions,
 } from './use-inventory';
@@ -172,4 +175,5 @@ export type {
   LowStockListResult,
   MovementListResult,
   ReorderSettingsMutation,
+  TransferListResult,
 } from './use-inventory';

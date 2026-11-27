@@ -224,6 +224,7 @@ describe('Inventory operations workflow (e2e)', () => {
       movementModel.deleteMany({}).exec(),
       inventoryModel.deleteMany({}).exec(),
       connection.collection('notifications').deleteMany({}),
+      connection.collection('stock_transfers').deleteMany({}),
       connection.collection('product_variants').deleteMany({}),
       connection.collection('products').deleteMany({}),
       connection.collection('categories').deleteMany({}),
@@ -546,6 +547,179 @@ describe('Inventory operations workflow (e2e)', () => {
       });
       expect(response.status).toBe(403);
       expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+    });
+  });
+
+  /* ======================================================================== */
+  /* Transfer records                                                         */
+  /* ======================================================================== */
+
+  describe('transfer records', () => {
+    const transfersCollection = () => connection.collection('stock_transfers');
+    const year = new Date().getUTCFullYear();
+
+    async function transfer(
+      tenant: Tenant,
+      quantity: number,
+      overrides: Record<string, unknown> = {},
+    ) {
+      return authed('post', ROUTES.transfers, tenant.manager, tenant.companyId).send({
+        variant: tenant.variantId,
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        quantity,
+        idempotencyKey: newKey('rec'),
+        ...overrides,
+      });
+    }
+
+    function transferOf(body: unknown): Record<string, unknown> {
+      return asRecord(asRecord(successData(body))['transfer']);
+    }
+
+    it('writes a numbered record that both legs point at', async () => {
+      const tenant = await createTenant('record');
+      await stockIn(tenant, 20, InventoryLocation.GODOWN);
+
+      const response = await transfer(tenant, 6, { reason: 'Weekend display' });
+      expect(response.status).toBe(200);
+
+      const record = transferOf(response.body);
+      expect(record['transferNumber']).toBe(`TR-${String(year)}-000001`);
+      expect(record).toMatchObject({
+        fromLocation: InventoryLocation.GODOWN,
+        toLocation: InventoryLocation.SHOP,
+        quantity: 6,
+        reason: 'Weekend display',
+      });
+      expect(asRecord(record['transferredBy'])['id']).toBe(tenant.manager.userId);
+      expect(asRecord(record['product'])['variantId']).toBe(tenant.variantId);
+
+      const legs = asMutation(successData(response.body)).movements as unknown as Record<
+        string,
+        unknown
+      >[];
+      for (const leg of legs) {
+        expect(leg['referenceType']).toBe('TRANSFER');
+        expect(leg['referenceId']).toBe(record['id']);
+      }
+
+      const stored = await transfersCollection().findOne({});
+      expect(String(stored?.['outMovement'])).toBe(
+        legs.find((leg) => leg['type'] === MovementType.TRANSFER_OUT)?.['id'],
+      );
+      expect(String(stored?.['inMovement'])).toBe(
+        legs.find((leg) => leg['type'] === MovementType.TRANSFER_IN)?.['id'],
+      );
+    });
+
+    it('numbers transfers in order, separately for each company', async () => {
+      const alpha = await createTenant('numa');
+      const beta = await createTenant('numb');
+      await stockIn(alpha, 20, InventoryLocation.GODOWN);
+      await stockIn(beta, 20, InventoryLocation.GODOWN);
+
+      const a1 = transferOf((await transfer(alpha, 1)).body)['transferNumber'];
+      const a2 = transferOf((await transfer(alpha, 1)).body)['transferNumber'];
+      const b1 = transferOf((await transfer(beta, 1)).body)['transferNumber'];
+
+      expect([a1, a2, b1]).toEqual([
+        `TR-${String(year)}-000001`,
+        `TR-${String(year)}-000002`,
+        `TR-${String(year)}-000001`,
+      ]);
+    });
+
+    it('returns the same record on a replay and writes only one', async () => {
+      const tenant = await createTenant('recreplay');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+      const key = newKey('recreplay');
+
+      const first = await transfer(tenant, 2, { idempotencyKey: key });
+      const second = await transfer(tenant, 2, { idempotencyKey: key });
+
+      expect(asMutation(successData(second.body)).replayed).toBe(true);
+      expect(transferOf(second.body)['id']).toBe(transferOf(first.body)['id']);
+      expect(await transfersCollection().countDocuments({})).toBe(1);
+    });
+
+    it('writes no record, and spends no number, when the source is short', async () => {
+      const tenant = await createTenant('recshort');
+      await stockIn(tenant, 3, InventoryLocation.GODOWN);
+
+      const refused = await transfer(tenant, 5);
+      expect(refused.status).toBe(409);
+      expect(errorCode(refused.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      expect(await transfersCollection().countDocuments({})).toBe(0);
+
+      // The early check refused it before a number was allocated.
+      const next = await transfer(tenant, 3);
+      expect(transferOf(next.body)['transferNumber']).toBe(`TR-${String(year)}-000001`);
+    });
+
+    it('keeps exactly one record when two transfers race for the same stock', async () => {
+      const tenant = await createTenant('recrace');
+      await stockIn(tenant, 10, InventoryLocation.GODOWN);
+
+      const [a, b] = await Promise.all([transfer(tenant, 7), transfer(tenant, 7)]);
+
+      expect([a.status, b.status].sort()).toEqual([200, 409]);
+      expect(await transfersCollection().countDocuments({})).toBe(1);
+    });
+
+    it('lists records newest first, filters by variant, and reads one', async () => {
+      const tenant = await createTenant('reclist');
+      await stockIn(tenant, 20, InventoryLocation.GODOWN);
+      await transfer(tenant, 1);
+      await transfer(tenant, 2);
+
+      // STAFF cannot transfer, but may read the history it summarises.
+      const list = await authed(
+        'get',
+        `${ROUTES.transfers}?variant=${tenant.variantId}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(list.status).toBe(200);
+      const rows = items(successData(list.body));
+      expect(rows.map((row) => row['quantity'])).toEqual([2, 1]);
+
+      const other = await authed(
+        'get',
+        `${ROUTES.transfers}?variant=${new Types.ObjectId().toHexString()}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(items(successData(other.body))).toHaveLength(0);
+
+      const first = rows[0];
+      if (first === undefined) throw new Error('no transfer listed');
+      const one = await authed(
+        'get',
+        `${ROUTES.transfers}/${str(first, 'id')}`,
+        tenant.staff,
+        tenant.companyId,
+      );
+      expect(one.status).toBe(200);
+      expect(asRecord(successData(one.body))['transferNumber']).toBe(first['transferNumber']);
+    });
+
+    it('does not show one company the transfers of another', async () => {
+      const owner = await createTenant('recown');
+      const other = await createTenant('recother');
+      await stockIn(owner, 5, InventoryLocation.GODOWN);
+      const id = str(transferOf((await transfer(owner, 1)).body), 'id');
+
+      const response = await authed(
+        'get',
+        `${ROUTES.transfers}/${id}`,
+        other.admin,
+        other.companyId,
+      );
+      expect(response.status).toBe(404);
+
+      const list = await authed('get', ROUTES.transfers, other.admin, other.companyId);
+      expect(items(successData(list.body))).toHaveLength(0);
     });
   });
 

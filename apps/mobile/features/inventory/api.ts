@@ -22,6 +22,7 @@ import {
   movementSchema,
   paginationMetaSchema,
   stockMutationResultSchema,
+  stockTransferSchema,
   type Inventory,
   type InventoryDetail,
   type InventoryFilters,
@@ -30,6 +31,7 @@ import {
   type MovementFilters,
   type PersistedStockState,
   type StockMutationResult,
+  type StockTransfer,
 } from './types';
 
 const INVENTORY_BASE = '/api/v1/inventory';
@@ -88,6 +90,29 @@ export async function fetchInventory(query: InventoryPageQuery, options?: Reques
 export interface MovementPageQuery extends MovementFilters {
   page: number;
   limit: number;
+}
+
+export interface TransferPageQuery {
+  page: number;
+  limit: number;
+  /** Only this variant's transfers. */
+  variantId?: string | null | undefined;
+}
+
+/** Transfer records, newest first. */
+export async function fetchTransfers(
+  query: TransferPageQuery,
+  options?: RequestOptions,
+): Promise<Page<StockTransfer>> {
+  const payload: unknown = await apiGet(
+    `${INVENTORY_BASE}/transfers${queryString({
+      page: query.page,
+      limit: query.limit,
+      variant: query.variantId,
+    })}`,
+    options,
+  );
+  return paginated(stockTransferSchema).parse(payload);
 }
 
 export async function fetchMovements(query: MovementPageQuery, options?: RequestOptions): Promise<Page<Movement>> {

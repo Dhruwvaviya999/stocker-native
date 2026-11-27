@@ -460,3 +460,10 @@ export class MovementQueryDto extends PageQueryDto {
   @IsEnum(MovementSort)
   sort?: MovementSort;
 }
+
+/** `GET /inventory/transfers`: newest first, optionally for one variant. */
+export class TransferQueryDto extends PageQueryDto {
+  @IsOptional()
+  @IsMongoId()
+  variant?: string;
+}

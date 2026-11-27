@@ -44,6 +44,7 @@ import {
   fetchInventory,
   fetchInventoryDetail,
   fetchLowStock,
+  fetchTransfers,
   fetchVariantPositions,
   stockAdjust,
   stockIn,
@@ -89,7 +90,12 @@ const SERVER_MOVEMENT_TYPES = [
   'SALES_RETURN',
 ] as const;
 
-const SERVER_MOVEMENT_REFERENCE_TYPES = ['PURCHASE', 'SALE'] as const;
+/*
+ * From `MovementReferenceType` in the same file. This list once read
+ * ['PURCHASE', 'SALE']: no movement written by receiving a purchase order would
+ * parse, and the movement history failed on the first delivery.
+ */
+const SERVER_MOVEMENT_REFERENCE_TYPES = ['PURCHASE_ORDER', 'SALE', 'TRANSFER'] as const;
 
 /*
  * From `apps/api/src/modules/inventory/dto/inventory-request.dto.ts`. These are
@@ -218,6 +224,13 @@ describe('movement type', () => {
 
   it('rejects the generic RETURN that was split into PURCHASE_RETURN and SALES_RETURN', () => {
     expect(movementTypeSchema.safeParse('RETURN').success).toBe(false);
+  });
+
+  it('accepts exactly the reference types the server can produce', () => {
+    expect([...movementReferenceTypeSchema.options].sort()).toEqual(
+      [...SERVER_MOVEMENT_REFERENCE_TYPES].sort(),
+    );
+    expect(movementReferenceTypeSchema.safeParse('PURCHASE').success).toBe(false);
   });
 
   it('accepts no value the server cannot produce', () => {
@@ -447,5 +460,96 @@ describe('a whole inventory position, as the server actually sends one', () => {
     expect(parsed.stockState).toBe('NORMAL');
     expect(parsed.reorderPoint).toBeNull();
     expect(parsed.isReorderEnabled).toBe(true);
+  });
+});
+
+/* -------------------------------------------------------------------------- */
+/* Transfer records                                                           */
+/* -------------------------------------------------------------------------- */
+
+/** A transfer record as `GET /inventory/transfers` and a transfer's result carry it. */
+function serverTransfer(overrides: Record<string, unknown> = {}): unknown {
+  return {
+    id: '68af1a2b3c4d5e6f70819400',
+    transferNumber: 'TR-2026-000012',
+    fromLocation: 'GODOWN',
+    toLocation: 'SHOP',
+    quantity: 6,
+    reason: 'Weekend display',
+    transferredBy: { id: '68af1a2b3c4d5e6f70819001', name: 'Priya' },
+    createdAt: '2026-11-27T07:05:14.379Z',
+    product: null,
+    ...overrides,
+  };
+}
+
+function transferLeg(type: 'TRANSFER_OUT' | 'TRANSFER_IN'): unknown {
+  return {
+    ...(serverMovement() as Record<string, unknown>),
+    type,
+    quantity: 6,
+    referenceType: 'TRANSFER',
+    referenceId: '68af1a2b3c4d5e6f70819400',
+  };
+}
+
+describe('transfer records', () => {
+  it('POST /inventory/transfers carries the record, and legs that point at it', async () => {
+    mockPost.mockResolvedValueOnce({
+      inventory: [serverPosition('NORMAL')],
+      movements: [transferLeg('TRANSFER_OUT'), transferLeg('TRANSFER_IN')],
+      replayed: false,
+      transfer: serverTransfer(),
+    });
+
+    const result = await stockTransfer({
+      variant: '68af1a2b3c4d5e6f70819101',
+      fromLocation: 'GODOWN',
+      toLocation: 'SHOP',
+      quantity: 6,
+      idempotencyKey: 'wire-contract-transfer-0002',
+    });
+
+    expect(result.transfer?.transferNumber).toBe('TR-2026-000012');
+    expect(result.movements.map((movement) => movement.referenceId)).toEqual([
+      '68af1a2b3c4d5e6f70819400',
+      '68af1a2b3c4d5e6f70819400',
+    ]);
+  });
+
+  it('accepts a null record, for a replay of a transfer made before records existed', async () => {
+    mockPost.mockResolvedValueOnce({
+      inventory: [serverPosition('NORMAL')],
+      movements: [serverMovement()],
+      replayed: true,
+      transfer: null,
+    });
+
+    const result = await stockTransfer({
+      variant: '68af1a2b3c4d5e6f70819101',
+      fromLocation: 'GODOWN',
+      toLocation: 'SHOP',
+      quantity: 6,
+      idempotencyKey: 'wire-contract-transfer-0003',
+    });
+
+    expect(result.transfer).toBeNull();
+  });
+
+  it('GET /inventory/transfers sends the variant scope and parses the page', async () => {
+    mockGet.mockResolvedValueOnce(serverPage([serverTransfer()]));
+
+    const page = await fetchTransfers({ page: 2, limit: 25, variantId: 'v-1' });
+
+    expect(mockGet.mock.calls[0]?.[0]).toBe('/api/v1/inventory/transfers?page=2&limit=25&variant=v-1');
+    expect(page.items[0]?.transferNumber).toBe('TR-2026-000012');
+  });
+
+  it('GET /inventory/transfers omits the variant when unscoped', async () => {
+    mockGet.mockResolvedValueOnce(serverPage([]));
+
+    await fetchTransfers({ page: 1, limit: 25, variantId: null });
+
+    expect(mockGet.mock.calls[0]?.[0]).toBe('/api/v1/inventory/transfers?page=1&limit=25');
   });
 });

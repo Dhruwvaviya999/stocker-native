@@ -33,6 +33,7 @@ import {
   fetchLowStock,
   fetchMovements,
   fetchPositionMovements,
+  fetchTransfers,
   fetchVariantPositions,
   stockAdjust,
   stockIn,
@@ -57,6 +58,7 @@ import type {
   MovementFilters,
   PersistedStockState,
   StockMutationResult,
+  StockTransfer,
 } from './types';
 
 /** One screenful. Twenty rows fills a phone twice over without over-fetching. */
@@ -237,6 +239,38 @@ export function useMovementList(filters: MovementFilters): MovementListResult {
 
   return {
     movements,
+    total: query.data?.pages[0]?.meta.total ?? 0,
+    query: query as UseInfiniteQueryResult<unknown, Error>,
+  };
+}
+
+export interface TransferListResult {
+  transfers: StockTransfer[];
+  total: number;
+  query: UseInfiniteQueryResult<unknown, Error>;
+}
+
+/** Transfer records, newest first; optionally one variant's. */
+export function useTransferList(variantId: string | null): TransferListResult {
+  const companyId = useActiveCompanyId();
+
+  const query = useInfiniteQuery({
+    queryKey: inventoryKeys.transfers(companyId ?? 'none', { variantId }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchTransfers({ page: pageParam, limit: MOVEMENT_PAGE_SIZE, variantId }, { signal }),
+    initialPageParam: 1,
+    getNextPageParam: (lastPage: Page<StockTransfer>) =>
+      lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
+    enabled: companyId !== null,
+  });
+
+  const transfers = useMemo(
+    () => query.data?.pages.flatMap((page) => page.items) ?? [],
+    [query.data],
+  );
+
+  return {
+    transfers,
     total: query.data?.pages[0]?.meta.total ?? 0,
     query: query as UseInfiniteQueryResult<unknown, Error>,
   };

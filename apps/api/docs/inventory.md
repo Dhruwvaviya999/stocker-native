@@ -307,6 +307,8 @@ GET  /inventory                                  inventory:read
 GET  /inventory/:id/movements                    inventory:history
 GET  /inventory/movements                        inventory:history
 GET  /inventory/variants/:variantId/positions    inventory:read
+GET  /inventory/transfers                        inventory:history
+GET  /inventory/transfers/:transferId            inventory:history
 GET  /inventory/:id                              inventory:read
 
 POST /inventory/stock-in       inventory:stock_in
@@ -530,8 +532,8 @@ One operation, because that is what a person did. Both legs carry:
 
 The ledger's unique index is `(company, idempotencyKey, type)`. One key plus two
 distinct types is exactly two rows — a third leg under one key is impossible —
-so the pair is precisely representable without a second ledger, a transfer
-collection, or a field invented to join them.
+so the pair is precisely representable without a second ledger or a field
+invented to join them.
 
 The mobile client groups on it (`transfer-grouping.ts`) and renders one row
 reading `Transfer · 5 · Shop → Godown` with both running balances. **The
@@ -543,6 +545,27 @@ history where the partner belongs to the other position — renders that leg
 alone. It is a true entry, and `counterpartLocation` still names where the stock
 went. Hiding it until a partner that will never arrive would put a hole in an
 audit trail.
+
+### Transfer records
+
+Every transfer also writes a **record** in `stock_transfers`, in the same transaction
+as both legs: `transferNumber` (`TR-2026-000012`), variant, from, to, quantity,
+reason, who, when, and the two movement ids. Both legs carry
+`referenceType: TRANSFER` and `referenceId` = the record's id. The ledger is still
+the source of truth for quantities; the record is what a person quotes.
+
+- `POST /inventory/transfers` answers the usual mutation result plus `transfer`
+  (the record). A replay returns the same record. `transfer` is `null` only when
+  replaying a transfer made before records existed; those old transfers have no
+  record and no reference, and are not backfilled.
+- `GET /inventory/transfers?variant=&page=&limit=` lists records newest first;
+  `GET /inventory/transfers/:transferId` reads one (`404 NOT_FOUND` across companies).
+- Numbers come from `SequenceService` (`stock-transfer`, per company per year),
+  allocated outside the transaction. A transfer refused by the stock guard can leave
+  a gap; an early availability check refuses the common case before a number is spent.
+- Unique indexes: `{company, transferNumber}`, `{company, idempotencyKey}`.
+- The recent-activity feed still shows transfers (its manual-movement filter accepts
+  `referenceType` absent or `TRANSFER`).
 
 ### Refusals
 

@@ -63,6 +63,12 @@ export enum MovementReferenceType {
   PURCHASE_ORDER = 'PURCHASE_ORDER',
   /** Reserved for Phase 7. Nothing populates this yet. */
   SALE = 'SALE',
+  /**
+   * A stock transfer. `referenceId` is the `stock_transfers` record; both legs
+   * (TRANSFER_OUT and TRANSFER_IN) point at the same one. Transfers made before
+   * transfer records existed carry no reference.
+   */
+  TRANSFER = 'TRANSFER',
 }
 
 /**

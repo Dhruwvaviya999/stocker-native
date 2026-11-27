@@ -13,6 +13,7 @@ import {
   ProductVariant,
   type ProductVariantDocument,
 } from '@/modules/catalog/schemas/product-variant.schema';
+import { SequenceService } from '@/modules/sequences/sequence.service';
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import type {
@@ -38,6 +39,12 @@ import {
   MAX_INVENTORY_QUANTITY,
   type InventoryDocument,
 } from './schemas/inventory.schema';
+import {
+  formatTransferNumber,
+  STOCK_TRANSFER_SEQUENCE,
+  StockTransfer,
+  type StockTransferDocument,
+} from './schemas/stock-transfer.schema';
 import { NotificationType } from '@/modules/notifications/enums/notification-type.enum';
 import { StockAlertService } from '@/modules/notifications/stock-alert.service';
 
@@ -72,6 +79,14 @@ export interface StockOperationOutcome {
   inventory: InventoryDocument[];
   movements: InventoryMovementDocument[];
   replayed: boolean;
+}
+
+/**
+ * A transfer's outcome, with its record. `transfer` is null only when replaying
+ * a transfer made before transfer records existed.
+ */
+export interface StockTransferOutcome extends StockOperationOutcome {
+  transfer: StockTransferDocument | null;
 }
 
 /**
@@ -231,7 +246,10 @@ export class InventoryWriteService {
     private readonly variantModel: Model<ProductVariantDocument>,
     @InjectModel(Product.name)
     private readonly productModel: Model<ProductDocument>,
+    @InjectModel(StockTransfer.name)
+    private readonly transferModel: Model<StockTransferDocument>,
     private readonly transactions: TransactionService,
+    private readonly sequences: SequenceService,
     private readonly alerts: StockAlertService,
     private readonly audit: AuditService,
   ) {}
@@ -774,7 +792,7 @@ export class InventoryWriteService {
     context: CompanyContext,
     actor: AuthUser,
     dto: StockTransferDto,
-  ): Promise<StockOperationOutcome> {
+  ): Promise<StockTransferOutcome> {
     if (dto.fromLocation === dto.toLocation) {
       // Refused before anything else: a transfer to the same place changes
       // nothing, and recording two ledger entries for it would put noise in the
@@ -799,13 +817,35 @@ export class InventoryWriteService {
 
     const replay = await this.findReplay(context, dto.idempotencyKey, digest);
     if (replay !== null) {
-      return replay;
+      return this.withTransferRecord(context, dto.idempotencyKey, replay);
     }
 
     const variant = await this.resolveVariant(context, dto.variant);
     const company = new Types.ObjectId(context.id);
 
-    return this.commit(context, dto.idempotencyKey, digest, async (session) => {
+    // NOT the guard — the conditional update inside the transaction is — but an
+    // early refusal for the common "not enough stock" case, so it does not
+    // spend a transfer number.
+    const available = await this.inventoryModel
+      .findOne({ company, variant: variant._id, location: dto.fromLocation })
+      .select('quantity')
+      .lean()
+      .exec();
+    if ((available?.quantity ?? 0) < dto.quantity) {
+      await this.throwInsufficientStock(null, company, variant._id, dto.fromLocation, dto.quantity);
+    }
+
+    // Allocated OUTSIDE the transaction, as SequenceService requires: a
+    // transfer that still fails leaves a gap in the numbers, never a duplicate.
+    const year = new Date().getUTCFullYear();
+    const transferNumber = formatTransferNumber(
+      year,
+      await this.sequences.next(context.id, STOCK_TRANSFER_SEQUENCE, year),
+    );
+    // Minted now so both movements can point at the record before it exists.
+    const transferId = new Types.ObjectId();
+
+    const outcome = await this.commit(context, dto.idempotencyKey, digest, async (session) => {
       // Source first, and CONDITIONALLY: the `$gte` guard in the filter is what
       // makes an over-transfer impossible rather than merely unlikely.
       const source = await this.inventoryModel
@@ -858,6 +898,8 @@ export class InventoryWriteService {
         requestFingerprint: digest,
         reason: dto.reason,
         performedBy: new Types.ObjectId(actor.id),
+        referenceType: MovementReferenceType.TRANSFER,
+        referenceId: transferId,
       });
 
       const inMovement = await this.insertMovement(session, {
@@ -873,7 +915,31 @@ export class InventoryWriteService {
         requestFingerprint: digest,
         reason: dto.reason,
         performedBy: new Types.ObjectId(actor.id),
+        referenceType: MovementReferenceType.TRANSFER,
+        referenceId: transferId,
       });
+
+      // The record, in the same transaction as both legs: it exists exactly
+      // when they do. Its own unique key index is a second replay backstop.
+      await this.transferModel.create(
+        [
+          {
+            _id: transferId,
+            company,
+            transferNumber,
+            variant: variant._id,
+            fromLocation: dto.fromLocation,
+            toLocation: dto.toLocation,
+            quantity: dto.quantity,
+            ...(dto.reason === undefined ? {} : { reason: dto.reason }),
+            transferredBy: new Types.ObjectId(actor.id),
+            outMovement: outMovement._id,
+            inMovement: inMovement._id,
+            idempotencyKey: dto.idempotencyKey,
+          },
+        ],
+        { session },
+      );
 
       // Both sides are evaluated. The source is the one that can fall, but the
       // destination is evaluated too so the rule stays "every mutated position
@@ -898,8 +964,10 @@ export class InventoryWriteService {
         inventoryId: (source?._id ?? destination?._id ?? '').toString(),
         summary:
           `Transferred ${String(dto.quantity)} x ${auditText(variant.sku, 40)} ` +
-          `from ${dto.fromLocation} to ${dto.toLocation}`,
+          `from ${dto.fromLocation} to ${dto.toLocation} (${transferNumber})`,
         metadata: {
+          transferNumber,
+          transferId: transferId.toString(),
           quantity: dto.quantity,
           fromLocation: dto.fromLocation,
           toLocation: dto.toLocation,
@@ -921,6 +989,24 @@ export class InventoryWriteService {
         movements: [outMovement, inMovement],
       };
     });
+
+    return this.withTransferRecord(context, dto.idempotencyKey, outcome);
+  }
+
+  /**
+   * Attaches the transfer record written under this key. Read after the
+   * commit, so a fresh transfer, a replay and a lost race all read the one
+   * committed record. Null for a transfer made before records existed.
+   */
+  private async withTransferRecord(
+    context: CompanyContext,
+    idempotencyKey: string,
+    outcome: StockOperationOutcome,
+  ): Promise<StockTransferOutcome> {
+    const transfer = await this.transferModel
+      .findOne({ company: new Types.ObjectId(context.id), idempotencyKey })
+      .exec();
+    return { ...outcome, transfer };
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1254,7 +1340,7 @@ export class InventoryWriteService {
    * afterwards.
    */
   private async throwInsufficientStock(
-    session: ClientSession,
+    session: ClientSession | null,
     company: Types.ObjectId,
     variant: Types.ObjectId,
     location: InventoryLocation,

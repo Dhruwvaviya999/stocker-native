@@ -6,7 +6,10 @@ import { Model, Types } from 'mongoose';
 import { paginate, type PaginatedResult } from '@/common/types/paginated';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { INVENTORY_LOCATION_LABEL } from '@/modules/inventory/enums/inventory-location.enum';
-import { MovementType } from '@/modules/inventory/enums/movement-type.enum';
+import {
+  MovementReferenceType,
+  MovementType,
+} from '@/modules/inventory/enums/movement-type.enum';
 import {
   InventoryMovement,
   type InventoryMovementDocument,
@@ -286,11 +289,13 @@ export class ActivityService {
    *
    * TWO CLAUSES, AND BOTH ARE LOAD-BEARING.
    *
-   * `referenceType: { $exists: false }` is the first: the engine sets that field
-   * when and only when a purchase or a sale caused the movement. What is left is
-   * the hand-driven work — adjustments, transfers, and stock keyed in or out
-   * directly — which has no document of its own and would otherwise never appear
-   * in the feed at all. Without it, fulfilling a three-line sale would show that
+   * `referenceType` absent or TRANSFER is the first: the engine sets a
+   * PURCHASE_ORDER or SALE reference when a purchase or a sale caused the
+   * movement, and those appear in the feed as themselves. What is left is the
+   * hand-driven work — adjustments, transfers, and stock keyed in or out
+   * directly — which would otherwise never appear in the feed at all. A
+   * transfer has a record of its own, but no feed source of its own, so its
+   * legs stay here. (`null` in `$in` also matches an absent field.) Without it, fulfilling a three-line sale would show that
    * sale four times: once as itself and once per line.
    *
    * `type: { $ne: TRANSFER_IN }` is the second, and it is easy to miss. ONE
@@ -305,7 +310,7 @@ export class ActivityService {
     return {
       ...companyFilter(context.id),
       createdAt: dateRange(period),
-      referenceType: { $exists: false },
+      referenceType: { $in: [null, MovementReferenceType.TRANSFER] },
       type: { $ne: MovementType.TRANSFER_IN },
     };
   }

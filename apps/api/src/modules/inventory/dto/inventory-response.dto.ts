@@ -8,6 +8,7 @@ import { suggestedReplenishment } from '../stock-state';
 import type { MovementReferenceType, MovementType } from '../enums/movement-type.enum';
 import type { InventoryMovementDocument } from '../schemas/inventory-movement.schema';
 import type { InventoryDocument } from '../schemas/inventory.schema';
+import type { StockTransferDocument } from '../schemas/stock-transfer.schema';
 
 /**
  * Outbound shapes for the inventory engine.
@@ -118,6 +119,30 @@ export interface StockMutationResult {
   replayed: boolean;
 }
 
+/**
+ * A stock transfer's record: `GET /inventory/transfers` and `.../transfers/:id`.
+ * Its two ledger legs carry `referenceType: TRANSFER` and this `id`.
+ */
+export interface StockTransferView {
+  id: string;
+  /** `TR-2026-000012`. */
+  transferNumber: string;
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  quantity: number;
+  reason?: string;
+  transferredBy: MovementActorView | null;
+  /** ISO-8601, UTC, assigned by the server. */
+  createdAt: string;
+  product: InventoryProductView | null;
+}
+
+/** `POST /inventory/transfers`: the usual mutation result plus the transfer's record. */
+export interface StockTransferResult extends StockMutationResult {
+  /** Null only when replaying a transfer made before transfer records existed. */
+  transfer: StockTransferView | null;
+}
+
 /** One position plus its recent history — what the detail screen renders. */
 export interface InventoryDetailView {
   inventory: InventoryView;
@@ -206,5 +231,24 @@ export function toMovementView(
     view.referenceId = movement.referenceId.toString();
   }
 
+  return view;
+}
+
+export function toTransferView(
+  transfer: StockTransferDocument,
+  product: VariantWithProduct | undefined,
+  actor: ActorFields | undefined,
+): StockTransferView {
+  const view: StockTransferView = {
+    id: transfer._id.toString(),
+    transferNumber: transfer.transferNumber,
+    fromLocation: transfer.fromLocation,
+    toLocation: transfer.toLocation,
+    quantity: transfer.quantity,
+    transferredBy: actor === undefined ? null : { id: actor.id, name: actor.name },
+    createdAt: transfer.createdAt.toISOString(),
+    product: toInventoryProductView(product),
+  };
+  if (transfer.reason !== undefined) view.reason = transfer.reason;
   return view;
 }

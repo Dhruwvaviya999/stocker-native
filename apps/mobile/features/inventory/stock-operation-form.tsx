@@ -276,6 +276,12 @@ export function StockOperationForm({
           <Text variant="title" weight="semibold">
             {submitted.replayed ? 'Already recorded' : 'Recorded'}
           </Text>
+          {/* The number a person quotes about this transfer later. */}
+          {submitted.transfer === undefined || submitted.transfer === null ? null : (
+            <Text variant="body" weight="semibold" tone="primary">
+              {`Transfer ${submitted.transfer.transferNumber}`}
+            </Text>
+          )}
           {/*
             The replay case is stated plainly rather than dressed up as a second
             success. Somebody who tapped twice needs to know their stock moved

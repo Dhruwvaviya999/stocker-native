@@ -15,13 +15,20 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react-nativ
 import InventoryDetailScreen from '@/app/(app)/inventory/[id]';
 import MovementHistoryScreen from '@/app/(app)/inventory/movements';
 import StockOperationScreen from '@/app/(app)/inventory/operation';
+import TransfersScreen from '@/app/(app)/inventory/transfers';
 import InventoryScreen from '@/app/(app)/(tabs)/inventory';
 import { ApiError } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
 import { useCompanyStore } from '@/store/company-store';
 import { renderWithProviders } from '@/test-utils';
 
-import type { Inventory, InventoryDetail, Movement, StockMutationResult } from './types';
+import type {
+  Inventory,
+  InventoryDetail,
+  Movement,
+  StockMutationResult,
+  StockTransfer,
+} from './types';
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -48,6 +55,7 @@ jest.mock('@/features/inventory/api', () => ({
   stockReturn: jest.fn(),
   stockAdjust: jest.fn(),
   stockTransfer: jest.fn(),
+  fetchTransfers: jest.fn(),
 }));
 
 /**
@@ -64,7 +72,8 @@ type InventoryApiMocks = Record<
   | 'stockOut'
   | 'stockReturn'
   | 'stockAdjust'
-  | 'stockTransfer',
+  | 'stockTransfer'
+  | 'fetchTransfers',
   jest.Mock
 >;
 
@@ -311,6 +320,17 @@ describe('InventoryScreen', () => {
     await screen.findByText('Nike Air Max');
 
     expect(screen.queryByLabelText('Movement history')).toBeNull();
+    expect(screen.queryByLabelText('Transfers')).toBeNull();
+  });
+
+  it('opens the transfers list for someone who may read the history', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<InventoryScreen />);
+    await screen.findByText('Nike Air Max');
+
+    await fireEvent.press(screen.getByLabelText('Transfers'));
+
+    expect(mockPush).toHaveBeenCalledWith('/inventory/transfers');
   });
 
   it('shows an error state the user can retry from', async () => {
@@ -590,6 +610,42 @@ describe('StockOperationScreen', () => {
     expect(screen.getByText('Transfer in')).toBeTruthy();
   });
 
+  it('shows the transfer number the server assigned', async () => {
+    signedIn(MANAGER);
+    mockParams = { kind: 'transfer', variantId: 'var-1', location: 'SHOP' };
+    api.stockTransfer.mockResolvedValue(
+      result({
+        inventory: [
+          position({ quantity: 13 }),
+          position({ id: 'inv-godown', location: 'GODOWN', quantity: 20 }),
+        ],
+        transfer: transferRecord(),
+      }),
+    );
+
+    await renderWithProviders(<StockOperationScreen />);
+    await screen.findByText('Currently 23 at Shop');
+    await fireEvent.press(screen.getAllByLabelText('Godown')[1]!);
+    await fireEvent.changeText(screen.getByPlaceholderText('0'), '10');
+    await fireEvent.press(screen.getByLabelText('Transfer stock'));
+
+    expect(await screen.findByText('Transfer TR-2026-000012')).toBeTruthy();
+  });
+
+  it('shows no transfer number on other operations', async () => {
+    signedIn(MANAGER);
+    mockParams = { kind: 'stock-in', variantId: 'var-1', location: 'SHOP' };
+    api.stockIn.mockResolvedValue(result());
+
+    await renderWithProviders(<StockOperationScreen />);
+    await screen.findByText('Currently 23 at Shop');
+    await fireEvent.changeText(screen.getByPlaceholderText('0'), '10');
+    await fireEvent.press(screen.getByLabelText('Add stock'));
+
+    expect(await screen.findByText('Recorded')).toBeTruthy();
+    expect(screen.queryByText(/^Transfer TR-/)).toBeNull();
+  });
+
   it('reports the resulting stock the SERVER returned, not the prediction', async () => {
     signedIn(MANAGER);
     mockParams = { kind: 'stock-in', variantId: 'var-1', location: 'SHOP' };
@@ -802,5 +858,88 @@ describe('MovementHistoryScreen', () => {
 
     expect(screen.queryByLabelText('Edit')).toBeNull();
     expect(screen.queryByLabelText('Delete')).toBeNull();
+  });
+});
+
+/* ========================================================================== */
+/* Transfer records                                                           */
+/* ========================================================================== */
+
+function transferRecord(overrides: Partial<StockTransfer> = {}): StockTransfer {
+  return {
+    id: 'tr-1',
+    transferNumber: 'TR-2026-000012',
+    fromLocation: 'GODOWN',
+    toLocation: 'SHOP',
+    quantity: 6,
+    reason: 'Weekend display',
+    transferredBy: { id: 'user-1', name: 'Ada Lovelace' },
+    createdAt: '2026-11-27T09:00:00.000Z',
+    product: PRODUCT,
+    ...overrides,
+  };
+}
+
+describe('TransfersScreen', () => {
+  it('lists each transfer with its number, quantity, direction and who', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    api.fetchTransfers.mockResolvedValue({
+      items: [
+        transferRecord(),
+        transferRecord({
+          id: 'tr-2',
+          transferNumber: 'TR-2026-000011',
+          fromLocation: 'SHOP',
+          toLocation: 'GODOWN',
+          quantity: 2,
+          reason: '',
+        }),
+      ],
+      meta: { page: 1, limit: 25, total: 2, totalPages: 1, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+
+    expect(await screen.findByText('TR-2026-000012')).toBeTruthy();
+    expect(screen.getByText('TR-2026-000011')).toBeTruthy();
+    expect(screen.getByText('Godown → Shop')).toBeTruthy();
+    expect(screen.getByText('Shop → Godown')).toBeTruthy();
+    expect(screen.getByText('Weekend display')).toBeTruthy();
+    expect(screen.getByText('2 recorded')).toBeTruthy();
+    expect(api.fetchTransfers).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, variantId: null }),
+      expect.anything(),
+    );
+  });
+
+  it('scopes to one item when opened for it', async () => {
+    signedIn(STAFF);
+    mockParams = { variantId: 'var-1' };
+    api.fetchTransfers.mockResolvedValue({
+      items: [transferRecord()],
+      meta: { page: 1, limit: 25, total: 1, totalPages: 1, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+
+    expect(await screen.findByText('1 recorded for this item')).toBeTruthy();
+    expect(api.fetchTransfers).toHaveBeenCalledWith(
+      expect.objectContaining({ variantId: 'var-1' }),
+      expect.anything(),
+    );
+  });
+
+  it('says so when there are none yet', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    api.fetchTransfers.mockResolvedValue({
+      items: [],
+      meta: { page: 1, limit: 25, total: 0, totalPages: 0, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+
+    expect(await screen.findByText('No transfers yet')).toBeTruthy();
   });
 });
