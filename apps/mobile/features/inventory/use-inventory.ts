@@ -22,7 +22,7 @@ import {
 } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef } from 'react';
 
-import { invalidateReportsAfter } from '@/features/reports';
+import { invalidateReportsAfter } from '@/features/reports/use-reports';
 import { getUserMessage, normalizeError } from '@/lib/api';
 import { inventoryKeys, notificationKeys } from '@/lib/query';
 import { useActiveCompanyId } from '@/store/company-store';

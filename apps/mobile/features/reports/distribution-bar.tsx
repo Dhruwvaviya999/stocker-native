@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { Card, Divider, Text } from '@/components/ui';
-import { LOCATION_LABEL } from '@/features/inventory';
+import { LOCATION_LABEL } from '@/features/inventory/types';
 import { useThemeColors } from '@/lib/theme';
 
 import { formatCount } from './format';
