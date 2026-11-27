@@ -77,6 +77,7 @@ export async function fetchInventory(query: InventoryPageQuery, options?: Reques
       category: query.categoryId,
       brand: query.brandId,
       stockState: query.stockState,
+      sizeType: query.sizeType,
       sort: query.sort,
     })}`,
     options,

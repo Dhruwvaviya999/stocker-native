@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { type Connection, type Model, Types } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -1523,6 +1523,64 @@ describe('Inventory engine (e2e)', () => {
       expect(isRecord(row) && row['quantity']).toBe(24);
       // Identity comes from the catalog rather than being copied into inventory.
       expect(isRecord(row) && isRecord(row['product']) && row['product']['size']).toBe('9');
+    });
+
+    it('filters by variant sizeType, counting a legacy variant without one as BIG', async () => {
+      const tenant = await createTenant('alpha');
+      await stockIn(tenant, InventoryLocation.SHOP, 10);
+
+      // A kids' (SMALL) variant of the same product, same size and colour.
+      const added = await authed(
+        'post',
+        `${ROUTES.products}/${tenant.productId}/variants`,
+        tenant.admin,
+        tenant.companyId,
+      ).send({ size: '9', color: 'Black', sizeType: 'SMALL' });
+      expect(added.status).toBe(201);
+      const addedData = successData(added.body);
+      const smallVariant =
+        isRecord(addedData) && Array.isArray(addedData['variants'])
+          ? (addedData['variants'] as Record<string, unknown>[]).find(
+              (v) => v['sizeType'] === 'SMALL',
+            )
+          : undefined;
+      const smallId = String(smallVariant?.['id']);
+      await stockIn({ ...tenant, variantId: smallId }, InventoryLocation.SHOP, 4);
+
+      // The original variant predates size types: nothing stored.
+      await connection
+        .collection('product_variants')
+        .updateOne({ _id: new Types.ObjectId(tenant.variantId) }, { $unset: { sizeType: '' } });
+
+      async function list(sizeType: string): Promise<PagePayload> {
+        const response = await authed(
+          'get',
+          `${ROUTES.inventory}?sizeType=${sizeType}`,
+          tenant.staff,
+          tenant.companyId,
+        );
+        expect(response.status).toBe(200);
+        return asPage(successData(response.body));
+      }
+
+      const small = await list('SMALL');
+      expect(small.meta.total).toBe(1);
+      const [smallRow] = small.items;
+      expect(isRecord(smallRow) && isRecord(smallRow['product']) && smallRow['product']['sizeType']).toBe(
+        'SMALL',
+      );
+      expect(isRecord(smallRow) && smallRow['quantity']).toBe(4);
+
+      const big = await list('BIG');
+      expect(big.meta.total).toBe(1);
+      const [bigRow] = big.items;
+      expect(isRecord(bigRow) && isRecord(bigRow['product']) && bigRow['product']['sizeType']).toBe(
+        'BIG',
+      );
+      expect(isRecord(bigRow) && bigRow['quantity']).toBe(10);
+
+      const bad = await authed('get', `${ROUTES.inventory}?sizeType=HUGE`, tenant.staff, tenant.companyId);
+      expect(bad.status).toBe(400);
     });
 
     it('filters by location and by stock state', async () => {

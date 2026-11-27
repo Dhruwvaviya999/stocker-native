@@ -100,3 +100,16 @@ export {
 export { TaxonomyScreen, type TaxonomyScreenProps } from './taxonomy-screen';
 
 export { VariantEditor, type VariantDraft, type VariantEditorProps } from './variant-editor';
+
+export {
+  DEFAULT_SIZE_TYPE,
+  formatVariantLabel,
+  normalizeVariantColor,
+  normalizeVariantSize,
+  SIZE_TYPE_LABEL,
+  SIZE_TYPES,
+  sizeTypeSchema,
+  type SizeType,
+  type VariantAttributes,
+} from './variant-label';
+export { SizeTypeChips, type SizeTypeChipsProps } from './size-type-chips';

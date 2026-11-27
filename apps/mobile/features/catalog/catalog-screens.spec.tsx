@@ -129,6 +129,7 @@ function detail(overrides: Partial<ProductDetail> = {}): ProductDetail {
       {
         id: 'var-1',
         sku: 'AIR-1024-8',
+        sizeType: 'BIG',
         size: '8',
         color: 'Black',
         effectiveSellingPricePaise: 499900,
@@ -352,7 +353,7 @@ describe('ProductDetailScreen', () => {
     // Twice: once as the product base price, once as the variant's effective
     // price, which inherits it.
     expect(screen.getAllByText('₹4,999').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('8 · Black')).toBeOnTheScreen();
+    expect(screen.getByText('8 · Black · BIG')).toBeOnTheScreen();
     expect(screen.getByText('AIR-1024-8')).toBeOnTheScreen();
   });
 
@@ -364,6 +365,7 @@ describe('ProductDetailScreen', () => {
           {
             id: 'var-1',
             sku: 'AIR-1024-9',
+            sizeType: 'BIG',
             size: '9',
             sellingPriceOverridePaise: 549900,
             effectiveSellingPricePaise: 549900,
@@ -449,9 +451,61 @@ describe('ProductDetailScreen', () => {
     await waitFor(() => {
       expect(api.addProductVariant.mock.calls[0]).toEqual([
         'prod-1',
-        { size: '10', color: 'White' },
+        { size: '10', color: 'White', sizeType: 'BIG' },
       ]);
     });
+  });
+
+  it('adds a SMALL variant with normalised size and colour', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    await fireEvent.changeText(screen.getByLabelText('Size'), ' uk 5 ');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'dark  blue');
+    await fireEvent.press(screen.getByRole('button', { name: 'Size type SMALL' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(api.addProductVariant.mock.calls[0]).toEqual([
+        'prod-1',
+        { size: 'UK 5', color: 'Dark Blue', sizeType: 'SMALL' },
+      ]);
+    });
+  });
+
+  it('requires size and colour before sending a variant', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Size is required.')).toBeOnTheScreen();
+    expect(screen.getByText('Colour is required.')).toBeOnTheScreen();
+    expect(api.addProductVariant).not.toHaveBeenCalled();
+  });
+
+  it('explains a duplicate size + colour + size type', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockRejectedValue(
+      new ApiError('server wording', { code: 'VARIANT_ALREADY_EXISTS', status: 409 }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('Size'), '9');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(
+      await screen.findByText('This product already has a variant with that size, colour and size type.'),
+    ).toBeOnTheScreen();
   });
 
   it('rejects a malformed barcode before sending it', async () => {
@@ -479,6 +533,8 @@ describe('ProductDetailScreen', () => {
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('Size'), '8');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
     await fireEvent.changeText(screen.getByLabelText('SKU'), 'AIR-1024-8');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
@@ -604,7 +660,7 @@ describe('NewProductScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     // The variant is listed before the product is saved, and can be removed.
-    expect(await screen.findByText('9 · Black')).toBeOnTheScreen();
+    expect(await screen.findByText('9 · Black · BIG')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
 
@@ -612,7 +668,7 @@ describe('NewProductScreen', () => {
       expect(api.createProduct).toHaveBeenCalled();
     });
     expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
-      variants: [{ size: '9', color: 'Black' }],
+      variants: [{ size: '9', color: 'Black', sizeType: 'BIG' }],
     });
   });
 

@@ -23,6 +23,7 @@ import {
   type ProductListItem,
   type ProductUnit,
 } from './types';
+import { toVariantBody, type VariantInput } from './variant-body';
 
 const CATEGORIES_BASE = '/api/v1/categories';
 const BRANDS_BASE = '/api/v1/brands';
@@ -137,6 +138,7 @@ export async function fetchProducts(query: ProductPageQuery, options?: RequestOp
       isActive: query.isActive,
       minPricePaise: query.minPricePaise,
       maxPricePaise: query.maxPricePaise,
+      sizeType: query.sizeType,
       sort: query.sort,
     })}`,
     options,
@@ -149,16 +151,7 @@ export async function fetchProduct(id: string, options?: RequestOptions): Promis
   return productDetailSchema.parse(payload);
 }
 
-/** Prices are INTEGER PAISE. See `./money.ts`. */
-export interface VariantInput {
-  sku?: string;
-  barcode?: string;
-  size?: string;
-  color?: string;
-  sellingPriceOverridePaise?: number;
-  purchasePriceOverridePaise?: number;
-  isActive?: boolean;
-}
+export { toVariantBody, type VariantInput } from './variant-body';
 
 export interface ProductInput {
   articleNo: string;
@@ -201,7 +194,10 @@ export async function addProductVariant(
   productId: string,
   input: VariantInput,
 ): Promise<ProductDetail> {
-  const payload: unknown = await apiPost(`${PRODUCTS_BASE}/${productId}/variants`, input);
+  const payload: unknown = await apiPost(
+    `${PRODUCTS_BASE}/${productId}/variants`,
+    toVariantBody(input),
+  );
   return productDetailSchema.parse(payload);
 }
 
@@ -212,7 +208,7 @@ export async function updateProductVariant(
 ): Promise<ProductDetail> {
   const payload: unknown = await apiPatch(
     `${PRODUCTS_BASE}/${productId}/variants/${variantId}`,
-    input,
+    toVariantBody(input),
   );
   return productDetailSchema.parse(payload);
 }

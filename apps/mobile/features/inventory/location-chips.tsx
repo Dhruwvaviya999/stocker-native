@@ -1,6 +1,6 @@
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Chip } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 import { LOCATION_LABEL, LOCATION_OPTIONS, type InventoryLocation } from './types';
@@ -14,39 +14,6 @@ export interface LocationChipsProps {
   /** Rendered disabled rather than hidden — see the comment below. */
   disabledValues?: readonly InventoryLocation[];
   className?: string;
-}
-
-interface ChipProps {
-  label: string;
-  selected: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}
-
-function Chip({ label, selected, disabled, onPress }: ChipProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ selected, disabled }}
-      accessibilityLabel={label}
-      className={cn(
-        'min-h-touch-min justify-center rounded-full border px-4 py-2',
-        selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-        !selected && !disabled && 'active:bg-surface-secondary',
-        disabled && 'opacity-40',
-      )}
-    >
-      <Text
-        variant="label"
-        weight={selected ? 'semibold' : 'medium'}
-        tone={selected ? 'primary' : 'muted'}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 /**

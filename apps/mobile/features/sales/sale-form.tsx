@@ -14,6 +14,7 @@ import {
 } from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import type { SaleItemInput } from './api';
 import { CustomerPicker } from './customer-picker';
@@ -73,16 +74,14 @@ function initialLines(sale: SaleDetail | undefined): DraftLine[] {
   if (sale === undefined) return [];
 
   return sale.items.map((item) => {
-    const attributes = [item.variant?.size, item.variant?.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = item.variant === null ? '' : formatVariantLabel(item.variant);
 
     return {
       variantId: item.variant?.variantId ?? '',
       label:
         item.variant === null
           ? 'Unknown item'
-          : `${item.variant.articleName}${attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`}`,
+          : `${item.variant.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
       subLabel: item.variant?.sku ?? '',
       quantity: String(item.quantity),
       unitPrice: paiseToInput(item.unitSellingPricePaise),
@@ -147,9 +146,7 @@ export function SaleForm({
    * field currently reads "2." would lose a real event to a formatting detail.
    */
   function addOrIncrementLine(picked: PickedSaleVariant): void {
-    const attributes = [picked.size, picked.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = formatVariantLabel(picked);
 
     setLines((current) => {
       const existing = current.find((line) => line.variantId === picked.variantId);
@@ -176,9 +173,7 @@ export function SaleForm({
         {
           variantId: picked.variantId,
           label:
-            attributes.length === 0
-              ? picked.articleName
-              : `${picked.articleName} · ${attributes.join(' / ')}`,
+            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
           subLabel: `${picked.articleNo} · ${picked.sku}`,
           quantity: '1',
           // Prefilled from the catalog, and freely editable — the catalog price is
@@ -509,6 +504,7 @@ function toPickedSaleVariant(lookup: BarcodeLookup): PickedSaleVariant {
   };
   if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
   if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  picked.sizeType = lookup.variant.sizeType;
   return picked;
 }
 

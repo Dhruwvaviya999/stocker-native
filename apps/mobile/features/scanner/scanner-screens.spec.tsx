@@ -115,6 +115,7 @@ function lookupFor(overrides: LookupOverrides = {}): BarcodeLookup {
     variant: {
       id: 'var-1',
       sku: 'AIR-1024-9-BLK',
+      sizeType: 'BIG',
       barcode: BARCODE,
       size: '9',
       color: 'Black',
@@ -138,7 +139,7 @@ function lookupFor(overrides: LookupOverrides = {}): BarcodeLookup {
 const LOOKUP = lookupFor();
 
 /** `describeScan` — the one label a resolved scan is named by. */
-const SCANNED_LABEL = 'Nike Air Max · 9 / Black';
+const SCANNED_LABEL = 'Nike Air Max · 9 · Black · BIG';
 
 const READ_ONLY = ['product:read'];
 const STOCK_IN_ONLY = ['product:read', 'inventory:read', 'inventory:stock_in'];

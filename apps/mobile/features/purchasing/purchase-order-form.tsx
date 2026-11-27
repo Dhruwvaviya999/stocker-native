@@ -14,6 +14,7 @@ import {
 } from '@/features/scanner';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { SupplierPicker } from './supplier-picker';
 import type { PurchaseOrderDetail } from './types';
@@ -98,9 +99,7 @@ function initialLines(
       item.variant === null
         ? 'Unknown item'
         : `${item.variant.articleName}${
-            [item.variant.size, item.variant.color].filter(Boolean).length > 0
-              ? ` · ${[item.variant.size, item.variant.color].filter(Boolean).join(' / ')}`
-              : ''
+            formatVariantLabel(item.variant) === '' ? '' : ` · ${formatVariantLabel(item.variant)}`
           }`,
     subLabel: item.variant?.sku ?? '',
     quantity: String(item.orderedQuantity),
@@ -159,9 +158,7 @@ export function PurchaseOrderForm({
    * arrive at receiving, which is a separate operation with its own permission.
    */
   function addOrIncrementLine(picked: PickedVariant): void {
-    const attributes = [picked.size, picked.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = formatVariantLabel(picked);
 
     setLines((current) => {
       // A repeat of something already on the order changes a quantity, not the
@@ -190,9 +187,7 @@ export function PurchaseOrderForm({
         {
           variantId: picked.variantId,
           label:
-            attributes.length === 0
-              ? picked.articleName
-              : `${picked.articleName} · ${attributes.join(' / ')}`,
+            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
           subLabel: `${picked.articleNo} · ${picked.sku}`,
           quantity: '1',
           // Prefilled from the catalog, and freely editable — the catalog default
@@ -492,6 +487,7 @@ function toPickedVariant(lookup: BarcodeLookup): PickedVariant {
   };
   if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
   if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  picked.sizeType = lookup.variant.sizeType;
   return picked;
 }
 

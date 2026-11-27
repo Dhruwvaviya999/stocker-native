@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type QueryFilter } from 'mongoose';
 
@@ -529,7 +530,8 @@ export class InventoryQueryService {
       query.variant !== undefined ||
       query.product !== undefined ||
       query.brand !== undefined ||
-      query.category !== undefined;
+      query.category !== undefined ||
+      query.sizeType !== undefined;
 
     if (!hasCatalogFilter) {
       return null;
@@ -539,6 +541,12 @@ export class InventoryQueryService {
 
     if (query.variant !== undefined && Types.ObjectId.isValid(query.variant)) {
       variantFilter['_id'] = new Types.ObjectId(query.variant);
+    }
+    if (query.sizeType !== undefined) {
+      // A legacy variant without a stored size type counts as BIG — what the
+      // migration backfills.
+      variantFilter['sizeType'] =
+        query.sizeType === SizeType.BIG ? { $in: [SizeType.BIG, null] } : query.sizeType;
     }
 
     // Product-shaped filters narrow to a product set first, then to its variants.

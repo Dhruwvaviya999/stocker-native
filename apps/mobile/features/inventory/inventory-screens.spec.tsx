@@ -77,6 +77,7 @@ const PRODUCT = {
   articleName: 'Nike Air Max',
   variantId: 'var-1',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };
@@ -249,7 +250,7 @@ describe('InventoryScreen', () => {
 
     const row = await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock');
     expect(within(row).getByText('Low stock')).toBeTruthy();
-    expect(within(row).getByText('Reorder at 10')).toBeTruthy();
+    expect(within(row).getByText('Min 10')).toBeTruthy();
   });
 
   it('says nothing about state for a healthy position', async () => {

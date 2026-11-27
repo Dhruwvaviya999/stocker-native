@@ -1,3 +1,4 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -239,7 +240,7 @@ export class InventoryReportService {
 
     const variants = await this.variantModel
       .find({ ...company, _id: { $in: rows.map((row) => row._id) } })
-      .select({ sku: 1, size: 1, color: 1, product: 1 })
+      .select({ sku: 1, size: 1, color: 1, sizeType: 1, product: 1 })
       .lean()
       .exec();
 
@@ -264,6 +265,7 @@ export class InventoryReportService {
         articleNo: product?.articleNo ?? '',
         articleName: product?.articleName ?? '',
         sku: variant?.sku ?? '',
+        sizeType: variant?.sizeType ?? SizeType.BIG,
         units: row.units,
         byLocation: row.byLocation,
       };

@@ -61,7 +61,7 @@ export function validateReorderPair(
 ): string | null {
   if (point === null || target === null) return null;
   if (target < point) {
-    return 'The target must be at least the reorder point — restocking to below it would raise the alert again straight away.';
+    return '"Reorder up to" must be at least the min stock — restocking to below it would raise the alert again straight away.';
   }
   return null;
 }
@@ -150,8 +150,8 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
       {editing ? (
         <View className="gap-3">
           <TextInput
-            label="Reorder point"
-            hint="At or below this, the position is low. Leave blank for no alert."
+            label="Min stock"
+            hint="Alert when stock at this location falls to this level. Leave blank for no alert."
             value={point}
             onChangeText={setPoint}
             keyboardType="number-pad"
@@ -159,7 +159,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
             placeholder="None"
           />
           <TextInput
-            label="Reorder target"
+            label="Reorder up to"
             hint="What a restock should bring it up to. Used only to suggest a quantity."
             value={target}
             onChangeText={setTarget}
@@ -199,7 +199,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
         <View className="gap-2">
           <View className="flex-row justify-between">
             <Text variant="bodySm" tone="muted">
-              Reorder point
+              Min stock
             </Text>
             <Text variant="bodySm" weight="medium">
               {position.reorderPoint === null ? 'Not set' : String(position.reorderPoint)}
@@ -207,7 +207,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
           </View>
           <View className="flex-row justify-between">
             <Text variant="bodySm" tone="muted">
-              Reorder target
+              Reorder up to
             </Text>
             <Text variant="bodySm" weight="medium">
               {position.reorderTarget === null ? 'Not set' : String(position.reorderTarget)}
@@ -231,7 +231,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
 
           {position.reorderPoint === null ? (
             <Text variant="caption" tone="subtle">
-              No threshold is set, so this position is only reported when it runs out
+              No min stock is set, so this location is only reported when it runs out
               completely.
             </Text>
           ) : null}

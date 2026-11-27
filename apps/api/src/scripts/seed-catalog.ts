@@ -22,14 +22,17 @@ import type { CompanyContext } from '@/modules/authz/authz.types';
 import { BrandsService } from '@/modules/catalog/brands.service';
 import { CategoriesService } from '@/modules/catalog/categories.service';
 import { ProductUnit } from '@/modules/catalog/enums/product-unit.enum';
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { ProductsService } from '@/modules/catalog/products.service';
 import { Product, type ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import { Company, type CompanyDocument } from '@/modules/companies/schemas/company.schema';
 import { assertSafeScriptEnvironment } from './script-safety';
 
 interface SeedVariant {
-  size?: string;
-  color?: string;
+  /** Required for every variant; accessories use "FREE" (one size). */
+  size: string;
+  color: string;
+  sizeType?: SizeType;
   barcode?: string;
   sellingPriceOverridePaise?: number;
 }
@@ -69,6 +72,10 @@ const PRODUCTS: SeedProduct[] = [
       { size: '9', color: 'Black', barcode: '8901234500031' },
       { size: '8', color: 'White', barcode: '8901234500048' },
       { size: '9', color: 'White', barcode: '8901234500055', sellingPriceOverridePaise: 524900 },
+      // Kids' run: the same printed size and colour as an adult variant above,
+      // told apart only by sizeType.
+      { size: '9', color: 'Black', sizeType: SizeType.SMALL, sellingPriceOverridePaise: 349900 },
+      { size: '10', color: 'Black', sizeType: SizeType.SMALL, sellingPriceOverridePaise: 349900 },
     ],
   },
   {
@@ -110,7 +117,10 @@ const PRODUCTS: SeedProduct[] = [
     basePurchasePricePaise: 9000,
     baseSellingPricePaise: 19950,
     unit: ProductUnit.PACK,
-    variants: [{ color: 'White' }, { color: 'Black' }],
+    variants: [
+      { size: 'FREE', color: 'White' },
+      { size: 'FREE', color: 'Black' },
+    ],
   },
   {
     articleNo: 'HB-POLISH-01',
@@ -121,7 +131,10 @@ const PRODUCTS: SeedProduct[] = [
     basePurchasePricePaise: 4000,
     baseSellingPricePaise: 8900,
     unit: ProductUnit.PIECE,
-    variants: [{ color: 'Black' }, { color: 'Neutral' }],
+    variants: [
+      { size: 'FREE', color: 'Black' },
+      { size: 'FREE', color: 'Neutral' },
+    ],
   },
 ];
 

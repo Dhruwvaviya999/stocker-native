@@ -68,6 +68,7 @@ const PRODUCT = {
   articleName: 'Nike Air Max',
   variantId: 'var-1',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };

@@ -5,6 +5,7 @@ import { Image, Pressable, View } from 'react-native';
 import { Badge, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { StockStateBadge } from './stock-state-badge';
 import { LOCATION_LABEL, type Inventory } from './types';
@@ -29,16 +30,11 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
   const { product } = position;
 
   const title = product === null ? 'Unknown item' : product.articleName || product.sku;
-  const attributes =
-    product === null
-      ? []
-      : [product.size, product.color].filter(
-          (part): part is string => part !== undefined && part !== '',
-        );
+  const attributes = product === null ? '' : formatVariantLabel(product);
   const meta =
     product === null
       ? 'This variant is no longer in the catalog'
-      : [product.articleNo, product.sku, ...attributes].filter((part) => part !== '').join(' · ');
+      : [product.articleNo, product.sku, attributes].filter((part) => part !== '').join(' · ');
 
   const isOut = position.quantity === 0;
   // Attention is the STORED state, not a comparison done here. See
@@ -92,7 +88,7 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
           */}
           {position.reorderPoint !== null ? (
             <Badge
-              label={`Reorder at ${String(position.reorderPoint)}`}
+              label={`Min ${String(position.reorderPoint)}`}
               tone="neutral"
               icon="repeat-outline"
             />

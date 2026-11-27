@@ -3,6 +3,8 @@ import { type HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 import { MAX_PRICE_PAISE, MIN_PRICE_PAISE } from '@/common/money';
 
+import { DEFAULT_SIZE_TYPE, SizeType } from '../enums/size-type.enum';
+
 export const SKU_MAX_LENGTH = 60;
 export const BARCODE_MAX_LENGTH = 64;
 export const VARIANT_ATTRIBUTE_MAX_LENGTH = 40;
@@ -17,6 +19,39 @@ export const SKU_PATTERN = /^[A-Z0-9][A-Z0-9._/-]*$/;
  * in-house codes a shop prints for itself.
  */
 export const BARCODE_PATTERN = /^\d{6,64}$/;
+
+/**
+ * The single definition of "the same size": trimmed, inner whitespace
+ * collapsed, UPPERCASE — so `uk 9`, `UK 9` and ` UK  9 ` are one size.
+ */
+export function normalizeVariantSize(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toUpperCase();
+}
+
+/**
+ * The single definition of "the same colour": trimmed, inner whitespace
+ * collapsed, Title Case — so `black `, `BLACK` and `Black` are one colour, and
+ * `dark  blue` reads `Dark Blue`.
+ */
+export function normalizeVariantColor(value: string): string {
+  return value
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toLowerCase()
+    .replace(
+      /(^|[\s/-])(\p{L})/gu,
+      (_match, lead: string, letter: string) => lead + letter.toUpperCase(),
+    );
+}
+
+/** Mongoose setter: normalises strings, passes anything else through untouched. */
+function sizeSetter(value: unknown): unknown {
+  return typeof value === 'string' ? normalizeVariantSize(value) : value;
+}
+
+function colorSetter(value: unknown): unknown {
+  return typeof value === 'string' ? normalizeVariantColor(value) : value;
+}
 
 /** Drops the Mongoose version key and renames `_id` to the `id` clients use. */
 function toClientJson(_doc: unknown, ret: Record<string, unknown>): Record<string, unknown> {
@@ -102,11 +137,29 @@ export class ProductVariant {
    * that adopts it. A canonical sizing system, if it is ever justified, is a
    * later phase's problem.
    */
-  @Prop({ type: String, trim: true, maxlength: VARIANT_ATTRIBUTE_MAX_LENGTH })
+  @Prop({ type: String, maxlength: VARIANT_ATTRIBUTE_MAX_LENGTH, set: sizeSetter })
   size?: string;
 
-  @Prop({ type: String, trim: true, maxlength: VARIANT_ATTRIBUTE_MAX_LENGTH })
+  /**
+   * Normalised on write (see `normalizeVariantColor`) so "Black" and "black "
+   * cannot become two variants. Required for every NEW variant (enforced by the
+   * DTOs and the service); optional here only so variants written before that
+   * rule still load. `migrate:variant-size-type` reports them.
+   */
+  @Prop({ type: String, maxlength: VARIANT_ATTRIBUTE_MAX_LENGTH, set: colorSetter })
   color?: string;
+
+  /**
+   * BIG (adult run) or SMALL (kids' run). Part of the variant's identity:
+   * `size + color + sizeType` is unique per product.
+   */
+  @Prop({
+    type: String,
+    enum: Object.values(SizeType),
+    required: true,
+    default: DEFAULT_SIZE_TYPE,
+  })
+  sizeType: SizeType;
 
   /**
    * INTEGER PAISE, and OPTIONAL. Absent means "inherit the product's base
@@ -168,6 +221,28 @@ ProductVariantSchema.index({ company: 1, sku: 1 }, { unique: true });
 ProductVariantSchema.index(
   { company: 1, barcode: 1 },
   { unique: true, partialFilterExpression: { barcode: { $type: 'string' } } },
+);
+
+/**
+ * One variant per product per size + colour + size type.
+ *
+ * Partial so that legacy variants missing size or colour (written before both
+ * became required) are not indexed — they would otherwise collide with each
+ * other on null. Values are normalised on write, so the index compares
+ * canonical forms. Built by `migrate:variant-size-type`, which refuses to build
+ * it while duplicates exist and lists them instead.
+ */
+ProductVariantSchema.index(
+  { company: 1, product: 1, size: 1, color: 1, sizeType: 1 },
+  {
+    unique: true,
+    name: 'variant_identity',
+    partialFilterExpression: {
+      size: { $type: 'string' },
+      color: { $type: 'string' },
+      sizeType: { $type: 'string' },
+    },
+  },
 );
 
 /** Loading a product's variants — the query the detail screen makes. */

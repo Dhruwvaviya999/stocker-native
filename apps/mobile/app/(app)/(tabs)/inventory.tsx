@@ -25,6 +25,7 @@ import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
+import { SizeTypeChips } from '@/features/catalog/size-type-chips';
 
 const TOOLBAR_ICON_SIZE = 18;
 
@@ -107,7 +108,10 @@ export default function InventoryScreen() {
   }, []);
 
   const hasFiltersOrSearch =
-    debouncedSearch !== '' || filters.location !== null || filters.stockState !== null;
+    debouncedSearch !== '' ||
+    filters.location !== null ||
+    filters.stockState !== null ||
+    filters.sizeType !== null;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -134,7 +138,7 @@ export default function InventoryScreen() {
                 onPress={() => router.push('/inventory/low-stock')}
                 accessibilityRole="button"
                 accessibilityLabel="Low stock"
-                accessibilityHint="Opens the positions at or below their reorder point"
+                accessibilityHint="Opens the items at or below their min stock"
                 className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
               >
                 <Ionicons name="alert-circle-outline" size={22} color={colors.foreground} />
@@ -185,6 +189,15 @@ export default function InventoryScreen() {
           value={filters.location}
           onChange={(location) => {
             setFilters((current) => ({ ...current, location }));
+          }}
+        />
+
+        <SizeTypeChips
+          includeAll
+          scrollable
+          value={filters.sizeType}
+          onChange={(sizeType) => {
+            setFilters((current) => ({ ...current, sizeType }));
           }}
         />
 

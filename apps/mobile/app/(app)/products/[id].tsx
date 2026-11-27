@@ -21,6 +21,7 @@ import {
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const IMAGE_SIZE = 120;
 const PLACEHOLDER_ICON_SIZE = 32;
@@ -62,9 +63,7 @@ interface VariantRowProps {
 function VariantRow({ variant, divided, canEdit, onPress }: VariantRowProps) {
   const colors = useThemeColors();
 
-  const attributes = [variant.size, variant.color]
-    .filter((part): part is string => part !== undefined && part.length > 0)
-    .join(' · ');
+  const attributes = formatVariantLabel(variant);
 
   return (
     <Pressable
@@ -135,7 +134,7 @@ export default function ProductDetailScreen() {
   const handleSaveVariant = (draft: VariantDraft): void => {
     if (id === undefined) return;
     saveVariant.mutate(
-      { productId: id, ...(draft.id === undefined ? {} : { variantId: draft.id }), ...draft },
+      { ...draft, productId: id, ...(draft.id === undefined ? {} : { variantId: draft.id }) },
       { onSuccess: () => setEditorOpen(false) },
     );
   };

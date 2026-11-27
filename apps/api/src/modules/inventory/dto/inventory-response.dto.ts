@@ -1,3 +1,4 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import type { ProductVariantDocument } from '@/modules/catalog/schemas/product-variant.schema';
 import type { ProductDocument } from '@/modules/catalog/schemas/product.schema';
 
@@ -27,6 +28,8 @@ export interface InventoryProductView {
   barcode?: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   /** First product image, for the list row. Absent when the product has none. */
   imageUrl?: string;
 }
@@ -140,6 +143,7 @@ export function toInventoryProductView(
     articleName: product?.articleName ?? '',
     variantId: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
   };
 
   if (variant.barcode !== undefined) view.barcode = variant.barcode;

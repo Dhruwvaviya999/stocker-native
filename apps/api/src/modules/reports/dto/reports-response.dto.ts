@@ -1,3 +1,4 @@
+import type { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import type { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
 import type { MovementType } from '@/modules/inventory/enums/movement-type.enum';
 
@@ -297,6 +298,8 @@ export interface StockedVariantView {
   sku: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL; a legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   units: number;
   byLocation: { location: InventoryLocation; units: number }[];
 }
@@ -320,6 +323,8 @@ export interface TopProductRowView {
   sku?: string;
   size?: string;
   color?: string;
+  /** Present on variant rows only, like `sku`. */
+  sizeType?: SizeType;
   /** GROSS units on fulfilled sales in the period. What the ranking is ordered by. */
   unitsSold: number;
   /** GROSS line value on those sales. */

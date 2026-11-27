@@ -1,4 +1,5 @@
 import type { ProductUnit } from '../enums/product-unit.enum';
+import { SizeType } from '../enums/size-type.enum';
 import type { BrandDocument } from '../schemas/brand.schema';
 import type { CategoryDocument } from '../schemas/category.schema';
 import type { ProductVariantDocument } from '../schemas/product-variant.schema';
@@ -43,6 +44,8 @@ export interface ProductVariantView {
   barcode?: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   /** Absent means "inherits the product's base price". */
   sellingPriceOverridePaise?: number;
   purchasePriceOverridePaise?: number;
@@ -151,6 +154,7 @@ export function toProductVariantView(
   const view: ProductVariantView = {
     id: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
     effectiveSellingPricePaise:
       variant.sellingPriceOverridePaise ?? base.baseSellingPricePaise,
     effectivePurchasePricePaise:
@@ -273,6 +277,8 @@ export interface BarcodeVariantView {
   barcode: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   effectiveSellingPricePaise: number;
   effectivePurchasePricePaise: number;
   isActive: boolean;
@@ -333,6 +339,7 @@ export function toBarcodeLookupView({
   const variantView: BarcodeVariantView = {
     id: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
     // Non-null by construction: the query that found this document matched on
     // `barcode` being a string, so the field is present. The fallback keeps the
     // mapper total rather than asserting, and can only be reached by calling it

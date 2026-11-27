@@ -38,6 +38,7 @@ import {
   type ProductDetailView,
   type ProductListItemView,
 } from './dto/catalog-response.dto';
+import { DEFAULT_SIZE_TYPE, SizeType } from './enums/size-type.enum';
 import { Brand, type BrandDocument } from './schemas/brand.schema';
 import { Category, type CategoryDocument } from './schemas/category.schema';
 import {
@@ -54,6 +55,9 @@ const BARCODE_NOT_FOUND_MESSAGE = 'No product in this company carries that barco
 const ARTICLE_NO_EXISTS_MESSAGE = 'A product with this article number already exists.';
 const SKU_EXISTS_MESSAGE = 'A variant with this SKU already exists.';
 const BARCODE_EXISTS_MESSAGE = 'A variant with this barcode already exists.';
+const VARIANT_EXISTS_MESSAGE =
+  'This product already has a variant with that size, colour and size type.';
+const VARIANT_IDENTITY_REQUIRED_MESSAGE = 'Size and colour are required for every variant.';
 const PRICE_RANGE_MESSAGE = 'The minimum price cannot be greater than the maximum price.';
 
 /**
@@ -97,6 +101,19 @@ function duplicateKeyFields(error: unknown): string[] {
   if (!isRecord(error)) return [];
   const pattern = error['keyPattern'];
   return isRecord(pattern) ? Object.keys(pattern) : [];
+}
+
+function variantExists(): AppException {
+  return new AppException(
+    ErrorCode.VARIANT_ALREADY_EXISTS,
+    VARIANT_EXISTS_MESSAGE,
+    HttpStatus.CONFLICT,
+  );
+}
+
+/** The identity triple as one comparable key. Inputs are already normalised. */
+function identityKey(size: string, color: string, sizeType: SizeType): string {
+  return `${size}|${color}|${sizeType}`;
 }
 
 function productNotFound(): AppException {
@@ -204,6 +221,7 @@ export class ProductsService {
     const variantInputs = dto.variants ?? [];
     const skus = this.assignSkus(dto.articleNo, variantInputs);
 
+    this.assertNoDuplicateIdentities(variantInputs);
     await this.assertVariantIdentifiersFree(company, skus, variantInputs);
 
     let product: ProductDocument;
@@ -499,6 +517,7 @@ export class ProductsService {
   ): Promise<ProductDetailView> {
     const product = await this.findProductOrThrow(context, productId);
     const company = new Types.ObjectId(context.id);
+    await this.assertIdentityFree(product._id, dto.size, dto.color, dto.sizeType ?? DEFAULT_SIZE_TYPE);
     const [sku] = this.assignSkus(product.articleNo, [dto]);
 
     let created: ProductVariantDocument[];
@@ -536,15 +555,37 @@ export class ProductsService {
       sku: variant.sku,
       size: variant.size,
       color: variant.color,
+      sizeType: variant.sizeType,
       barcode: variant.barcode,
       sellingPriceOverridePaise: variant.sellingPriceOverridePaise,
       purchasePriceOverridePaise: variant.purchasePriceOverridePaise,
     });
     const previousActive = variant.isActive;
 
+    const nextSize = dto.size ?? variant.size;
+    const nextColor = dto.color ?? variant.color;
+    const nextSizeType = dto.sizeType ?? variant.sizeType ?? DEFAULT_SIZE_TYPE;
+
+    // A legacy variant without size or colour is completed on its first edit:
+    // the edit is refused until both are present.
+    if (nextSize === undefined || nextSize === '' || nextColor === undefined || nextColor === '') {
+      throw new AppException(
+        ErrorCode.VALIDATION_ERROR,
+        VARIANT_IDENTITY_REQUIRED_MESSAGE,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    const identityChanged =
+      nextSize !== variant.size || nextColor !== variant.color || nextSizeType !== variant.sizeType;
+    if (identityChanged) {
+      await this.assertIdentityFree(product._id, nextSize, nextColor, nextSizeType, variant._id);
+    }
+
     if (dto.sku !== undefined) variant.sku = dto.sku;
-    if (dto.size !== undefined) variant.size = dto.size;
-    if (dto.color !== undefined) variant.color = dto.color;
+    variant.size = nextSize;
+    variant.color = nextColor;
+    variant.sizeType = nextSizeType;
     if (dto.isActive !== undefined) variant.isActive = dto.isActive;
 
     // `barcode` is cleared by ABSENCE, never by null — the partial unique index
@@ -689,9 +730,15 @@ export class ProductsService {
         return variant.sku;
       }
 
-      const parts = [articleNo, skuFragment(variant.size), skuFragment(variant.color)].filter(
-        (part) => part.length > 0,
-      );
+      // SMALL is appended so "9 Black BIG" and "9 Black SMALL" do not generate
+      // the same SKU; BIG adds nothing, which keeps every SKU generated before
+      // size types existed unchanged.
+      const parts = [
+        articleNo,
+        skuFragment(variant.size),
+        skuFragment(variant.color),
+        variant.sizeType === SizeType.SMALL ? SizeType.SMALL : '',
+      ].filter((part) => part.length > 0);
 
       // A variant with neither size nor colour would collide with the product's
       // bare article number, so it falls back to its position in the request.
@@ -759,6 +806,44 @@ export class ProductsService {
     }
   }
 
+  /** Two variants in ONE request with the same size + colour + size type. */
+  private assertNoDuplicateIdentities(variants: readonly VariantInputDto[]): void {
+    const seen = new Set<string>();
+    for (const variant of variants) {
+      const key = identityKey(variant.size, variant.color, variant.sizeType ?? DEFAULT_SIZE_TYPE);
+      if (seen.has(key)) throw variantExists();
+      seen.add(key);
+    }
+  }
+
+  /**
+   * Refuses an identity another variant of the product already has.
+   *
+   * A readable early answer; the unique `variant_identity` index is the actual
+   * guarantee for the concurrent case. A legacy variant without a stored
+   * `sizeType` counts as BIG, which is what the migration backfills.
+   */
+  private async assertIdentityFree(
+    productId: Types.ObjectId,
+    size: string,
+    color: string,
+    sizeType: SizeType,
+    excludeVariantId?: Types.ObjectId,
+  ): Promise<void> {
+    const filter: Record<string, unknown> = {
+      product: productId,
+      size,
+      color,
+      sizeType: sizeType === SizeType.BIG ? { $in: [SizeType.BIG, null] } : sizeType,
+    };
+    if (excludeVariantId !== undefined) {
+      filter['_id'] = { $ne: excludeVariantId };
+    }
+    if ((await this.variantModel.exists(filter).exec()) !== null) {
+      throw variantExists();
+    }
+  }
+
   private async createVariantDocuments(
     company: Types.ObjectId,
     productId: Types.ObjectId,
@@ -776,8 +861,9 @@ export class ProductsService {
       // Spread conditionally so an unset optional is ABSENT rather than null —
       // the partial unique index on `barcode` depends on that distinction.
       ...(variant.barcode === undefined ? {} : { barcode: variant.barcode }),
-      ...(variant.size === undefined ? {} : { size: variant.size }),
-      ...(variant.color === undefined ? {} : { color: variant.color }),
+      size: variant.size,
+      color: variant.color,
+      sizeType: variant.sizeType ?? DEFAULT_SIZE_TYPE,
       ...(variant.sellingPriceOverridePaise === undefined
         ? {}
         : { sellingPriceOverridePaise: variant.sellingPriceOverridePaise }),
@@ -818,6 +904,18 @@ export class ProductsService {
       if (query.minPricePaise !== undefined) range['$gte'] = query.minPricePaise;
       if (query.maxPricePaise !== undefined) range['$lte'] = query.maxPricePaise;
       filter['baseSellingPricePaise'] = range;
+    }
+
+    if (query.sizeType !== undefined) {
+      // Variants written before size types existed have none stored and count
+      // as BIG, which is what the migration backfills.
+      const productIds = await this.variantModel
+        .distinct('product', {
+          company,
+          sizeType: query.sizeType === SizeType.BIG ? { $in: [SizeType.BIG, null] } : query.sizeType,
+        })
+        .exec();
+      filter['_id'] = { $in: productIds };
     }
 
     const search = containsIgnoreCase(query.search);
@@ -954,6 +1052,9 @@ export class ProductsService {
     }
     const fields = duplicateKeyFields(error);
 
+    if (fields.includes('sizeType') || fields.includes('color')) {
+      return variantExists();
+    }
     if (fields.includes('barcode')) {
       return new AppException(
         ErrorCode.VARIANT_BARCODE_EXISTS,

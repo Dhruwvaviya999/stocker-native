@@ -273,6 +273,24 @@ Creates sample categories, brands, products and variants for one company. It
 real development data. Nothing is fabricated in a database without the command
 being typed.
 
+## Variant identity: size, colour, size type
+
+- Every NEW variant needs `size` and `color`; `sizeType` is `BIG` (default) or `SMALL`.
+- Stored normalised: size trimmed and UPPERCASE (`uk 9` → `UK 9`), colour trimmed and
+  Title Case (`black ` → `Black`, `navy/white` → `Navy/White`).
+- `size + color + sizeType` is unique per product: the partial unique index `variant_identity`
+  on `(company, product, size, color, sizeType)`. A clash answers `409 VARIANT_ALREADY_EXISTS`.
+  SKU and barcode uniqueness are unchanged.
+- Generated SKUs append `-SMALL` for SMALL variants; BIG SKUs are as before.
+- Variants created before size/colour were required still load. Editing one requires both.
+- `GET /products?sizeType=` and `GET /inventory?sizeType=` filter by size type; a legacy variant
+  with no stored size type counts as BIG.
+- **Min stock** is not a variant field. It is the inventory reorder policy's `reorderPoint`,
+  per location (quantity ≤ reorderPoint ⇒ LOW). See [`notifications.md`](./notifications.md).
+- Existing databases: `pnpm --filter @stocker/api migrate:variant-size-type` backfills `BIG`,
+  reports variants missing size/colour, lists duplicates and stops if any exist, otherwise
+  normalises and builds the index. Idempotent.
+
 ## Guidance for future phases
 
 - Any new company-owned entity carries `company` and follows

@@ -17,6 +17,7 @@
     "migrate:phase3": "ts-node -r tsconfig-paths/register src/scripts/migrate-phase3.ts",
     "migrate:phase12": "ts-node -r tsconfig-paths/register src/scripts/migrate-phase12.ts",
     "migrate:company-identity": "ts-node -r tsconfig-paths/register src/scripts/migrate-company-identity.ts",
+    "migrate:variant-size-type": "ts-node -r tsconfig-paths/register src/scripts/migrate-variant-size-type.ts",
     "grant:super-admin": "ts-node -r tsconfig-paths/register src/scripts/grant-super-admin.ts",
     "seed:dev-company": "ts-node -r tsconfig-paths/register src/scripts/seed-dev-company.ts",
     "sync:indexes": "ts-node -r tsconfig-paths/register src/scripts/sync-indexes.ts",

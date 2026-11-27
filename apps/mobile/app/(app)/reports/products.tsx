@@ -23,6 +23,7 @@ import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const RANKING_LIMIT = 10;
 
@@ -85,16 +86,14 @@ export default function ProductReportScreen() {
     if (ranking.data === undefined) return [];
 
     return ranking.data.rows.map((row) => {
-      const attributes = [row.size, row.color].filter(
-        (part): part is string => part !== undefined && part !== '',
-      );
+      const attributes = formatVariantLabel(row);
 
       return {
         id: row.variantId ?? row.productId ?? row.articleNo,
         title:
           row.articleName === ''
             ? (row.sku ?? row.articleNo)
-            : `${row.articleName}${attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`}`,
+            : `${row.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
         subtitle: row.sku ?? row.articleNo,
         primary: `${formatCount(row.unitsSold)} sold`,
         secondary: formatCompactPaise(row.salesSubtotalPaise),

@@ -12,6 +12,7 @@ import type { ProductListItem, ProductVariant } from '@/features/catalog';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { formatVariantLabel, type SizeType } from '@/features/catalog/variant-label';
 
 /** What the picker hands back — everything a new order line needs. */
 export interface PickedVariant {
@@ -21,6 +22,7 @@ export interface PickedVariant {
   articleName: string;
   size?: string;
   color?: string;
+  sizeType?: SizeType;
   /** The catalog's default purchase price, used to PREFILL the line. */
   purchasePricePaise: number;
 }
@@ -86,6 +88,7 @@ export function VariantPicker({
     };
     if (variant.size !== undefined) picked.size = variant.size;
     if (variant.color !== undefined) picked.color = variant.color;
+    picked.sizeType = variant.sizeType;
 
     onPick(picked);
     close();
@@ -128,9 +131,7 @@ export function VariantPicker({
                 style={{ maxHeight: 340 }}
                 renderItem={({ item }) => {
                   const already = excludeVariantIds.includes(item.id);
-                  const attributes = [item.size, item.color]
-                    .filter((part): part is string => part !== undefined && part !== '')
-                    .join(' / ');
+                  const attributes = formatVariantLabel(item);
 
                   return (
                     <Pressable

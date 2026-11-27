@@ -443,7 +443,9 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
   ): Promise<CreatedProduct> {
     return createProduct(tenant, {
       ...product,
-      variants: [{ sku: `SCAN-${barcode}`, barcode, ...variant }],
+      // Size and colour are required for every variant; tests that care
+      // override them.
+      variants: [{ sku: `SCAN-${barcode}`, barcode, size: '9', color: 'Black', ...variant }],
     });
   }
 
@@ -480,6 +482,7 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
       expect(variant['barcode']).toBe('8901234567890');
       expect(variant['size']).toBe('9');
       expect(variant['color']).toBe('Black');
+      expect(variant['sizeType']).toBe('BIG');
       // The override wins for selling...
       expect(variant['effectiveSellingPricePaise']).toBe(549900);
       // ...and the untouched purchase price still inherits the product's base.
@@ -503,6 +506,7 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
         'id',
         'isActive',
         'size',
+        'sizeType',
         'sku',
       ]);
       expect(Object.keys(product).sort()).toEqual([
@@ -515,19 +519,36 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
       ]);
     });
 
-    it('omits size and color entirely when the variant has neither', async () => {
+    it('resolves a LEGACY variant stored without size, colour or size type', async () => {
       const tenant = await createTenant('alpha');
       await stockBarcode(tenant, '8901234567891');
+      // Written before size and colour were required and before size types
+      // existed: the fields are simply absent in the collection.
+      await connection
+        .collection('product_variants')
+        .updateOne({ barcode: '8901234567891' }, { $unset: { size: '', color: '', sizeType: '' } });
 
       const response = await scan(tenant, '8901234567891');
 
+      expect(response.status).toBe(200);
       const { variant } = asLookup(successData(response.body));
-      // ABSENT, not `null` and not `''`. A client writing `if (variant.size)`
-      // behaves the same either way, but `'size' in variant` does not, and the
-      // mapper is written to omit rather than to blank.
+      // ABSENT, not `null` and not `''` — the mapper omits rather than blanks.
       expect(variant).not.toHaveProperty('size');
       expect(variant).not.toHaveProperty('color');
+      // A variant with no stored size type reads as BIG, which is what the
+      // migration backfills.
+      expect(variant['sizeType']).toBe('BIG');
       expect(variant['barcode']).toBe('8901234567891');
+    });
+
+    it('reports a SMALL variant as SMALL', async () => {
+      const tenant = await createTenant('alpha');
+      await stockBarcode(tenant, '8901234567899', { sizeType: 'SMALL' });
+
+      const response = await scan(tenant, '8901234567899');
+
+      expect(response.status).toBe(200);
+      expect(asLookup(successData(response.body)).variant['sizeType']).toBe('SMALL');
     });
 
     it('reports primaryImage as null when the product has no images', async () => {

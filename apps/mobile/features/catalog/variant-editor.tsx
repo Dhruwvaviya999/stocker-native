@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { ScrollView, View } from 'react-native';
 
 import { FormField } from '@/components/form';
@@ -10,6 +10,8 @@ import { zodResolver } from '@/lib/validation';
 import { inputToPaise, paiseToInput } from '@/lib/format';
 import { EMPTY_VARIANT_FORM, variantFormSchema, type VariantFormValues } from './schemas';
 import type { ProductVariant } from './types';
+import { SizeTypeChips } from './size-type-chips';
+import { DEFAULT_SIZE_TYPE, type SizeType } from './variant-label';
 
 const SHEET_MAX_HEIGHT = 460;
 
@@ -21,6 +23,7 @@ export interface VariantDraft {
   barcode?: string;
   size?: string;
   color?: string;
+  sizeType?: SizeType;
   sellingPriceOverridePaise?: number;
   purchasePriceOverridePaise?: number;
 }
@@ -51,6 +54,7 @@ function toFormValues(variant: ProductVariant | VariantDraft | null): VariantFor
     barcode: variant.barcode ?? '',
     size: variant.size ?? '',
     color: variant.color ?? '',
+    sizeType: variant.sizeType ?? DEFAULT_SIZE_TYPE,
     sellingPrice:
       variant.sellingPriceOverridePaise === undefined
         ? ''
@@ -105,8 +109,11 @@ export function VariantEditor({
     }
     if (values.sku !== '') draft.sku = values.sku;
     if (values.barcode !== '') draft.barcode = values.barcode;
-    if (values.size !== '') draft.size = values.size;
-    if (values.color !== '') draft.color = values.color;
+    // Required by the schema, so always present — and always sent, which is what
+    // completes a legacy variant that was saved without them.
+    draft.size = values.size;
+    draft.color = values.color;
+    draft.sizeType = values.sizeType;
 
     // `?? undefined` so a blank field stays absent rather than becoming 0 —
     // absent means "inherit", zero would mean "free".
@@ -147,6 +154,7 @@ export function VariantEditor({
                 control={control}
                 name="size"
                 label="Size"
+                required
                 placeholder="9"
                 autoCapitalize="characters"
                 autoCorrect={false}
@@ -158,6 +166,7 @@ export function VariantEditor({
                 control={control}
                 name="color"
                 label="Colour"
+                required
                 placeholder="Black"
                 autoCapitalize="words"
                 autoCorrect={false}
@@ -165,6 +174,24 @@ export function VariantEditor({
               />
             </View>
           </View>
+
+          <Controller
+            control={control}
+            name="sizeType"
+            render={({ field }) => (
+              <View className="gap-2">
+                <Text variant="label" weight="medium">
+                  Size type
+                </Text>
+                <SizeTypeChips
+                  value={field.value}
+                  onChange={(next) => {
+                    if (next !== null) field.onChange(next);
+                  }}
+                />
+              </View>
+            )}
+          />
 
           <FormField
             control={control}

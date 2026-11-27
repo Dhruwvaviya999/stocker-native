@@ -28,6 +28,7 @@ import {
 } from '@/features/reports';
 import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 /**
  * The inventory report.
@@ -91,16 +92,14 @@ export default function InventoryReportScreen() {
   const stockedRows = useMemo<RankingRow[]>(() => {
     if (stocked.data === undefined) return [];
     return stocked.data.map((row) => {
-      const attributes = [row.size, row.color].filter(
-        (part): part is string => part !== undefined && part !== '',
-      );
+      const attributes = formatVariantLabel(row);
 
       return {
         id: row.variantId,
         title:
           row.articleName === ''
             ? row.sku
-            : `${row.articleName}${attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`}`,
+            : `${row.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
         subtitle: row.byLocation
           .map((entry) => `${LOCATION_LABEL[entry.location]} ${String(entry.units)}`)
           .join(' · '),

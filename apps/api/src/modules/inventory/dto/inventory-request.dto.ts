@@ -17,6 +17,7 @@ import {
 } from 'class-validator';
 
 import { PageQueryDto } from '@/common/dto/pagination-query.dto';
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 
 import { InventoryLocation } from '../enums/inventory-location.enum';
 import { ATTENTION_STATES, StockState } from '../enums/stock-state.enum';
@@ -327,6 +328,11 @@ export class InventoryQueryDto extends PageQueryDto {
   @IsOptional()
   @IsEnum(StockStateFilter)
   stockState?: StockStateFilter;
+
+  /** Only variants of this size type (BIG or SMALL). */
+  @IsOptional()
+  @IsEnum(SizeType)
+  sizeType?: SizeType;
 
   @IsOptional()
   @IsEnum(InventorySort)

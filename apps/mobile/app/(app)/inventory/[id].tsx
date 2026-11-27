@@ -21,6 +21,7 @@ import {
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const ACTION_ICON_SIZE = 20;
 
@@ -140,12 +141,7 @@ export default function InventoryDetailScreen() {
   const recentEntries = groupMovements(recentMovements);
   const { product } = inventory;
   const title = product === null ? 'Unknown item' : product.articleName || product.sku;
-  const attributes =
-    product === null
-      ? []
-      : [product.size, product.color].filter(
-          (part): part is string => part !== undefined && part !== '',
-        );
+  const attributes = product === null ? '' : formatVariantLabel(product);
   const primaryActions = PRIMARY_ACTIONS.filter((kind) => permissions[kind]);
   const secondaryActions = SECONDARY_ACTIONS.filter((kind) => permissions[kind]);
   const hasActions = primaryActions.length + secondaryActions.length > 0;
@@ -160,7 +156,7 @@ export default function InventoryDetailScreen() {
 
   return (
     <Screen scroll>
-      <Header title={title} subtitle={attributes.join(' / ')} onBack={() => router.back()} />
+      <Header title={title} subtitle={attributes} onBack={() => router.back()} />
 
       <View className="gap-4 py-4">
         <Card padding="lg" className="items-center gap-1">

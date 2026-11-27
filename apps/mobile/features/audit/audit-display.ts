@@ -145,10 +145,10 @@ const METADATA_LABEL: Readonly<Record<string, string>> = {
   previousRole: 'Previous role',
   newRole: 'New role',
 
-  reorderPoint: 'Reorder point',
-  previousReorderPoint: 'Previous reorder point',
-  reorderTarget: 'Reorder target',
-  previousReorderTarget: 'Previous reorder target',
+  reorderPoint: 'Min stock',
+  previousReorderPoint: 'Previous min stock',
+  reorderTarget: 'Reorder up to',
+  previousReorderTarget: 'Previous reorder up to',
   alertsEnabled: 'Alerts',
   previousAlertsEnabled: 'Alerts were',
 

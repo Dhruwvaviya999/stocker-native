@@ -203,6 +203,7 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   VARIANT_NOT_FOUND: "We couldn't find that variant.",
   VARIANT_SKU_EXISTS: 'That SKU is already used by another variant.',
   VARIANT_BARCODE_EXISTS: 'That barcode is already used by another variant.',
+  VARIANT_ALREADY_EXISTS: 'This product already has a variant with that size, colour and size type.',
 
   SUPPLIER_NOT_FOUND: "We couldn't find that supplier.",
   SUPPLIER_INACTIVE: 'That supplier is inactive. Reactivate it before placing a new order.',

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema, type SizeType } from './variant-label';
+
 /**
  * Wire shapes for `/api/v1/{categories,brands,products}`, as they arrive after
  * the response envelope has been unwrapped.
@@ -108,6 +110,7 @@ export const productVariantSchema = z.object({
   barcode: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   sellingPriceOverridePaise: z.number().int().nonnegative().optional(),
   purchasePriceOverridePaise: z.number().int().nonnegative().optional(),
   /**
@@ -198,6 +201,8 @@ export interface ProductFilters {
   isActive: boolean | null;
   minPricePaise: number | null;
   maxPricePaise: number | null;
+  /** Products with at least one variant of this size type; `null` is any. */
+  sizeType: SizeType | null;
   sort: ProductSort;
 }
 
@@ -208,6 +213,7 @@ export const EMPTY_PRODUCT_FILTERS: ProductFilters = {
   isActive: null,
   minPricePaise: null,
   maxPricePaise: null,
+  sizeType: null,
   sort: DEFAULT_PRODUCT_SORT,
 };
 
@@ -224,5 +230,6 @@ export function countActiveFilters(filters: ProductFilters): number {
     filters.isActive,
     filters.minPricePaise,
     filters.maxPricePaise,
+    filters.sizeType,
   ].filter((value) => value !== null).length;
 }

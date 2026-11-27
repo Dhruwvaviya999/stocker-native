@@ -50,6 +50,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
       articleName: 'Nike Air Max',
       variantId: 'var-1',
       sku: 'AIR-1024-9-BLACK',
+      sizeType: 'BIG',
       size: '9',
       color: 'Black',
     },
@@ -113,7 +114,7 @@ describe('reorder settings on a stock position', () => {
 
     await renderWithProviders(<InventoryDetailScreen />);
 
-    expect(await screen.findByText('Reorder point')).toBeTruthy();
+    expect(await screen.findByText('Min stock')).toBeTruthy();
     expect(screen.getByText('Suggested order')).toBeTruthy();
     expect(screen.getByText('42 units')).toBeTruthy();
   });
@@ -137,7 +138,7 @@ describe('reorder settings on a stock position', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<InventoryDetailScreen />);
-    await screen.findByText('Reorder point');
+    await screen.findByText('Min stock');
 
     // The policy is still SHOWN — knowing the threshold is part of reading the
     // screen. Only the means to change it is absent.
@@ -151,8 +152,8 @@ describe('reorder settings on a stock position', () => {
     await renderWithProviders(<InventoryDetailScreen />);
     await fireEvent.press(await screen.findByLabelText('Edit thresholds'));
 
-    await fireEvent.changeText(screen.getByLabelText('Reorder point'), '15');
-    await fireEvent.changeText(screen.getByLabelText('Reorder target'), '60');
+    await fireEvent.changeText(screen.getByLabelText('Min stock'), '15');
+    await fireEvent.changeText(screen.getByLabelText('Reorder up to'), '60');
     await fireEvent.press(screen.getByLabelText('Save'));
 
     await waitFor(() => {
@@ -172,7 +173,7 @@ describe('reorder settings on a stock position', () => {
     await renderWithProviders(<InventoryDetailScreen />);
     await fireEvent.press(await screen.findByLabelText('Edit thresholds'));
 
-    await fireEvent.changeText(screen.getByLabelText('Reorder target'), '');
+    await fireEvent.changeText(screen.getByLabelText('Reorder up to'), '');
     await fireEvent.press(screen.getByLabelText('Save'));
 
     await waitFor(() => {
@@ -189,11 +190,11 @@ describe('reorder settings on a stock position', () => {
     await renderWithProviders(<InventoryDetailScreen />);
     await fireEvent.press(await screen.findByLabelText('Edit thresholds'));
 
-    await fireEvent.changeText(screen.getByLabelText('Reorder point'), '80');
-    await fireEvent.changeText(screen.getByLabelText('Reorder target'), '20');
+    await fireEvent.changeText(screen.getByLabelText('Min stock'), '80');
+    await fireEvent.changeText(screen.getByLabelText('Reorder up to'), '20');
     await fireEvent.press(screen.getByLabelText('Save'));
 
-    expect(await screen.findByText(/must be at least the reorder point/i)).toBeTruthy();
+    expect(await screen.findByText(/must be at least the min stock/i)).toBeTruthy();
     // Saved a round trip. The server checks again regardless.
     expect(api.updateReorderSettings).not.toHaveBeenCalled();
   });
@@ -204,7 +205,7 @@ describe('reorder settings on a stock position', () => {
     await renderWithProviders(<InventoryDetailScreen />);
     await fireEvent.press(await screen.findByLabelText('Edit thresholds'));
 
-    await fireEvent.changeText(screen.getByLabelText('Reorder point'), '2.5');
+    await fireEvent.changeText(screen.getByLabelText('Min stock'), '2.5');
     await fireEvent.press(screen.getByLabelText('Save'));
 
     expect(await screen.findByText(/Whole units only/i)).toBeTruthy();

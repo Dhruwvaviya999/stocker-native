@@ -177,6 +177,15 @@ pnpm --filter @stocker/api migrate:company-identity
 It turns slugs into codes (printed — tell each company theirs), gives every membership a
 `<role><NN>` username, and makes the email index partial.
 
+Variants gained a size type (BIG/SMALL) and a unique size + colour + size type per product:
+
+```bash
+pnpm --filter @stocker/api migrate:variant-size-type
+```
+
+It backfills BIG, reports variants missing size or colour, and lists any duplicates and stops
+before building the index (nothing is deleted).
+
 Scripts refuse to run when `NODE_ENV=production` unless explicitly overridden.
 
 ---

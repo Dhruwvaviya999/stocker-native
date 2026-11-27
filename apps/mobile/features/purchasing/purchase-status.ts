@@ -9,6 +9,7 @@
  */
 
 import type { BadgeTone } from '@/components/ui';
+import { formatVariantLabel, type SizeType } from '@/features/catalog/variant-label';
 import type { IoniconName } from '@/components/ui';
 
 import type { PurchaseOrderStatus } from './types';
@@ -92,19 +93,17 @@ export function hasArrivals(status: PurchaseOrderStatus): boolean {
 export { formatDate, formatDateTime } from '@/lib/format';
 
 /**
- * "Nike Air Max 90 · 9 / Black", or the SKU when the product is gone.
+ * "Nike Air Max 90 · 9 · Black · BIG", or the SKU when the product is gone.
  *
  * Never empty: an order line whose variant can no longer be loaded is still a
  * real commercial fact, and dropping it because its label is missing would put a
  * hole in the order.
  */
-export function variantLabel(variant: { articleName: string; sku: string; size?: string; color?: string } | null): string {
+export function variantLabel(variant: { articleName: string; sku: string; size?: string; color?: string; sizeType?: SizeType } | null): string {
   if (variant === null) return 'Unknown item';
 
-  const attributes = [variant.size, variant.color].filter(
-    (part): part is string => part !== undefined && part !== '',
-  );
-  const suffix = attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`;
+  const attributes = formatVariantLabel(variant);
+  const suffix = attributes === '' ? '' : ` · ${attributes}`;
   const name = variant.articleName === '' ? variant.sku : variant.articleName;
 
   return `${name}${suffix}`;

@@ -150,12 +150,13 @@ const allMocks: jest.Mock[] = [
 const BARCODE = '8901234567890';
 
 /** What `describeScan` renders — the one label a scan is named by. */
-const SCANNED = 'Nike Air Max · 9 / Black';
+const SCANNED = 'Nike Air Max · 9 · Black · BIG';
 
 const LOOKUP: BarcodeLookup = {
   variant: {
     id: 'var-1',
     sku: 'AIR-1024-9-BLK',
+    sizeType: 'BIG',
     barcode: BARCODE,
     size: '9',
     color: 'Black',
@@ -179,6 +180,7 @@ const PRODUCT: InventoryProduct = {
   articleName: 'Nike Air Max',
   variantId: 'var-1',
   sku: 'AIR-1024-9-BLK',
+  sizeType: 'BIG',
   size: '9',
   color: 'Black',
 };

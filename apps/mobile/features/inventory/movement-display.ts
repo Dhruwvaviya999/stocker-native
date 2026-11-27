@@ -13,6 +13,7 @@
 
 import type { BadgeTone } from '@/components/ui';
 import { formatDateTime } from '@/lib/format';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { LOCATION_LABEL, type Movement, type MovementType } from './types';
 
@@ -126,10 +127,8 @@ export function movementLocationLabel(
 export function productLabel(product: Movement['product']): string {
   if (product === null) return 'Unknown item';
 
-  const attributes = [product.size, product.color].filter(
-    (part): part is string => part !== undefined && part !== '',
-  );
-  const suffix = attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`;
+  const attributes = formatVariantLabel(product);
+  const suffix = attributes === '' ? '' : ` · ${attributes}`;
   const name = product.articleName === '' ? product.sku : product.articleName;
 
   return `${name}${suffix}`;

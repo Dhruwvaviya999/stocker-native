@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { type Connection, type Model, Types } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -150,6 +150,7 @@ interface ProductVariantPayload {
   barcode?: string;
   size?: string;
   color?: string;
+  sizeType: 'BIG' | 'SMALL';
   effectiveSellingPricePaise: number;
   effectivePurchasePricePaise: number;
   isActive: boolean;
@@ -615,8 +616,8 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const response = await authed('post', ROUTES.products, tenant.admin, tenant.companyId).send(
         productBody(category, brand, {
           variants: [
-            { sku: 'DUP-1', size: '8' },
-            { sku: 'DUP-1', size: '9' },
+            { sku: 'DUP-1', size: '8', color: 'Black' },
+            { sku: 'DUP-1', size: '9', color: 'Black' },
           ],
         }),
       );
@@ -678,7 +679,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const tenant = await createTenant('alpha');
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
-      await createProduct(tenant, category, brand, { variants: [{ size: '8' }] });
+      await createProduct(tenant, category, brand, { variants: [{ size: '8', color: 'Black' }] });
 
       // The Phase 4/5 boundary, asserted rather than merely intended.
       const storedProduct = await productModel.findOne({}).lean().exec();
@@ -704,7 +705,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
       const product = await createProduct(tenant, category, brand, {
-        variants: [{ sku: 'AIR-8', size: '8' }],
+        variants: [{ sku: 'AIR-8', size: '8', color: 'Black' }],
       });
 
       const response = await authed(
@@ -712,7 +713,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
         `${ROUTES.products}/${product.id}/variants`,
         tenant.manager,
         tenant.companyId,
-      ).send({ sku: 'AIR-9', size: '9', barcode: '8901234567891' });
+      ).send({ sku: 'AIR-9', size: '9', color: 'Black', barcode: '8901234567891' });
 
       expect(response.status).toBe(201);
       expect(asProduct(successData(response.body)).variants).toHaveLength(2);
@@ -723,7 +724,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
       const product = await createProduct(tenant, category, brand, {
-        variants: [{ sku: 'AIR-8', size: '8' }],
+        variants: [{ sku: 'AIR-8', size: '8', color: 'Black' }],
       });
 
       const response = await authed(
@@ -731,7 +732,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
         `${ROUTES.products}/${product.id}/variants`,
         tenant.manager,
         tenant.companyId,
-      ).send({ sku: 'AIR-8', size: '9' });
+      ).send({ sku: 'AIR-8', size: '9', color: 'Black' });
 
       expect(response.status).toBe(409);
       expect(errorCode(response.body)).toBe(ErrorCode.VARIANT_SKU_EXISTS);
@@ -742,7 +743,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
       const product = await createProduct(tenant, category, brand, {
-        variants: [{ sku: 'AIR-8', barcode: '8901234567890' }],
+        variants: [{ sku: 'AIR-8', size: '8', color: 'Black', barcode: '8901234567890' }],
       });
 
       const response = await authed(
@@ -750,7 +751,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
         `${ROUTES.products}/${product.id}/variants`,
         tenant.manager,
         tenant.companyId,
-      ).send({ sku: 'AIR-9', barcode: '8901234567890' });
+      ).send({ sku: 'AIR-9', size: '9', color: 'Black', barcode: '8901234567890' });
 
       expect(response.status).toBe(409);
       expect(errorCode(response.body)).toBe(ErrorCode.VARIANT_BARCODE_EXISTS);
@@ -764,7 +765,11 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       // The exact case a plain unique index would break on: several documents
       // that all lack the field.
       const product = await createProduct(tenant, category, brand, {
-        variants: [{ size: '7' }, { size: '8' }, { size: '9' }],
+        variants: [
+          { size: '7', color: 'Black' },
+          { size: '8', color: 'Black' },
+          { size: '9', color: 'Black' },
+        ],
       });
 
       expect(product.variants).toHaveLength(3);
@@ -776,7 +781,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
       const product = await createProduct(tenant, category, brand, {
-        variants: [{ sku: 'AIR-8', size: '8' }],
+        variants: [{ sku: 'AIR-8', size: '8', color: 'White' }],
       });
       const variantId = product.variants[0]!.id;
 
@@ -809,11 +814,11 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const brand = await createBrand(tenant, 'Nike');
       const first = await createProduct(tenant, category, brand, {
         articleNo: 'AIR-1',
-        variants: [{ sku: 'AIR-1-A' }],
+        variants: [{ sku: 'AIR-1-A', size: '8', color: 'Black' }],
       });
       const second = await createProduct(tenant, category, brand, {
         articleNo: 'AIR-2',
-        variants: [{ sku: 'AIR-2-A' }],
+        variants: [{ sku: 'AIR-2-A', size: '8', color: 'Black' }],
       });
 
       // Same company, same permissions — only the product scoping stands here.
@@ -826,6 +831,253 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
 
       expect(response.status).toBe(404);
       expect(errorCode(response.body)).toBe(ErrorCode.VARIANT_NOT_FOUND);
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // Variant identity: size + colour + size type
+  // -------------------------------------------------------------------------
+
+  describe('variant identity', () => {
+    async function tenantWithTaxonomy(): Promise<{
+      tenant: Tenant;
+      category: NamedEntity;
+      brand: NamedEntity;
+    }> {
+      const tenant = await createTenant('alpha');
+      const category = await createCategory(tenant, 'Shoes');
+      const brand = await createBrand(tenant, 'Nike');
+      return { tenant, category, brand };
+    }
+
+    function addVariant(tenant: Tenant, productId: string, body: Record<string, unknown>) {
+      return authed(
+        'post',
+        `${ROUTES.products}/${productId}/variants`,
+        tenant.admin,
+        tenant.companyId,
+      ).send(body);
+    }
+
+    function listProducts(tenant: Tenant, query: string) {
+      return authed('get', `${ROUTES.products}?${query}`, tenant.staff, tenant.companyId);
+    }
+
+    it('requires size and colour for variants supplied with a product', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+
+      for (const variant of [{ size: '9' }, { color: 'Black' }, { size: '  ', color: 'Black' }]) {
+        const response = await authed('post', ROUTES.products, tenant.admin, tenant.companyId).send(
+          productBody(category, brand, { variants: [variant] }),
+        );
+        expect(response.status).toBe(400);
+        expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      }
+      await expect(productModel.countDocuments({}).exec()).resolves.toBe(0);
+    });
+
+    it('requires size and colour when adding a variant', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand);
+
+      const missingColor = await addVariant(tenant, product.id, { size: '9' });
+      const missingSize = await addVariant(tenant, product.id, { color: 'Black' });
+
+      expect(missingColor.status).toBe(400);
+      expect(errorCode(missingColor.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(missingSize.status).toBe(400);
+      expect(errorCode(missingSize.body)).toBe(ErrorCode.VALIDATION_ERROR);
+    });
+
+    it('normalises size to UPPERCASE and colour to Title Case, defaulting to BIG', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand, {
+        variants: [
+          { size: ' uk  9 ', color: 'black ' },
+          { size: '8', color: 'dark  BLUE' },
+        ],
+      });
+
+      const uk9 = product.variants.find((v) => v.size === 'UK 9');
+      expect(uk9?.color).toBe('Black');
+      expect(uk9?.sizeType).toBe('BIG');
+      expect(product.variants.find((v) => v.size === '8')?.color).toBe('Dark Blue');
+
+      const stored = await variantModel.find({ product: product.id }).lean().exec();
+      expect(stored.map((v) => [v.size, v.color, v.sizeType]).sort()).toEqual([
+        ['8', 'Dark Blue', 'BIG'],
+        ['UK 9', 'Black', 'BIG'],
+      ]);
+    });
+
+    it('allows SMALL alongside BIG of the same size and colour, with a -SMALL SKU', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand, {
+        articleNo: 'AIR-77',
+        variants: [
+          { size: '9', color: 'Black' },
+          { size: '9', color: 'Black', sizeType: 'SMALL' },
+        ],
+      });
+
+      expect(product.variants.map((v) => [v.sku, v.sizeType]).sort()).toEqual([
+        ['AIR-77-9-BLACK', 'BIG'],
+        ['AIR-77-9-BLACK-SMALL', 'SMALL'],
+      ]);
+    });
+
+    it('refuses an unknown sizeType', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand);
+
+      const response = await addVariant(tenant, product.id, {
+        size: '9',
+        color: 'Black',
+        sizeType: 'MEDIUM',
+      });
+
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+    });
+
+    it('refuses two identical variants in ONE request, however they are spelled', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+
+      const response = await authed('post', ROUTES.products, tenant.admin, tenant.companyId).send(
+        productBody(category, brand, {
+          variants: [
+            { sku: 'A-1', size: '9', color: 'Black' },
+            { sku: 'A-2', size: ' 9', color: 'black ' },
+          ],
+        }),
+      );
+
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.VARIANT_ALREADY_EXISTS);
+      await expect(productModel.countDocuments({}).exec()).resolves.toBe(0);
+      await expect(variantModel.countDocuments({}).exec()).resolves.toBe(0);
+    });
+
+    it('refuses adding a variant that already exists on the product', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand, {
+        variants: [{ size: '9', color: 'Black' }],
+      });
+
+      const response = await addVariant(tenant, product.id, {
+        sku: 'OTHER-SKU',
+        size: '9',
+        color: 'BLACK ',
+        sizeType: 'BIG',
+      });
+
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.VARIANT_ALREADY_EXISTS);
+      await expect(variantModel.countDocuments({ product: product.id }).exec()).resolves.toBe(1);
+    });
+
+    it('allows the same size and colour on a DIFFERENT product', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      await createProduct(tenant, category, brand, {
+        articleNo: 'P-1',
+        variants: [{ size: '9', color: 'Black' }],
+      });
+      const second = await createProduct(tenant, category, brand, {
+        articleNo: 'P-2',
+        variants: [{ size: '9', color: 'Black' }],
+      });
+
+      expect(second.variants).toHaveLength(1);
+    });
+
+    it('refuses an edit that moves a variant onto another variant identity', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand, {
+        variants: [
+          { size: '9', color: 'Black' },
+          { size: '9', color: 'White' },
+        ],
+      });
+      const white = product.variants.find((v) => v.color === 'White')!;
+      const path = `${ROUTES.products}/${product.id}/variants/${white.id}`;
+
+      const clash = await authed('patch', path, tenant.admin, tenant.companyId).send({
+        color: 'black',
+      });
+      expect(clash.status).toBe(409);
+      expect(errorCode(clash.body)).toBe(ErrorCode.VARIANT_ALREADY_EXISTS);
+
+      // Changing the size type as well makes it a different variant — allowed.
+      const toSmall = await authed('patch', path, tenant.admin, tenant.companyId).send({
+        color: 'black',
+        sizeType: 'SMALL',
+      });
+      expect(toSmall.status).toBe(200);
+    });
+
+    it('makes a LEGACY variant without colour supply one on its next edit', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      const product = await createProduct(tenant, category, brand, {
+        variants: [{ size: '9', color: 'Black' }],
+      });
+      const variantId = product.variants[0]!.id;
+      await variantModel.collection.updateOne(
+        { _id: new Types.ObjectId(variantId) },
+        { $unset: { color: '', sizeType: '' } },
+      );
+      const path = `${ROUTES.products}/${product.id}/variants/${variantId}`;
+
+      const priceOnly = await authed('patch', path, tenant.admin, tenant.companyId).send({
+        sellingPriceOverridePaise: 529900,
+      });
+      expect(priceOnly.status).toBe(400);
+      expect(errorCode(priceOnly.body)).toBe(ErrorCode.VALIDATION_ERROR);
+
+      const completed = await authed('patch', path, tenant.admin, tenant.companyId).send({
+        color: 'brown',
+        sellingPriceOverridePaise: 529900,
+      });
+      expect(completed.status).toBe(200);
+
+      const stored = await variantModel.findById(variantId).lean().exec();
+      expect(stored?.color).toBe('Brown');
+      expect(stored?.sizeType).toBe('BIG');
+    });
+
+    it('filters the product list by sizeType', async () => {
+      const { tenant, category, brand } = await tenantWithTaxonomy();
+      await createProduct(tenant, category, brand, {
+        articleNo: 'ADULT-1',
+        articleName: 'Adult Only',
+        variants: [{ size: '9', color: 'Black' }],
+      });
+      await createProduct(tenant, category, brand, {
+        articleNo: 'KIDS-1',
+        articleName: 'Kids Shoe',
+        variants: [{ size: '3', color: 'Red', sizeType: 'SMALL' }],
+      });
+
+      const small = await listProducts(tenant, 'sizeType=SMALL');
+      const big = await listProducts(tenant, 'sizeType=BIG');
+      const bad = await listProducts(tenant, 'sizeType=HUGE');
+
+      expect(small.status).toBe(200);
+      expect(productNames(asPage(successData(small.body)))).toEqual(['Kids Shoe']);
+      expect(productNames(asPage(successData(big.body)))).toEqual(['Adult Only']);
+      expect(bad.status).toBe(400);
+    });
+
+    it('enforces size + colour + size type uniqueness in the database', async () => {
+      const indexes = await variantModel.collection.indexes();
+      const identity = indexes.find((index) => index.name === 'variant_identity');
+
+      expect(identity?.unique).toBe(true);
+      expect(identity?.key).toEqual({ company: 1, product: 1, size: 1, color: 1, sizeType: 1 });
+      expect(identity?.partialFilterExpression).toEqual({
+        size: { $type: 'string' },
+        color: { $type: 'string' },
+        sizeType: { $type: 'string' },
+      });
     });
   });
 
@@ -844,7 +1096,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
         articleNo: 'AIR-1',
         articleName: 'Air Max',
         baseSellingPricePaise: 500000,
-        variants: [{ sku: 'AIR-1-A', barcode: '1111111111111' }],
+        variants: [{ sku: 'AIR-1-A', size: '8', color: 'Black', barcode: '1111111111111' }],
       });
       await createProduct(tenant, shoes, bata, {
         articleNo: 'BAT-1',
@@ -1101,7 +1353,10 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
       const category = await createCategory(tenant, 'Shoes');
       const brand = await createBrand(tenant, 'Nike');
       await createProduct(tenant, category, brand, {
-        variants: [{ size: '7' }, { size: '8' }],
+        variants: [
+          { size: '7', color: 'Black' },
+          { size: '8', color: 'Black' },
+        ],
       });
 
       const response = await authed('get', ROUTES.products, tenant.staff, tenant.companyId);
@@ -1377,13 +1632,13 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
         alpha,
         await createCategory(alpha, 'Shoes'),
         await createBrand(alpha, 'Nike'),
-        { variants: [{ sku: 'ALPHA-1' }] },
+        { variants: [{ sku: 'ALPHA-1', size: '9', color: 'Black' }] },
       );
       const betaProduct = await createProduct(
         beta,
         await createCategory(beta, 'Shoes'),
         await createBrand(beta, 'Nike'),
-        { variants: [{ sku: 'BETA-1' }] },
+        { variants: [{ sku: 'BETA-1', size: '9', color: 'Black' }] },
       );
 
       // Beta's own product path, alpha's variant id — the sharpest version.
@@ -1396,7 +1651,7 @@ describe('Catalog: categories, brands, products and variants (e2e)', () => {
 
       expect(response.status).toBe(404);
       const stored = await variantModel.findById(alphaProduct.variants[0]!.id).exec();
-      expect(stored?.color).toBeUndefined();
+      expect(stored?.color).toBe('Black');
     });
 
     it('scopes search to the caller company', async () => {

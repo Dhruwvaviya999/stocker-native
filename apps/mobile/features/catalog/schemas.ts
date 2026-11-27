@@ -14,6 +14,12 @@ import { requiredString, z } from '@/lib/validation';
 
 import { inputToPaise } from '@/lib/format';
 import { productUnitSchema } from './types';
+import {
+  DEFAULT_SIZE_TYPE,
+  normalizeVariantColor,
+  normalizeVariantSize,
+  sizeTypeSchema,
+} from './variant-label';
 
 const NAME_MAX_LENGTH = 80;
 const ARTICLE_NO_MAX_LENGTH = 40;
@@ -95,8 +101,25 @@ export const variantFormSchema = z.object({
     .refine((value) => value === '' || BARCODE_PATTERN.test(value), {
       error: BARCODE_MESSAGE,
     }),
-  size: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Size is too long.' }),
-  color: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Colour is too long.' }),
+  /**
+   * Size and colour are REQUIRED: together with the size type they identify a
+   * footwear variant, unique per product on the server. Normalised exactly as
+   * the server stores them, so "black " and "Black" are visibly the same thing
+   * before the request is even sent.
+   */
+  size: z
+    .string({ error: 'Size is required.' })
+    .trim()
+    .min(1, { error: 'Size is required.' })
+    .max(ATTRIBUTE_MAX_LENGTH, { error: 'Size is too long.' })
+    .transform(normalizeVariantSize),
+  color: z
+    .string({ error: 'Colour is required.' })
+    .trim()
+    .min(1, { error: 'Colour is required.' })
+    .max(ATTRIBUTE_MAX_LENGTH, { error: 'Colour is too long.' })
+    .transform(normalizeVariantColor),
+  sizeType: sizeTypeSchema,
   sellingPrice: optionalPriceField,
   purchasePrice: optionalPriceField,
 });
@@ -145,6 +168,7 @@ export const EMPTY_VARIANT_FORM: VariantFormValues = {
   barcode: '',
   size: '',
   color: '',
+  sizeType: DEFAULT_SIZE_TYPE,
   sellingPrice: '',
   purchasePrice: '',
 };

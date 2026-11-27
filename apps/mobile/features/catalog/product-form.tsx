@@ -11,8 +11,10 @@ import { zodResolver } from '@/lib/validation';
 
 import { EntityPicker } from './entity-picker';
 import { inputToPaise, paiseToInput } from '@/lib/format';
+import { formatVariantLabel } from './variant-label';
 import { productFormSchema, type ProductFormValues } from './schemas';
-import type { ProductInput, VariantInput } from './api';
+import type { ProductInput } from './api';
+import { toVariantBody, type VariantInput } from './variant-body';
 import {
   PRODUCT_UNIT_LABEL,
   PRODUCT_UNIT_OPTIONS,
@@ -205,7 +207,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
     // The schema already proved both parse; this satisfies the type.
     if (purchase === null || selling === null) return;
 
-    const variants: VariantInput[] = pendingVariants.map(({ key: _key, id: _id, ...rest }) => rest);
+    const variants: VariantInput[] = pendingVariants.map((variant) => toVariantBody(variant));
 
     onSubmit({
       articleNo: values.articleNo,
@@ -352,9 +354,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
           ) : (
             <Card variant="outlined" padding="none" className="overflow-hidden">
               {pendingVariants.map((variant, index) => {
-                const attributes = [variant.size, variant.color]
-                  .filter((part): part is string => part !== undefined && part.length > 0)
-                  .join(' · ');
+                const attributes = formatVariantLabel(variant);
 
                 return (
                   <View

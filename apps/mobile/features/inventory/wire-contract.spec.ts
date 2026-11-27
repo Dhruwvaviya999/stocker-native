@@ -131,6 +131,7 @@ function serverPosition(stockState: string, overrides: Record<string, unknown> =
       articleName: 'Nike Air Max',
       variantId: '68af1a2b3c4d5e6f70819101',
       sku: 'P13-1787814314379-9-BLACK',
+      sizeType: 'BIG' as const,
       size: '9',
       color: 'Black',
     },

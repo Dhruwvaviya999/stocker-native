@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema } from '@/features/catalog/variant-label';
+
 import { paginationMetaSchema } from '@/features/catalog/types';
 import { inventoryLocationSchema } from '@/features/inventory/types';
 
@@ -96,6 +98,7 @@ export const purchaseVariantSchema = z.object({
   barcode: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   imageUrl: z.string().optional(),
 });
 

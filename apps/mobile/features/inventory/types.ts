@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema, type SizeType } from '@/features/catalog/variant-label';
+
 import { paginationMetaSchema } from '@/features/catalog/types';
 
 /**
@@ -66,6 +68,7 @@ export const inventoryProductSchema = z.object({
   barcode: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   imageUrl: z.string().optional(),
 });
 
@@ -237,6 +240,8 @@ export interface InventoryFilters {
   categoryId: string | null;
   brandId: string | null;
   stockState: StockState | null;
+  /** Variants of this size type only; `null` is any. */
+  sizeType: SizeType | null;
   sort: InventorySort;
 }
 
@@ -246,6 +251,7 @@ export const EMPTY_INVENTORY_FILTERS: InventoryFilters = {
   categoryId: null,
   brandId: null,
   stockState: null,
+  sizeType: null,
   sort: DEFAULT_INVENTORY_SORT,
 };
 

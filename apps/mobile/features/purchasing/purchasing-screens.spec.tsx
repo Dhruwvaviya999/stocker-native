@@ -116,6 +116,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };
@@ -521,7 +522,7 @@ describe('PurchaseDetailScreen', () => {
 
     await renderWithProviders(<PurchaseDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText('Ordered')).toBeTruthy();
     expect(screen.getByText('Remaining')).toBeTruthy();
     expect(screen.getByText('60 of 100 units')).toBeTruthy();
@@ -532,7 +533,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.getByLabelText('Cancel order')).toBeTruthy();
@@ -547,7 +548,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Edit order')).toBeTruthy();
     expect(screen.getByLabelText('Submit to supplier')).toBeTruthy();
@@ -562,7 +563,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIALLY_RECEIVED' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -577,7 +578,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'RECEIVED' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -590,7 +591,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -614,7 +615,7 @@ describe('PurchaseDetailScreen', () => {
     api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'ORDERED' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 
@@ -636,7 +637,7 @@ describe('PurchaseDetailScreen', () => {
     );
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 

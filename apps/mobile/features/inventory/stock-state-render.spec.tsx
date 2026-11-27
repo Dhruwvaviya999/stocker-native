@@ -98,6 +98,7 @@ function serverPosition(
       articleName,
       variantId: `var-${id}`,
       sku: `SKU-${id}`,
+      sizeType: 'BIG',
       size: '9',
       color: 'Black',
     },
@@ -190,7 +191,7 @@ describe('the inventory list, fed by the real transport', () => {
     await renderWithProviders(<InventoryScreen />);
 
     const row = await screen.findByLabelText('Low Sandal, 8 at Shop, low stock');
-    expect(within(row).getByText('Reorder at 10')).toBeTruthy();
+    expect(within(row).getByText('Min 10')).toBeTruthy();
   });
 });
 

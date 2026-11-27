@@ -38,9 +38,12 @@ dashboard will call this API, so the domain rules below are binding for both app
 ## Catalog
 
 - Product: `articleNo`, `articleName`, brand, category, selling price, default purchase price.
-- Variant: `size` (string), `color`, `sizeType` (enum `BIG | SMALL`, default `BIG`), min stock.
-- `size + color + sizeType` identify a variant: unique per (company, product, size, color, sizeType).
+- Variant: `size` (string), `color`, `sizeType` (enum `BIG | SMALL`, default `BIG`).
+- `size + color + sizeType` identify a variant: unique per (company, product, size, color, sizeType)
+  (`variant_identity` index). Size is stored UPPERCASE, colour Title Case, so "black " = "Black".
 - Never add a `sizeNumber` field.
+- Min stock is NOT a variant field: it is the inventory reorder policy's `reorderPoint`, set per
+  location (SHOP / GODOWN). Shown as "Min stock" in the app. Don't add a duplicate `minStock`.
 
 ## Purchasing
 
@@ -72,10 +75,6 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 Upcoming tasks will fix these. Until then, don't build new work on top of the old behaviour.
 
-- **sizeType**: not on `ProductVariant`. `size` and `color` are optional.
-- **Variant uniqueness**: indexes are (company, sku) and (company, barcode) only. No unique
-  (company, product, size, color, sizeType) index.
-- **Min stock**: lives on `Inventory` per location (`reorderPoint` / `reorderTarget`), not on the variant.
 - **PO statuses**: code uses `ORDERED` and `PARTIALLY_RECEIVED` instead of `PENDING` and `PARTIAL`.
 - **Return movements**: single `RETURN` type (sales returns only). No `PURCHASE_RETURN` or
   `SALES_RETURN`; purchase returns don't exist.

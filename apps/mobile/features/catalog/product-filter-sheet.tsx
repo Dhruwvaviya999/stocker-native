@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
 import { EntityPicker } from './entity-picker';
+import { SizeTypeChips } from './size-type-chips';
 import { inputToPaise, paiseToInput } from '@/lib/format';
 import {
   EMPTY_PRODUCT_FILTERS,
@@ -162,6 +163,17 @@ export function ProductFilterSheet({
                 />
               ))}
             </View>
+          </View>
+
+          <View className="gap-1.5">
+            <Text variant="label" tone="muted" weight="medium">
+              Size type
+            </Text>
+            <SizeTypeChips
+              includeAll
+              value={draft.sizeType}
+              onChange={(sizeType) => setDraft((current) => ({ ...current, sizeType }))}
+            />
           </View>
 
           <View className="gap-1.5">

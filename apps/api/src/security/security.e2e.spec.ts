@@ -210,7 +210,7 @@ describe('security (e2e)', () => {
         basePurchasePricePaise: 100_000,
         baseSellingPricePaise: 200_000,
         unit: 'PAIR',
-        variants: [{ sku: `${prefix.toUpperCase()}-1-9`, size: '9', barcode: `890${prefix.length}234567890` }],
+        variants: [{ sku: `${prefix.toUpperCase()}-1-9`, size: '9', color: 'Black', barcode: `890${prefix.length}234567890` }],
       });
       expect(product.status).toBe(201);
       const productData = successData(product.body) as Record<string, unknown>;

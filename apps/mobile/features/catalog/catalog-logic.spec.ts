@@ -157,10 +157,22 @@ describe('productFormSchema', () => {
 });
 
 describe('variantFormSchema', () => {
-  const EMPTY = { sku: '', barcode: '', size: '', color: '', sellingPrice: '', purchasePrice: '' };
+  const EMPTY = {
+    sku: '',
+    barcode: '',
+    size: '9',
+    color: 'Black',
+    sizeType: 'BIG' as const,
+    sellingPrice: '',
+    purchasePrice: '',
+  };
 
-  it('accepts a completely empty variant — every field is optional', () => {
+  it('accepts a variant with only size, colour and size type — the rest is optional', () => {
     expect(variantFormSchema.safeParse(EMPTY).success).toBe(true);
+  });
+
+  it('refuses a variant without size or colour', () => {
+    expect(variantFormSchema.safeParse({ ...EMPTY, size: '', color: '' }).success).toBe(false);
   });
 
   it.each([

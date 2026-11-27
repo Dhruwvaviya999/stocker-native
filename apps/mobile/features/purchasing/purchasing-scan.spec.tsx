@@ -172,6 +172,7 @@ const AIR_MAX: BarcodeLookup = {
   variant: {
     id: 'var-1',
     sku: 'AIR-1024-9-BLK',
+    sizeType: 'BIG',
     barcode: AIR_MAX_BARCODE,
     size: '9',
     color: 'Black',
@@ -193,6 +194,7 @@ const PEGASUS: BarcodeLookup = {
   variant: {
     id: 'var-2',
     sku: 'PEG-2048-8-WHT',
+    sizeType: 'BIG',
     barcode: PEGASUS_BARCODE,
     size: '8',
     color: 'White',
@@ -215,6 +217,7 @@ const RETIRED: BarcodeLookup = {
   variant: {
     id: 'var-3',
     sku: 'OLD-0001-7-RED',
+    sizeType: 'BIG',
     barcode: RETIRED_BARCODE,
     size: '7',
     color: 'Red',
@@ -299,6 +302,7 @@ function productDetail(): ProductDetail {
       {
         id: 'var-1',
         sku: 'AIR-1024-9-BLK',
+        sizeType: 'BIG',
         barcode: AIR_MAX_BARCODE,
         size: '9',
         color: 'Black',
@@ -550,7 +554,7 @@ describe('scanning onto a purchase order', () => {
 
     await scanOnce(AIR_MAX_BARCODE);
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText('AIR-1024 · AIR-1024-9-BLK')).toBeTruthy();
     expect(screen.getByText(/2 · ITEMS \(1\)/)).toBeTruthy();
 
@@ -607,7 +611,7 @@ describe('scanning onto a purchase order', () => {
       expect(fieldValue('Quantity')).toBe('2');
     });
     expect(screen.getAllByLabelText('Quantity')).toHaveLength(1);
-    expect(screen.getAllByText('Nike Air Max · 9 / Black')).toHaveLength(1);
+    expect(screen.getAllByText('Nike Air Max · 9 · Black · BIG')).toHaveLength(1);
     expect(screen.getByText(/2 · ITEMS \(1\)/)).toBeTruthy();
     // The price is a negotiated figure. A second scan is not a request to
     // restore the catalog default, so it is left exactly as it was.
@@ -639,8 +643,8 @@ describe('scanning onto a purchase order', () => {
     await scanOnce(AIR_MAX_BARCODE);
     await scanOnce(PEGASUS_BARCODE);
 
-    expect(await screen.findByText('Nike Pegasus · 8 / White')).toBeTruthy();
-    expect(screen.getByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Pegasus · 8 · White · BIG')).toBeTruthy();
+    expect(screen.getByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText(/2 · ITEMS \(2\)/)).toBeTruthy();
 
     expect(screen.getAllByLabelText('Quantity')).toHaveLength(2);
@@ -665,7 +669,7 @@ describe('scanning onto a purchase order', () => {
     expect(
       screen.getByText('This item is inactive and cannot be ordered, so it was not added.'),
     ).toBeTruthy();
-    expect(screen.getByText('Old Runner · 7 / Red')).toBeTruthy();
+    expect(screen.getByText('Old Runner · 7 · Red · BIG')).toBeTruthy();
 
     await closeScanner();
 
@@ -826,9 +830,9 @@ describe('the picker path', () => {
 
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
-    await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 / Black'));
+    await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG'));
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(fieldValue('Quantity')).toBe('1');
     expect(fieldValue('Unit price (₹)')).toBe('3000');
 
@@ -851,7 +855,7 @@ describe('the picker path', () => {
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
 
-    const row = await screen.findByLabelText('AIR-1024-9-BLK, 9 / Black');
+    const row = await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG');
     expect(row.props.accessibilityState).toMatchObject({ disabled: true });
     expect(within(row).getByText('On order')).toBeTruthy();
   });
@@ -864,8 +868,8 @@ describe('the picker path', () => {
 
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
-    await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 / Black'));
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG'));
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await scanOnce(AIR_MAX_BARCODE);
 

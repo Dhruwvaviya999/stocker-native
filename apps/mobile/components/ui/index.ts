@@ -7,6 +7,9 @@ export type { BadgeProps, BadgeSize, BadgeTone } from './badge';
 export { Button } from './button';
 export type { ButtonProps, ButtonSize, ButtonVariant, IoniconName } from './button';
 
+export { Chip } from './chip';
+export type { ChipProps } from './chip';
+
 export { Card } from './card';
 export type { CardPadding, CardProps, CardVariant } from './card';
 

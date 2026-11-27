@@ -71,6 +71,7 @@ function lookup(overrides?: {
     variant: {
       id: 'var-1',
       sku: 'AIR-1024-9-BLK',
+      sizeType: 'BIG',
       barcode: BARCODE,
       size: '9',
       color: 'Black',
@@ -1143,12 +1144,12 @@ describe('isOperable', () => {
 
 describe('describeScan', () => {
   it('joins size and colour with a slash, after a middot', () => {
-    expect(describeScan(LOOKUP)).toBe('Nike Air Max · 9 / Black');
+    expect(describeScan(LOOKUP)).toBe('Nike Air Max · 9 · Black · BIG');
   });
 
   it('omits an absent attribute', () => {
-    expect(describeScan(lookup({ variant: { color: undefined } }))).toBe('Nike Air Max · 9');
-    expect(describeScan(lookup({ variant: { size: undefined } }))).toBe('Nike Air Max · Black');
+    expect(describeScan(lookup({ variant: { color: undefined } }))).toBe('Nike Air Max · 9 · BIG');
+    expect(describeScan(lookup({ variant: { size: undefined } }))).toBe('Nike Air Max · Black · BIG');
   });
 
   it('returns the bare article name when both attributes are absent', () => {
@@ -1160,8 +1161,8 @@ describe('describeScan', () => {
 
   it('treats an empty-string attribute as absent', () => {
     // Rendering "Nike Air Max ·  / Black" would be worse than dropping it.
-    expect(describeScan(lookup({ variant: { size: '' } }))).toBe('Nike Air Max · Black');
-    expect(describeScan(lookup({ variant: { color: '' } }))).toBe('Nike Air Max · 9');
+    expect(describeScan(lookup({ variant: { size: '' } }))).toBe('Nike Air Max · Black · BIG');
+    expect(describeScan(lookup({ variant: { color: '' } }))).toBe('Nike Air Max · 9 · BIG');
     expect(describeScan(lookup({ variant: { size: '', color: '' } }))).toBe('Nike Air Max');
     expect(describeScan(lookup({ variant: { size: '', color: undefined } }))).toBe('Nike Air Max');
     expect(describeScan(lookup({ variant: { size: undefined, color: '' } }))).toBe('Nike Air Max');
@@ -1169,7 +1170,7 @@ describe('describeScan', () => {
 
   it('keeps the order size-then-colour whatever the values are', () => {
     expect(describeScan(lookup({ variant: { size: 'XL', color: 'Red' } }))).toBe(
-      'Nike Air Max · XL / Red',
+      'Nike Air Max · XL · Red · BIG',
     );
   });
 });

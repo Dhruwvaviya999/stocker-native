@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema } from '@/features/catalog/variant-label';
+
 import { paginationMetaSchema } from '@/features/catalog/types';
 import { inventoryLocationSchema, movementTypeSchema } from '@/features/inventory/types';
 
@@ -192,6 +194,7 @@ export const stockedVariantSchema = z.object({
   sku: z.string(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema.optional(),
   units: z.number().int().nonnegative(),
   byLocation: z.array(
     z.object({ location: inventoryLocationSchema, units: z.number().int().nonnegative() }),
@@ -219,6 +222,7 @@ export const topProductRowSchema = z.object({
   sku: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema.optional(),
   unitsSold: z.number().int().nonnegative(),
   salesSubtotalPaise: z.number().int().nonnegative(),
   unitsReturned: z.number().int().nonnegative(),

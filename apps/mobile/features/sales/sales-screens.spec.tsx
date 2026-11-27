@@ -135,6 +135,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };
@@ -359,14 +360,14 @@ describe('SaleDetailScreen', () => {
     signedIn(STAFF);
     await renderWithProviders(<SaleDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText('2 × ₹4,500')).toBeTruthy();
   });
 
   it('offers Fulfil and Cancel on a CONFIRMED sale — and never Edit', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Fulfil sale')).toBeTruthy();
     expect(screen.getByLabelText('Cancel sale')).toBeTruthy();
@@ -379,7 +380,7 @@ describe('SaleDetailScreen', () => {
     // than discovered at fulfilment.
     signedIn(MANAGER);
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByText(/No stock has moved yet/)).toBeTruthy();
   });
@@ -389,7 +390,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Edit sale')).toBeTruthy();
     expect(screen.getByLabelText('Confirm sale')).toBeTruthy();
@@ -403,7 +404,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Cancel sale')).toBeNull();
     expect(screen.getByLabelText('Return sale')).toBeTruthy();
@@ -415,7 +416,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'RETURNED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     for (const label of ['Edit sale', 'Confirm sale', 'Cancel sale', 'Fulfil sale', 'Return sale']) {
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -427,7 +428,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Return sale')).toBeNull();
   });
@@ -462,7 +463,7 @@ describe('SaleDetailScreen', () => {
     api.confirmSale.mockResolvedValue(detail({ status: 'CONFIRMED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -485,7 +486,7 @@ describe('SaleDetailScreen', () => {
     );
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -576,7 +577,7 @@ describe('FulfilScreen', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText(/Quantity for/)).toBeNull();
     expect(screen.getByText(/There is no partial fulfilment/)).toBeTruthy();
@@ -609,7 +610,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -630,7 +631,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -653,7 +654,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -672,7 +673,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -693,7 +694,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -716,7 +717,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -734,7 +735,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -749,7 +750,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -768,7 +769,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'TIMEOUT' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -794,7 +795,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'NETWORK_ERROR' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -837,7 +838,7 @@ describe('ReturnScreen', () => {
     );
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));
@@ -858,7 +859,7 @@ describe('ReturnScreen', () => {
     api.returnSale.mockResolvedValue(stockResult({ sale: detail({ status: 'RETURNED' }) }));
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));

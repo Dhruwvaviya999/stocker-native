@@ -369,7 +369,7 @@ export class InventoryWriteService {
       if (variant === null) return String(variantId);
 
       const product = await this.productModel.findById(variant.product).lean().exec();
-      const attributes = [variant.size, variant.color].filter(
+      const attributes = [variant.size, variant.color, variant.sizeType ?? 'BIG'].filter(
         (part): part is string => typeof part === 'string' && part !== '',
       );
 

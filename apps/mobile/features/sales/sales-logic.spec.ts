@@ -124,7 +124,7 @@ describe('labels', () => {
   it('describes a variant by its attributes, falling back to the SKU', () => {
     expect(
       variantLabel({ articleName: 'Nike Air Max', sku: 'AIR-9-BLK', size: '9', color: 'Black' }),
-    ).toBe('Nike Air Max · 9 / Black');
+    ).toBe('Nike Air Max · 9 · Black');
     expect(variantLabel({ articleName: 'Nike Air Max', sku: 'AIR-9-BLK' })).toBe('Nike Air Max');
     expect(variantLabel({ articleName: '', sku: 'AIR-9-BLK' })).toBe('AIR-9-BLK');
   });
@@ -193,6 +193,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };

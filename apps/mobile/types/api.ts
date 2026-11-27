@@ -64,6 +64,7 @@ export const API_ERROR_CODES = [
   'VARIANT_NOT_FOUND',
   'VARIANT_SKU_EXISTS',
   'VARIANT_BARCODE_EXISTS',
+  'VARIANT_ALREADY_EXISTS',
 
   // Suppliers and purchasing (Phase 6).
   'SUPPLIER_NOT_FOUND',

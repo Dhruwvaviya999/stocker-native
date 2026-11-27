@@ -119,6 +119,7 @@ function position(overrides: Partial<Inventory> = {}): Inventory {
       articleName: 'Nike Air Max',
       variantId: 'var-1',
       sku: 'AIR-1024-9-BLACK',
+      sizeType: 'BIG',
       size: '9',
       color: 'Black',
     },
@@ -344,7 +345,7 @@ describe('LowStockScreen', () => {
 
     const row = await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock');
     expect(within(row).getByText('Low stock')).toBeTruthy();
-    expect(within(row).getByText('Reorder at 10')).toBeTruthy();
+    expect(within(row).getByText('Min 10')).toBeTruthy();
   });
 
   it('narrows to one state through the server', async () => {

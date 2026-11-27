@@ -75,8 +75,8 @@ export function InventoryAttentionCard({
         : {
             icon: 'help-circle-outline' as const,
             tint: colors.subtle,
-            title: 'No reorder points set',
-            detail: 'Set one on a stock position to be told when it runs low',
+            title: 'No min stock set',
+            detail: 'Set a min stock on an item to be told when it runs low',
           };
 
   return (

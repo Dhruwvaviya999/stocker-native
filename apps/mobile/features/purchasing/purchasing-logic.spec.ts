@@ -145,12 +145,13 @@ describe('variantLabel', () => {
     articleNo: 'AIR-1024',
     articleName: 'Nike Air Max 90',
     sku: 'AIR-1024-9-BLACK',
+    sizeType: 'BIG' as const,
     size: '9',
     color: 'Black',
   };
 
   it('combines the name with its attributes', () => {
-    expect(variantLabel(variant)).toBe('Nike Air Max 90 · 9 / Black');
+    expect(variantLabel(variant)).toBe('Nike Air Max 90 · 9 · Black · BIG');
     expect(variantSubLabel(variant)).toBe('AIR-1024 · AIR-1024-9-BLACK');
   });
 
@@ -363,6 +364,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max 90',
   sku: 'AIR-1024-9',
+  sizeType: 'BIG',
 };
 
 const ORDER = {
