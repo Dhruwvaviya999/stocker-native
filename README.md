@@ -103,6 +103,13 @@ node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"
 
 The API refuses to boot if either is missing, too short, or both are the same.
 
+### Product photos (optional)
+
+Set `CLOUDINARY_URL` in `apps/api/.env` to the "API environment variable" from the
+Cloudinary dashboard (`cloudinary://<api_key>:<api_secret>@<cloud_name>`). The API signs
+uploads; the phone sends photos straight to Cloudinary. Without it, everything works except
+adding photos, which says upload is not set up. See `apps/api/docs/catalog.md`.
+
 ### Mobile → API address
 
 `EXPO_PUBLIC_API_URL` in `apps/mobile/.env` must be reachable from the device:

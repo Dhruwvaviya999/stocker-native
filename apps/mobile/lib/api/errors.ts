@@ -204,6 +204,7 @@ const USER_MESSAGES: Record<ApiErrorCode, string> = {
   VARIANT_SKU_EXISTS: 'That SKU is already used by another variant.',
   VARIANT_BARCODE_EXISTS: 'That barcode is already used by another variant.',
   VARIANT_ALREADY_EXISTS: 'This product already has a variant with that size, colour and size type.',
+  IMAGE_UPLOAD_NOT_CONFIGURED: "Photo upload isn't set up yet. Ask your administrator.",
 
   SUPPLIER_NOT_FOUND: "We couldn't find that supplier.",
   SUPPLIER_INACTIVE: 'That supplier is inactive. Reactivate it before placing a new order.',

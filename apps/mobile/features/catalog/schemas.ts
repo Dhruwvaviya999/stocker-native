@@ -13,7 +13,8 @@
 import { requiredString, z } from '@/lib/validation';
 
 import { inputToPaise } from '@/lib/format';
-import { productUnitSchema } from './types';
+import { MAX_PRODUCT_PHOTOS } from './photo-upload';
+import { productImageSchema, productUnitSchema } from './types';
 import {
   DEFAULT_SIZE_TYPE,
   normalizeVariantColor,
@@ -138,6 +139,10 @@ export const productFormSchema = z
     categoryId: z.string({ error: 'Choose a category.' }).min(1, { error: 'Choose a category.' }),
     brandId: z.string({ error: 'Choose a brand.' }).min(1, { error: 'Choose a brand.' }),
     unit: productUnitSchema,
+    /** Already uploaded; only their URLs (and new photos' storage keys) are saved. */
+    images: z
+      .array(productImageSchema.extend({ storageKey: z.string().optional() }))
+      .max(MAX_PRODUCT_PHOTOS),
     purchasePrice: priceField('Purchase price'),
     sellingPrice: priceField('Selling price'),
   })

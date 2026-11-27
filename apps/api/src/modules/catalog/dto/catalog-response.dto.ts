@@ -38,6 +38,21 @@ export interface ProductImageView {
   height?: number;
 }
 
+/**
+ * `POST /products/image-uploads`: what a client needs to send ONE photo
+ * straight to image storage.
+ */
+export interface ImageUploadTicketView {
+  /** POST the photo here as multipart/form-data. */
+  uploadUrl: string;
+  /** The multipart field the file goes in. */
+  fileField: string;
+  /** Sent alongside the file, verbatim. Signed: altering any of them fails the upload. */
+  fields: Record<string, string>;
+  /** Send back as the image's `storageKey` when saving the product. */
+  storageKey: string;
+}
+
 export interface ProductVariantView {
   id: string;
   sku: string;

@@ -90,6 +90,11 @@ export enum ErrorCode {
   VARIANT_ALREADY_EXISTS = 'VARIANT_ALREADY_EXISTS',
   VARIANT_SKU_EXISTS = 'VARIANT_SKU_EXISTS',
   VARIANT_BARCODE_EXISTS = 'VARIANT_BARCODE_EXISTS',
+  /**
+   * The deployment has no image storage configured (`CLOUDINARY_URL` unset).
+   * A 503: nothing the caller sent was wrong, and image URLs still save.
+   */
+  IMAGE_UPLOAD_NOT_CONFIGURED = 'IMAGE_UPLOAD_NOT_CONFIGURED',
 
   /**
    * Inventory.

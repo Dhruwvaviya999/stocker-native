@@ -25,6 +25,7 @@ import {
   ProductSort,
   type CreateProductDto,
   type CreateVariantDto,
+  type ProductImageDto,
   type ProductQueryDto,
   type UpdateProductDto,
   type UpdateVariantDto,
@@ -45,9 +46,28 @@ import {
   ProductVariant,
   type ProductVariantDocument,
 } from './schemas/product-variant.schema';
-import { Product, type ProductDocument } from './schemas/product.schema';
+import { Product, type ProductDocument, type ProductImage } from './schemas/product.schema';
 
 const DUPLICATE_KEY_ERROR_CODE = 11000;
+
+/**
+ * Clients are never shown `storageKey`, so an edit that sends back the images
+ * it was given would erase the storage handle of every image it kept. The
+ * handle is carried over, by URL, from what is stored.
+ */
+function withStoredKeys(
+  stored: readonly ProductImage[],
+  incoming: readonly ProductImageDto[],
+): ProductImage[] {
+  const keys = new Map<string, string>();
+  for (const image of stored) {
+    if (image.storageKey !== undefined) keys.set(image.url, image.storageKey);
+  }
+  return incoming.map((image) => {
+    const storageKey = image.storageKey ?? keys.get(image.url);
+    return storageKey === undefined ? { ...image } : { ...image, storageKey };
+  });
+}
 
 const PRODUCT_NOT_FOUND_MESSAGE = 'Product not found.';
 const VARIANT_NOT_FOUND_MESSAGE = 'Variant not found on this product.';
@@ -445,7 +465,16 @@ export class ProductsService {
       product.baseSellingPricePaise = dto.baseSellingPricePaise;
     }
     if (dto.unit !== undefined) product.unit = dto.unit;
-    if (dto.images !== undefined) product.images = dto.images;
+    if (dto.images !== undefined) {
+      // Compared by URL: `fieldsChanged` compares by identity, and an array
+      // is never identical to the one it replaces.
+      const incoming = dto.images;
+      const sameUrls =
+        incoming.length === product.images.length &&
+        incoming.every((image, index) => image.url === product.images[index]?.url);
+      if (!sameUrls) changed.push('images');
+      product.images = withStoredKeys(product.images, dto.images);
+    }
     if (dto.isActive !== undefined) product.isActive = dto.isActive;
 
     try {

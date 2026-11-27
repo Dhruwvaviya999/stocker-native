@@ -9,6 +9,7 @@ import {
   Max,
   Min,
   MinLength,
+  ValidateIf,
   ValidationError,
   validateSync,
 } from 'class-validator';
@@ -80,6 +81,12 @@ const JWT_TTL_PATTERN = /^\d+[smhdw]?$/;
  * only surfaces it on the first query. Reject it at boot instead.
  */
 const MONGODB_URI_PATTERN = /^mongodb(\+srv)?:\/\/.+/;
+
+/**
+ * Cloudinary's own connection string, as its dashboard prints it:
+ * `cloudinary://<api_key>:<api_secret>@<cloud_name>`.
+ */
+export const CLOUDINARY_URL_PATTERN = /^cloudinary:\/\/([^:@\s]+):([^@\s]+)@([A-Za-z0-9_-]+)$/;
 
 export class EnvironmentVariables {
   @IsEnum(Environment, {
@@ -157,6 +164,18 @@ export class EnvironmentVariables {
   @IsString()
   @Matches(/^(true|false)$/, { message: "RATE_LIMIT_ENABLED must be 'true' or 'false'" })
   RATE_LIMIT_ENABLED: string = ENV_DEFAULTS.RATE_LIMIT_ENABLED;
+
+  /**
+   * Product image uploads. Optional: unset (or empty) means uploads are refused
+   * with IMAGE_UPLOAD_NOT_CONFIGURED, and everything else works. The secret in
+   * it signs upload requests and never leaves the server.
+   */
+  @ValidateIf((env: EnvironmentVariables) => (env.CLOUDINARY_URL ?? '').trim() !== '')
+  @IsString()
+  @Matches(CLOUDINARY_URL_PATTERN, {
+    message: 'CLOUDINARY_URL must look like "cloudinary://<api_key>:<api_secret>@<cloud_name>"',
+  })
+  CLOUDINARY_URL?: string;
 
   @Type(() => Number)
   @IsInt({ message: 'BCRYPT_ROUNDS must be an integer' })
