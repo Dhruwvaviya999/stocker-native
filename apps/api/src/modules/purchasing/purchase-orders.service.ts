@@ -568,6 +568,7 @@ export class PurchaseOrdersService {
       variant: variants.get(item.variant)!._id,
       orderedQuantity: item.orderedQuantity,
       receivedQuantity: 0,
+      returnedQuantity: 0,
       unitPurchasePricePaise: item.unitPurchasePricePaise,
     }));
   }

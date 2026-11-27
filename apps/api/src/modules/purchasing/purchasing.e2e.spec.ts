@@ -290,6 +290,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
 
     await Promise.all([
       receiptModel.deleteMany({}).exec(),
+      connection.collection('purchase_returns').deleteMany({}),
       orderModel.deleteMany({}).exec(),
       supplierModel.deleteMany({}).exec(),
       movementModel.deleteMany({}).exec(),
@@ -1510,6 +1511,253 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
   });
 
   /* ======================================================================= */
+  /* Purchase returns                                                        */
+  /* ======================================================================= */
+
+  describe('purchase returns', () => {
+    function returnGoods(
+      tenant: Tenant,
+      orderId: string,
+      body: {
+        location: InventoryLocation;
+        lines: { purchaseOrderItem: string; quantity: number }[];
+        idempotencyKey: string;
+        reason?: string;
+      },
+      actor: Actor = tenant.manager,
+    ) {
+      return authed('post', `${ROUTES.orders}/${orderId}/returns`, actor, tenant.companyId).send(
+        body,
+      );
+    }
+
+    function record(value: unknown): Record<string, unknown> {
+      if (!isRecord(value)) throw new Error(`expected an object: ${describeValue(value)}`);
+      return value;
+    }
+
+    function firstItem(data: unknown): Record<string, unknown> {
+      const items = record(record(data)['order'])['items'];
+      if (!Array.isArray(items)) throw new Error('order has no items');
+      return record(items[0]);
+    }
+
+    /** An order of 100, with 30 received at GODOWN. */
+    async function partlyReceived(tenant: Tenant): Promise<{ orderId: string; itemId: string }> {
+      const order = await createSubmittedOrder(tenant);
+      const line = order.items[0]!;
+      const received = await receive(tenant, order.id, {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: line.id, quantity: 30 }],
+        idempotencyKey: newKey('rcv'),
+      });
+      expect(received.status).toBe(200);
+      return { orderId: order.id, itemId: line.id };
+    }
+
+    it('sends received goods back: stock out, PURCHASE_RETURN, status unchanged', async () => {
+      const tenant = await createTenant('ret-basic');
+      const { orderId, itemId } = await partlyReceived(tenant);
+
+      const response = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 5 }],
+        idempotencyKey: newKey('ret'),
+        reason: 'Damaged soles',
+      });
+
+      expect(response.status).toBe(200);
+      const data = record(successData(response.body));
+      expect(data['replayed']).toBe(false);
+
+      const purchaseReturn = record(data['purchaseReturn']);
+      expect(purchaseReturn['totalQuantity']).toBe(5);
+      expect(purchaseReturn['totalValuePaise']).toBe(5 * 300000);
+      expect(purchaseReturn['reason']).toBe('Damaged soles');
+      expect(purchaseReturn['location']).toBe(InventoryLocation.GODOWN);
+
+      const order = record(data['order']);
+      // A return never reopens or closes an order.
+      expect(order['status']).toBe(PurchaseOrderStatus.PARTIAL);
+      expect(order['totalReturnedQuantity']).toBe(5);
+      const item = firstItem(data);
+      expect(item['receivedQuantity']).toBe(30);
+      expect(item['returnedQuantity']).toBe(5);
+      expect(item['returnableQuantity']).toBe(25);
+      // Pending is ordered - received; a return does not touch it.
+      expect(item['remainingQuantity']).toBe(70);
+
+      const variantId = tenant.variantIds[0]!;
+      expect(await quantityAt(tenant.companyId, variantId, InventoryLocation.GODOWN)).toBe(25);
+
+      const movement = await movementModel
+        .findOne({ company: tenant.companyId, type: MovementType.PURCHASE_RETURN })
+        .exec();
+      expect(movement?.quantity).toBe(5);
+      expect(movement?.referenceType).toBe('PURCHASE_ORDER');
+      expect(movement?.inventoryBefore).toBe(30);
+      expect(movement?.inventoryAfter).toBe(25);
+    });
+
+    it('caps returns at what was received, across several returns', async () => {
+      const tenant = await createTenant('ret-cap');
+      const { orderId, itemId } = await partlyReceived(tenant);
+
+      const first = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 20 }],
+        idempotencyKey: newKey('r1'),
+      });
+      expect(first.status).toBe(200);
+
+      const tooMany = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 11 }],
+        idempotencyKey: newKey('r2'),
+      });
+      expect(tooMany.status).toBe(409);
+      expect(errorCode(tooMany.body)).toBe(ErrorCode.PURCHASE_RETURN_EXCEEDS_RECEIVED);
+
+      const exact = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 10 }],
+        idempotencyKey: newKey('r3'),
+      });
+      expect(exact.status).toBe(200);
+      expect(firstItem(successData(exact.body))['returnableQuantity']).toBe(0);
+    });
+
+    it('refuses an order with nothing received', async () => {
+      const tenant = await createTenant('ret-pending');
+      const pending = await createSubmittedOrder(tenant);
+      const draft = await createOrder(tenant);
+
+      for (const order of [pending, draft]) {
+        const response = await returnGoods(tenant, order.id, {
+          location: InventoryLocation.GODOWN,
+          lines: [{ purchaseOrderItem: order.items[0]!.id, quantity: 1 }],
+          idempotencyKey: newKey('nr'),
+        });
+        expect(response.status).toBe(409);
+        expect(errorCode(response.body)).toBe(ErrorCode.PURCHASE_RETURN_NOT_ALLOWED);
+      }
+    });
+
+    it('refuses when the location does not hold the stock, and writes nothing', async () => {
+      const tenant = await createTenant('ret-stock');
+      const { orderId, itemId } = await partlyReceived(tenant);
+
+      // Received at GODOWN; SHOP holds none.
+      const response = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.SHOP,
+        lines: [{ purchaseOrderItem: itemId, quantity: 5 }],
+        idempotencyKey: newKey('shop'),
+      });
+
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.INSUFFICIENT_STOCK);
+      expect(await connection.collection('purchase_returns').countDocuments()).toBe(0);
+      const stored = await orderModel.findById(orderId).exec();
+      expect(stored?.items[0]?.returnedQuantity).toBe(0);
+      expect(
+        await movementModel.countDocuments({ type: MovementType.PURCHASE_RETURN }).exec(),
+      ).toBe(0);
+    });
+
+    it('is idempotent: same key replays, a different body is refused', async () => {
+      const tenant = await createTenant('ret-idem');
+      const { orderId, itemId } = await partlyReceived(tenant);
+      const key = newKey('same');
+      const body = {
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 4 }],
+        idempotencyKey: key,
+      };
+
+      const first = await returnGoods(tenant, orderId, body);
+      const again = await returnGoods(tenant, orderId, body);
+      expect(first.status).toBe(200);
+      expect(again.status).toBe(200);
+      expect(record(successData(again.body))['replayed']).toBe(true);
+      expect(
+        await quantityAt(tenant.companyId, tenant.variantIds[0]!, InventoryLocation.GODOWN),
+      ).toBe(26);
+
+      const different = await returnGoods(tenant, orderId, {
+        ...body,
+        lines: [{ purchaseOrderItem: itemId, quantity: 5 }],
+      });
+      expect(different.status).toBe(409);
+      expect(errorCode(different.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    });
+
+    it('lets two concurrent returns use the headroom only once', async () => {
+      const tenant = await createTenant('ret-race');
+      const { orderId, itemId } = await partlyReceived(tenant);
+
+      const results = await Promise.all(
+        ['a', 'b'].map((label) =>
+          returnGoods(tenant, orderId, {
+            location: InventoryLocation.GODOWN,
+            lines: [{ purchaseOrderItem: itemId, quantity: 20 }],
+            idempotencyKey: newKey(`race-${label}`),
+          }),
+        ),
+      );
+
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      const stored = await orderModel.findById(orderId).exec();
+      expect(stored?.items[0]?.returnedQuantity).toBe(20);
+      expect(
+        await quantityAt(tenant.companyId, tenant.variantIds[0]!, InventoryLocation.GODOWN),
+      ).toBe(10);
+    });
+
+    it('refuses a line twice in one return', async () => {
+      const tenant = await createTenant('ret-dup');
+      const { orderId, itemId } = await partlyReceived(tenant);
+
+      const response = await returnGoods(tenant, orderId, {
+        location: InventoryLocation.GODOWN,
+        lines: [
+          { purchaseOrderItem: itemId, quantity: 1 },
+          { purchaseOrderItem: itemId, quantity: 1 },
+        ],
+        idempotencyKey: newKey('dup'),
+      });
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.PURCHASE_ITEM_DUPLICATE);
+    });
+
+    it('is ADMIN and MANAGER only; STAFF can read the history', async () => {
+      const tenant = await createTenant('ret-perm');
+      const { orderId, itemId } = await partlyReceived(tenant);
+      const body = (label: string) => ({
+        location: InventoryLocation.GODOWN,
+        lines: [{ purchaseOrderItem: itemId, quantity: 1 }],
+        idempotencyKey: newKey(label),
+      });
+
+      const staff = await returnGoods(tenant, orderId, body('staff'), tenant.staff);
+      expect(staff.status).toBe(403);
+      expect(errorCode(staff.body)).toBe(ErrorCode.PERMISSION_DENIED);
+
+      expect((await returnGoods(tenant, orderId, body('admin'), tenant.admin)).status).toBe(200);
+      expect((await returnGoods(tenant, orderId, body('mgr'), tenant.manager)).status).toBe(200);
+
+      const history = await authed(
+        'get',
+        `${ROUTES.orders}/${orderId}/returns`,
+        tenant.staff,
+        tenant.companyId,
+      ).send();
+      expect(history.status).toBe(200);
+      const items = record(successData(history.body))['items'];
+      expect(Array.isArray(items) ? items.length : -1).toBe(2);
+    });
+  });
+
+  /* ======================================================================= */
   /* Idempotency                                                             */
   /* ======================================================================= */
 
@@ -1834,6 +2082,9 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       expect(unique(supplierIndexes)).toContain('company,nameLower');
       expect(unique(orderIndexes)).toContain('company,purchaseOrderNumber');
       expect(unique(receiptIndexes)).toContain('company,idempotencyKey');
+      expect(unique(await connection.collection('purchase_returns').indexes())).toContain(
+        'company,idempotencyKey',
+      );
     });
   });
 });

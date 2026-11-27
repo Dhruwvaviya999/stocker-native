@@ -16,6 +16,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react-nativ
 import PurchaseDetailScreen from '@/app/(app)/purchases/[id]';
 import NewPurchaseScreen from '@/app/(app)/purchases/new';
 import ReceiveScreen from '@/app/(app)/purchases/receive';
+import ReturnScreen from '@/app/(app)/purchases/return';
 import PurchasesScreen from '@/app/(app)/(tabs)/purchases';
 import SupplierDetailScreen from '@/app/(app)/suppliers/[id]';
 import SuppliersScreen from '@/app/(app)/suppliers';
@@ -28,6 +29,8 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderListItem,
   PurchaseReceipt,
+  PurchaseReturn,
+  PurchaseReturnResult,
   ReceivingResult,
   Supplier,
 } from './types';
@@ -57,11 +60,13 @@ jest.mock('@/features/purchasing/api', () => ({
   fetchPurchaseOrders: jest.fn(),
   fetchPurchaseOrder: jest.fn(),
   fetchReceipts: jest.fn(),
+  fetchPurchaseReturns: jest.fn(),
   createPurchaseOrder: jest.fn(),
   updatePurchaseOrder: jest.fn(),
   submitPurchaseOrder: jest.fn(),
   cancelPurchaseOrder: jest.fn(),
   receivePurchaseOrder: jest.fn(),
+  returnPurchaseOrder: jest.fn(),
 }));
 
 /** The catalog transport, for the variant picker on the creation screen. */
@@ -94,11 +99,13 @@ type PurchasingApiMocks = Record<
   | 'fetchPurchaseOrders'
   | 'fetchPurchaseOrder'
   | 'fetchReceipts'
+  | 'fetchPurchaseReturns'
   | 'createPurchaseOrder'
   | 'updatePurchaseOrder'
   | 'submitPurchaseOrder'
   | 'cancelPurchaseOrder'
-  | 'receivePurchaseOrder',
+  | 'receivePurchaseOrder'
+  | 'returnPurchaseOrder',
   jest.Mock
 >;
 
@@ -145,6 +152,7 @@ function listItem(overrides: Partial<PurchaseOrderListItem> = {}): PurchaseOrder
     itemCount: 2,
     totalOrderedQuantity: 100,
     totalReceivedQuantity: 0,
+    totalReturnedQuantity: 0,
     subtotalPaise: 8_450_000,
     createdAt: '2026-08-24T00:00:00.000Z',
     ...overrides,
@@ -165,6 +173,8 @@ function detail(overrides: Partial<PurchaseOrderDetail> = {}): PurchaseOrderDeta
         orderedQuantity: 100,
         receivedQuantity: 0,
         remainingQuantity: 100,
+        returnedQuantity: 0,
+        returnableQuantity: 0,
         unitPurchasePricePaise: 320000,
         lineTotalPaise: 32_000_000,
       },
@@ -213,6 +223,8 @@ function receivingResult(overrides: Partial<ReceivingResult> = {}): ReceivingRes
           orderedQuantity: 100,
           receivedQuantity: 60,
           remainingQuantity: 40,
+          returnedQuantity: 0,
+          returnableQuantity: 60,
           unitPurchasePricePaise: 320000,
           lineTotalPaise: 32_000_000,
         },
@@ -268,6 +280,7 @@ const MANAGER = [
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  'purchase:return',
 ];
 
 const ADMIN = [...MANAGER, 'supplier:delete'];
@@ -290,6 +303,7 @@ beforeEach(() => {
   api.fetchPurchaseOrders.mockResolvedValue(page([listItem()]));
   api.fetchPurchaseOrder.mockResolvedValue(detail());
   api.fetchReceipts.mockResolvedValue(page([]));
+  api.fetchPurchaseReturns.mockResolvedValue(page([]));
   catalogApi.fetchProducts.mockResolvedValue(page([]));
 });
 
@@ -513,6 +527,8 @@ describe('PurchaseDetailScreen', () => {
             orderedQuantity: 100,
             receivedQuantity: 60,
             remainingQuantity: 40,
+            returnedQuantity: 0,
+            returnableQuantity: 60,
             unitPurchasePricePaise: 320000,
             lineTotalPaise: 32_000_000,
           },
@@ -720,6 +736,8 @@ describe('ReceiveScreen', () => {
             orderedQuantity: 100,
             receivedQuantity: 60,
             remainingQuantity: 40,
+            returnedQuantity: 0,
+            returnableQuantity: 60,
             unitPurchasePricePaise: 320000,
             lineTotalPaise: 32_000_000,
           },
@@ -942,5 +960,248 @@ describe('ReceiveScreen', () => {
       expect(screen.getByText("Couldn't confirm the receipt")).toBeTruthy();
     });
     expect(api.receivePurchaseOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ========================================================================= */
+/* Returns to supplier                                                       */
+/* ========================================================================= */
+
+/** A fully received order with 10 already returned and 90 still returnable. */
+function returnableDetail(overrides: Partial<PurchaseOrderDetail> = {}): PurchaseOrderDetail {
+  return detail({
+    status: 'RECEIVED',
+    totalReceivedQuantity: 100,
+    totalReturnedQuantity: 10,
+    items: [
+      {
+        id: 'line-1',
+        variant: VARIANT,
+        orderedQuantity: 100,
+        receivedQuantity: 100,
+        remainingQuantity: 0,
+        returnedQuantity: 10,
+        returnableQuantity: 90,
+        unitPurchasePricePaise: 320000,
+        lineTotalPaise: 32_000_000,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+function purchaseReturn(overrides: Partial<PurchaseReturn> = {}): PurchaseReturn {
+  return {
+    id: 'ret-1',
+    purchaseOrder: 'po-1',
+    purchaseOrderNumber: 'PO-2026-000124',
+    location: 'SHOP',
+    lines: [
+      {
+        id: 'retl-1',
+        purchaseOrderItem: 'line-1',
+        variant: VARIANT,
+        quantity: 10,
+        unitPurchasePricePaise: 320000,
+        lineTotalPaise: 3_200_000,
+        movementId: 'mv-9',
+      },
+    ],
+    returnedBy: { id: 'user-1', name: 'Dhruw' },
+    returnedAt: '2026-08-25T09:00:00.000Z',
+    reason: 'Damaged soles',
+    idempotencyKey: 'ret-key-1',
+    totalQuantity: 10,
+    totalValuePaise: 3_200_000,
+    createdAt: '2026-08-25T09:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function returnResult(overrides: Partial<PurchaseReturnResult> = {}): PurchaseReturnResult {
+  return {
+    purchaseReturn: purchaseReturn({ location: 'GODOWN' }),
+    order: returnableDetail(),
+    inventory: [{ id: 'inv-1', variantId: 'var-1', location: 'GODOWN', quantity: 20 }],
+    movementIds: ['mv-9'],
+    replayed: false,
+    ...overrides,
+  };
+}
+
+describe('PurchaseDetailScreen: returns to supplier', () => {
+  beforeEach(() => {
+    mockParams = { id: 'po-1' };
+  });
+
+  it('offers Return to supplier on a received order with something returnable', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Return to supplier'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/purchases/return',
+      params: { id: 'po-1' },
+    });
+  });
+
+  it('withholds the return from STAFF, who lack purchase:return', async () => {
+    signedIn(STAFF);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('does not offer a return before anything has arrived', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('does not offer a return once everything received has gone back', async () => {
+    signedIn(MANAGER);
+    const base = returnableDetail();
+    api.fetchPurchaseOrder.mockResolvedValue(
+      returnableDetail({
+        items: [{ ...base.items[0]!, returnedQuantity: 100, returnableQuantity: 0 }],
+      }),
+    );
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('shows the returned quantity and the returns history', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+    api.fetchPurchaseReturns.mockResolvedValue(page([purchaseReturn()]));
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    expect(await screen.findByText('RETURNS TO SUPPLIER')).toBeTruthy();
+    expect(screen.getByText('−10')).toBeTruthy();
+    expect(screen.getByText('Damaged soles')).toBeTruthy();
+    expect(screen.getByText('Returned to supplier')).toBeTruthy();
+    expect(api.fetchPurchaseReturns).toHaveBeenCalled();
+  });
+
+  it('does not fetch the returns history without purchase:history', async () => {
+    signedIn(['purchase:read']);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(api.fetchPurchaseReturns).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReturnScreen', () => {
+  beforeEach(() => {
+    mockParams = { id: 'po-1' };
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+  });
+
+  it('refuses to render when nothing can be returned', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
+
+    await renderWithProviders(<ReturnScreen />);
+
+    expect(await screen.findByText('Nothing can be returned')).toBeTruthy();
+  });
+
+  it('caps each line at what can still be returned', async () => {
+    signedIn(MANAGER);
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '95');
+
+    expect(await screen.findByText(/Only 90 can be returned/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    expect(screen.queryByLabelText('Confirm return')).toBeNull();
+    expect(api.returnPurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('reviews, then sends the location, the lines, the reason and an idempotency key', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockResolvedValue(returnResult());
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '4');
+    await fireEvent.changeText(screen.getByLabelText('Reason (optional)'), 'Damaged soles');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+
+    expect(await screen.findByLabelText('Confirm return')).toBeTruthy();
+    expect(screen.getByText('Leaving from')).toBeTruthy();
+    expect(api.returnPurchaseOrder).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    await waitFor(() => {
+      expect(api.returnPurchaseOrder).toHaveBeenCalledTimes(1);
+    });
+    const [orderId, body] = api.returnPurchaseOrder.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(orderId).toBe('po-1');
+    expect(body).toMatchObject({
+      location: 'GODOWN',
+      lines: [{ purchaseOrderItem: 'line-1', quantity: 4 }],
+      reason: 'Damaged soles',
+    });
+    expect(typeof body.idempotencyKey).toBe('string');
+    expect(await screen.findByText('Return recorded')).toBeTruthy();
+  });
+
+  it('shows a friendly message and says nothing changed when the server refuses', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockRejectedValue(
+      new ApiError('server wording', { code: 'PURCHASE_RETURN_EXCEEDS_RECEIVED', status: 409 }),
+    );
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '5');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    expect(
+      await screen.findByText("You can't return more than was received on this line."),
+    ).toBeTruthy();
+    expect(screen.getByText('No stock was changed. You can safely try again.')).toBeTruthy();
+  });
+
+  it('explains a shortage at the chosen location', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockRejectedValue(
+      new ApiError('Not enough stock.', { code: 'INSUFFICIENT_STOCK', status: 409 }),
+    );
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '5');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    expect(await screen.findByText('No stock was changed. You can safely try again.')).toBeTruthy();
   });
 });

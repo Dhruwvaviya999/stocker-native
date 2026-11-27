@@ -14,14 +14,17 @@ import {
   toPurchaseOrderDetailView,
   toPurchaseOrderListItemView,
   toPurchaseReceiptView,
+  toPurchaseReturnView,
   type ActorFields,
   type PurchaseOrderDetailView,
   type PurchaseOrderListItemView,
   type PurchaseReceiptView,
+  type PurchaseReturnView,
   type VariantWithProduct,
 } from './dto/purchasing-response.dto';
 import type { PurchaseOrderDocument } from './schemas/purchase-order.schema';
 import type { PurchaseReceiptDocument } from './schemas/purchase-receipt.schema';
+import type { PurchaseReturnDocument } from './schemas/purchase-return.schema';
 import { Supplier, type SupplierDocument } from './schemas/supplier.schema';
 
 /**
@@ -96,6 +99,23 @@ export class PurchasingViewService {
 
     return receipts.map((receipt) =>
       toPurchaseReceiptView(receipt, variants, actors.get(receipt.receivedBy.toString())),
+    );
+  }
+
+  async projectReturns(
+    context: CompanyContext,
+    purchaseReturns: readonly PurchaseReturnDocument[],
+  ): Promise<PurchaseReturnView[]> {
+    const [variants, actors] = await Promise.all([
+      this.loadVariants(
+        context,
+        purchaseReturns.flatMap((entry) => entry.lines.map((line) => line.variant)),
+      ),
+      this.loadActors(purchaseReturns.map((entry) => entry.returnedBy)),
+    ]);
+
+    return purchaseReturns.map((entry) =>
+      toPurchaseReturnView(entry, variants, actors.get(entry.returnedBy.toString())),
     );
   }
 

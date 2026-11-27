@@ -116,6 +116,10 @@ export const purchaseOrderItemSchema = z.object({
   receivedQuantity: z.number().int().nonnegative(),
   /** Computed by the server. Never derived again on this side. */
   remainingQuantity: z.number().int(),
+  /** Units of this line sent back to the supplier. */
+  returnedQuantity: z.number().int().nonnegative(),
+  /** `receivedQuantity - returnedQuantity`, computed by the server. */
+  returnableQuantity: z.number().int().nonnegative(),
   unitPurchasePricePaise: z.number().int().nonnegative(),
   lineTotalPaise: z.number().int().nonnegative(),
 });
@@ -130,6 +134,7 @@ const purchaseOrderBase = {
   itemCount: z.number().int().nonnegative(),
   totalOrderedQuantity: z.number().int().nonnegative(),
   totalReceivedQuantity: z.number().int().nonnegative(),
+  totalReturnedQuantity: z.number().int().nonnegative(),
   subtotalPaise: z.number().int().nonnegative(),
   supplierReference: z.string().optional(),
   createdAt: z.string(),
@@ -258,3 +263,39 @@ export const receivingResultSchema = z.object({
 export type PurchaseReceiptLine = z.infer<typeof purchaseReceiptLineSchema>;
 export type PurchaseReceipt = z.infer<typeof purchaseReceiptSchema>;
 export type ReceivingResult = z.infer<typeof receivingResultSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* Returns to supplier                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** One line of a return. Same shape as a receipt line. */
+export const purchaseReturnLineSchema = purchaseReceiptLineSchema;
+
+export const purchaseReturnSchema = z.object({
+  id: z.string().min(1),
+  purchaseOrder: z.string().min(1),
+  purchaseOrderNumber: z.string(),
+  location: inventoryLocationSchema,
+  lines: z.array(purchaseReturnLineSchema),
+  returnedBy: z.object({ id: z.string(), name: z.string() }).nullable(),
+  /** Server time, UTC. */
+  returnedAt: z.string(),
+  reason: z.string().optional(),
+  idempotencyKey: z.string(),
+  totalQuantity: z.number().int().nonnegative(),
+  totalValuePaise: z.number().int().nonnegative(),
+  createdAt: z.string(),
+});
+
+/** What a return answers with. `replayed: true` means nothing new was applied. */
+export const purchaseReturnResultSchema = z.object({
+  purchaseReturn: purchaseReturnSchema,
+  order: purchaseOrderDetailSchema,
+  inventory: receivingResultSchema.shape.inventory,
+  movementIds: z.array(z.string()),
+  replayed: z.boolean(),
+});
+
+export type PurchaseReturnLine = z.infer<typeof purchaseReturnLineSchema>;
+export type PurchaseReturn = z.infer<typeof purchaseReturnSchema>;
+export type PurchaseReturnResult = z.infer<typeof purchaseReturnResultSchema>;

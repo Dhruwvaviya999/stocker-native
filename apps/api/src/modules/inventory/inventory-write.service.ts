@@ -536,6 +536,19 @@ export class InventoryWriteService {
     return this.moveStockInSession(session, context, actor, input, MovementType.SALES_RETURN);
   }
 
+  /**
+   * Goods going BACK to a supplier, inside the caller's transaction. Purchase
+   * returns. A decrease: refused rather than going negative, exactly like a sale.
+   */
+  async returnToSupplierInSession(
+    session: ClientSession,
+    context: CompanyContext,
+    actor: AuthUser,
+    input: SessionStockInput,
+  ): Promise<StockOperationOutcome> {
+    return this.moveStockInSession(session, context, actor, input, MovementType.PURCHASE_RETURN);
+  }
+
   /** Goods arriving. Creates the position if this is the first stock there. */
   async receiveStock(
     context: CompanyContext,

@@ -86,6 +86,7 @@ export const auditActionSchema = z.enum([
   'PURCHASE_SUBMITTED',
   'PURCHASE_CANCELLED',
   'PURCHASE_RECEIVED',
+  'PURCHASE_RETURNED',
 
   'CUSTOMER_CREATED',
   'CUSTOMER_UPDATED',
@@ -226,6 +227,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   PURCHASE_SUBMITTED: 'Purchase order submitted',
   PURCHASE_CANCELLED: 'Purchase order cancelled',
   PURCHASE_RECEIVED: 'Purchase received',
+  PURCHASE_RETURNED: 'Purchase returned',
 
   CUSTOMER_CREATED: 'Customer created',
   CUSTOMER_UPDATED: 'Customer updated',
@@ -282,6 +284,7 @@ export const AUDIT_ACTION_OPTIONS: readonly AuditAction[] = [
   'SALE_CANCELLED',
   'SALE_RETURNED',
   'PURCHASE_RECEIVED',
+  'PURCHASE_RETURNED',
   'PURCHASE_CANCELLED',
 ];
 

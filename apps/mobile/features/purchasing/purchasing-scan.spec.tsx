@@ -264,6 +264,7 @@ function createdOrder(): PurchaseOrderDetail {
     itemCount: 1,
     totalOrderedQuantity: 1,
     totalReceivedQuantity: 0,
+    totalReturnedQuantity: 0,
     subtotalPaise: 300000,
     items: [],
     createdAt: '2026-08-26T00:00:00.000Z',

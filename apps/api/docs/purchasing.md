@@ -449,3 +449,27 @@ Requires a transaction-capable MongoDB, like every receive.
 - A receipt is immutable. Correct with an inventory adjustment.
 - Timestamps are server-assigned and UTC. A device clock is never authoritative.
 - New operations get their own permission, in the central matrix.
+
+## Purchase returns
+
+Received goods sent back to the supplier against a purchase order.
+
+```
+POST /api/v1/purchase-orders/:id/returns     purchase:return   (ADMIN, MANAGER)
+GET  /api/v1/purchase-orders/:id/returns     purchase:history
+```
+
+Body: `{ location, lines: [{ purchaseOrderItem, quantity }], idempotencyKey, reason? }`.
+
+- Only on a `PARTIAL` or `RECEIVED` order (`PURCHASE_RETURN_NOT_ALLOWED` otherwise).
+- Per line, at most `receivedQuantity - returnedQuantity`
+  (`PURCHASE_RETURN_EXCEEDS_RECEIVED`). The limit is in the update's filter, so two
+  concurrent returns cannot both use the same headroom.
+- The chosen location must hold the stock (`INSUFFICIENT_STOCK`, the inventory engine's guard).
+- One transaction writes the `purchase_returns` document, a `PURCHASE_RETURN` movement per
+  line (`referenceType: PURCHASE_ORDER`), the stock decrease and each line's
+  `returnedQuantity`. Idempotent per key, like receiving.
+- The order's status does not change, and neither does the pending quantity
+  (`ordered - received`). `returnedQuantity` is a separate counter; the returnable quantity
+  (`received - returned`) is computed on read.
+- Audited as `PURCHASE_RETURNED` after commit.

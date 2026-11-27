@@ -79,6 +79,19 @@ export function canReceive(status: PurchaseOrderStatus): boolean {
   return status === 'PENDING' || status === 'PARTIAL';
 }
 
+/**
+ * Whether goods can be sent back to the supplier: the order has received stock
+ * (PARTIAL or RECEIVED) and at least one line still has units not yet returned.
+ * The status alone is not enough — a line whose deliveries were all returned has
+ * nothing left to give back. The server re-checks both.
+ */
+export function canReturnToSupplier(order: {
+  status: PurchaseOrderStatus;
+  items: readonly { returnableQuantity: number }[];
+}): boolean {
+  return hasArrivals(order.status) && order.items.some((item) => item.returnableQuantity > 0);
+}
+
 /** True once anything has arrived — used to decide whether to show history. */
 export function hasArrivals(status: PurchaseOrderStatus): boolean {
   return status === 'PARTIAL' || status === 'RECEIVED';

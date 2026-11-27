@@ -22,12 +22,16 @@ import {
   purchaseOrderDetailSchema,
   purchaseOrderListItemSchema,
   purchaseReceiptSchema,
+  purchaseReturnResultSchema,
+  purchaseReturnSchema,
   receivingResultSchema,
   supplierSchema,
   type PurchaseOrderDetail,
   type PurchaseOrderFilters,
   type PurchaseOrderListItem,
   type PurchaseReceipt,
+  type PurchaseReturn,
+  type PurchaseReturnResult,
   type ReceivingResult,
   type Supplier,
   type SupplierFilters,
@@ -179,6 +183,20 @@ export async function fetchReceipts(
   return paginated(purchaseReceiptSchema).parse(payload);
 }
 
+/** Returns to the supplier recorded against an order, newest first. */
+export async function fetchPurchaseReturns(
+  orderId: string,
+  page = 1,
+  limit = 20,
+  options?: RequestOptions,
+): Promise<Page<PurchaseReturn>> {
+  const payload: unknown = await apiGet(
+    `${ORDERS_BASE}/${orderId}/returns${queryString({ page, limit })}`,
+    options,
+  );
+  return paginated(purchaseReturnSchema).parse(payload);
+}
+
 /** Prices are INTEGER PAISE. Never rupees — see `features/catalog/money.ts`. */
 export interface PurchaseOrderItemInput {
   /** The VARIANT id. Not a SKU — see the server's `PurchaseOrderItem`. */
@@ -249,4 +267,38 @@ export async function receivePurchaseOrder(
 ): Promise<ReceivingResult> {
   const payload: unknown = await apiPost(`${ORDERS_BASE}/${orderId}/receive`, input);
   return receivingResultSchema.parse(payload);
+}
+
+/**
+ * Sends received goods back to the supplier. Stock leaves `location` through
+ * the inventory engine, server-side, as a PURCHASE_RETURN movement.
+ *
+ * Lines carry the purchase-order line and a quantity only, like a receipt.
+ */
+export interface PurchaseReturnInput {
+  location: InventoryLocation;
+  lines: ReceiveLineInput[];
+  /** REQUIRED. One key per user intent, held across retries. */
+  idempotencyKey: string;
+  reason?: string;
+}
+
+export async function returnPurchaseOrder(
+  orderId: string,
+  input: PurchaseReturnInput,
+): Promise<PurchaseReturnResult> {
+  // Built field by field: the API rejects unknown properties.
+  const body: PurchaseReturnInput = {
+    location: input.location,
+    lines: input.lines.map((line) => ({
+      purchaseOrderItem: line.purchaseOrderItem,
+      quantity: line.quantity,
+    })),
+    idempotencyKey: input.idempotencyKey,
+    ...(input.reason === undefined || input.reason.trim() === ''
+      ? {}
+      : { reason: input.reason.trim() }),
+  };
+  const payload: unknown = await apiPost(`${ORDERS_BASE}/${orderId}/returns`, body);
+  return purchaseReturnResultSchema.parse(payload);
 }

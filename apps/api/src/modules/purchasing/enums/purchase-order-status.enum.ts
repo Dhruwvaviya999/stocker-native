@@ -126,6 +126,17 @@ export const RECEIVABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
  * Takes the CURRENT status so terminal states stay terminal: a cancelled order
  * is not resurrected by this function, and it is never called for one.
  */
+/**
+ * The states from which received goods may be RETURNED to the supplier: only
+ * those where goods have actually arrived. A return never changes the status —
+ * the order still records what was ordered and received; returns are tracked
+ * per line in `returnedQuantity`.
+ */
+export const RETURNABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
+  PurchaseOrderStatus.PARTIAL,
+  PurchaseOrderStatus.RECEIVED,
+]);
+
 export function deriveStatus(
   current: PurchaseOrderStatus,
   items: readonly { orderedQuantity: number; receivedQuantity: number }[],

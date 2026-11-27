@@ -33,16 +33,19 @@ import {
   deactivateSupplier,
   fetchPurchaseOrder,
   fetchPurchaseOrders,
+  fetchPurchaseReturns,
   fetchReceipts,
   fetchSupplier,
   fetchSuppliers,
   receivePurchaseOrder,
+  returnPurchaseOrder,
   setSupplierStatus,
   submitPurchaseOrder,
   updatePurchaseOrder,
   updateSupplier,
   type Page,
   type PurchaseOrderInput,
+  type PurchaseReturnInput,
   type ReceiveInput,
   type SupplierInput,
 } from './api';
@@ -52,6 +55,8 @@ import type {
   PurchaseOrderFilters,
   PurchaseOrderListItem,
   PurchaseReceipt,
+  PurchaseReturn,
+  PurchaseReturnResult,
   ReceivingResult,
   Supplier,
   SupplierFilters,
@@ -243,6 +248,24 @@ export function useReceipts(
   });
 }
 
+/**
+ * Returns history for an order. The server requires `purchase:history` (like
+ * receipts), so the caller passes whether it holds it and nothing is fetched —
+ * and no 403 is provoked — when it does not.
+ */
+export function usePurchaseReturns(
+  orderId: string | undefined,
+  enabled = true,
+): UseQueryResult<Page<PurchaseReturn>, Error> {
+  const companyId = useActiveCompanyId();
+
+  return useQuery({
+    queryKey: purchasingKeys.returns(companyId ?? 'none', orderId ?? 'none'),
+    queryFn: ({ signal }) => fetchPurchaseReturns(orderId ?? '', 1, RECEIPT_PAGE_SIZE, { signal }),
+    enabled: enabled && companyId !== null && orderId !== undefined && orderId !== '',
+  });
+}
+
 /** Order lists only. Used after a create, which changes no existing detail. */
 function invalidateOrderLists(client: QueryClient, companyId: string): Promise<void> {
   return client.invalidateQueries({ queryKey: purchasingKeys.orderLists(companyId) });
@@ -399,6 +422,59 @@ export function useReceivePurchaseOrder(): PurchasingMutation<
        * that says what went wrong — and because the key is held across attempts,
        * that retry is the safe one.
        */
+      retry: false,
+    }),
+  );
+}
+
+/**
+ * What a return to the supplier invalidates: the order (returned counts), its
+ * returns history, the stock that left, the ledger, and the purchase reports.
+ * Same reach as a receive, for the same reasons.
+ */
+async function invalidateAfterReturn(
+  client: QueryClient,
+  companyId: string,
+  result: PurchaseReturnResult,
+): Promise<void> {
+  const variantIds = new Set(result.inventory.map((position) => position.variantId));
+
+  await Promise.all([
+    client.invalidateQueries({ queryKey: purchasingKeys.orderDetail(companyId, result.order.id) }),
+    client.invalidateQueries({ queryKey: purchasingKeys.orderLists(companyId) }),
+    client.invalidateQueries({ queryKey: purchasingKeys.returns(companyId, result.order.id) }),
+    client.invalidateQueries({ queryKey: inventoryKeys.lists(companyId) }),
+    client.invalidateQueries({ queryKey: inventoryKeys.movements(companyId) }),
+    ...[...variantIds].map((variantId) =>
+      client.invalidateQueries({ queryKey: inventoryKeys.positions(companyId, variantId) }),
+    ),
+    ...result.inventory.map((position) =>
+      client.invalidateQueries({ queryKey: inventoryKeys.detail(companyId, position.id) }),
+    ),
+    invalidateReportsAfter(client, companyId, 'purchase'),
+  ]);
+}
+
+export interface PurchaseReturnMutationInput extends PurchaseReturnInput {
+  orderId: string;
+}
+
+export function useReturnPurchaseOrder(): PurchasingMutation<
+  PurchaseReturnMutationInput,
+  PurchaseReturnResult
+> {
+  const client = useQueryClient();
+  const companyId = useActiveCompanyId() ?? 'none';
+
+  return withErrorMessage(
+    useMutation<PurchaseReturnResult, Error, PurchaseReturnMutationInput>({
+      mutationFn: ({ orderId, ...input }) => returnPurchaseOrder(orderId, input),
+      onSuccess: async (result) => {
+        client.setQueryData(purchasingKeys.orderDetail(companyId, result.order.id), result.order);
+        await invalidateAfterReturn(client, companyId, result);
+      },
+      // No automatic retry — same reasoning as receiving. The held idempotency
+      // key makes the person's deliberate retry the safe one.
       retry: false,
     }),
   );

@@ -99,6 +99,7 @@ export enum AuditAction {
   PURCHASE_SUBMITTED = 'PURCHASE_SUBMITTED',
   PURCHASE_CANCELLED = 'PURCHASE_CANCELLED',
   PURCHASE_RECEIVED = 'PURCHASE_RECEIVED',
+  PURCHASE_RETURNED = 'PURCHASE_RETURNED',
 
   /* --- Sales -------------------------------------------------------------- */
   CUSTOMER_CREATED = 'CUSTOMER_CREATED',
@@ -172,6 +173,7 @@ export const AUDIT_ACTION_LABEL: Readonly<Record<AuditAction, string>> = {
   [AuditAction.PURCHASE_SUBMITTED]: 'Purchase order submitted',
   [AuditAction.PURCHASE_CANCELLED]: 'Purchase order cancelled',
   [AuditAction.PURCHASE_RECEIVED]: 'Purchase received',
+  [AuditAction.PURCHASE_RETURNED]: 'Purchase returned',
 
   [AuditAction.CUSTOMER_CREATED]: 'Customer created',
   [AuditAction.CUSTOMER_UPDATED]: 'Customer updated',

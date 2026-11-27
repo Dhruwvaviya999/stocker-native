@@ -115,6 +115,9 @@ export const PERMISSIONS = [
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  // Sends received goods back to the supplier: moves real stock OUT, so it
+  // sits with `purchase:receive` at MANAGER and above, never STAFF.
+  'purchase:return',
   'purchase:history',
 
   // --- Customers (Phase 7). Served by the sales module. --------------------
@@ -312,6 +315,7 @@ const MANAGER_PERMISSIONS = permissionSet(
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  'purchase:return',
   // The two reversals. A cancellation voids an order somebody committed to, and
   // a return puts sold goods back on the shelf — both rewrite what the business
   // told a customer, so neither belongs to the person who made the sale.

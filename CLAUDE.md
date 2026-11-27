@@ -75,6 +75,4 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 Upcoming tasks will fix these. Until then, don't build new work on top of the old behaviour.
 
-- **Purchase returns**: `PURCHASE_RETURN` exists as a movement type, but no endpoint or screen
-  writes it yet (returning received goods to a supplier against a PO).
 - **Theme**: primary accent is blue in `global.css`, not red.
