@@ -2,17 +2,17 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { FormField } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { ConfirmDialog, Modal } from '@/components/overlay';
-import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
+import { Button, Card, Text } from '@/components/ui';
 import {
-  COMPANY_ROLE_LABEL,
   createMemberSchema,
   CredentialNotice,
+  MemberRow,
   resetPasswordSchema,
   RolePicker,
   useCompanyMembers,
@@ -25,7 +25,6 @@ import {
   type CreateMemberValues,
   type ResetPasswordValues,
 } from '@/features/companies';
-import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
 import { useActiveCompany, useHasPermission } from '@/store/company-store';
@@ -54,45 +53,6 @@ function InlineError({ message }: { message: string }) {
         {message}
       </Text>
     </View>
-  );
-}
-
-interface MemberRowProps {
-  member: CompanyMember;
-  divided: boolean;
-  onPress: () => void;
-}
-
-function MemberRow({ member, divided, onPress }: MemberRowProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={member.user.name}
-      accessibilityHint={`Manage ${member.user.name}, currently ${COMPANY_ROLE_LABEL[member.role]}`}
-      className={cn(
-        'min-h-touch-min flex-row items-center gap-3 px-4 py-3',
-        'active:bg-surface-secondary',
-        divided && 'border-t border-border',
-        !member.isActive && 'opacity-60',
-      )}
-    >
-      <Avatar name={member.user.name} size="md" />
-
-      <View className="flex-1 gap-0.5">
-        <Text variant="body" weight="semibold" numberOfLines={1}>
-          {member.user.name}
-        </Text>
-        <Text variant="caption" tone="subtle" numberOfLines={1}>
-          {member.user.email ? `${member.username} · ${member.user.email}` : member.username}
-        </Text>
-      </View>
-
-      <View className="items-end gap-1">
-        <Badge label={COMPANY_ROLE_LABEL[member.role]} tone="neutral" />
-        {member.isActive ? null : <Badge label="Deactivated" tone="destructive" />}
-      </View>
-    </Pressable>
   );
 }
 

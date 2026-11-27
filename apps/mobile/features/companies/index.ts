@@ -17,6 +17,7 @@ export {
 } from './api';
 
 export { CredentialNotice, type CredentialNoticeProps } from './credential-notice';
+export { MemberRow, type MemberRowProps } from './member-row';
 export { RolePicker, type RolePickerProps } from './role-picker';
 
 export {
@@ -51,6 +52,8 @@ export {
   useCreateCompany,
   useCreateCompanyMember,
   usePlatformCompanies,
+  usePlatformCompanyMembers,
+  usePlatformResetMemberPassword,
   useRemoveCompanyMember,
   useResetMemberPassword,
   useSelectCompany,

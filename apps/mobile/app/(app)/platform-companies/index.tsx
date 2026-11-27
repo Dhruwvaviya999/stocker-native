@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { FormField } from '@/components/form';
@@ -65,6 +65,17 @@ export default function PlatformCompaniesScreen() {
   const user = useCurrentUser();
   const isPlatformAdmin = user?.globalRole === 'SUPER_ADMIN';
 
+  const goBack = (): void => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    // Nothing behind: the company screen's own fallback lands here, or a
+    // link opened this list directly. '/' sends someone without an active
+    // company on to the company selector, anyone else to the dashboard.
+    router.replace('/');
+  };
+
   const companies = usePlatformCompanies(isPlatformAdmin);
   const createCompany = useCreateCompany();
 
@@ -107,7 +118,7 @@ export default function PlatformCompaniesScreen() {
   if (!isPlatformAdmin) {
     return (
       <Screen padded edges={['top', 'bottom']}>
-        <Header title="Companies" onBack={() => router.back()} />
+        <Header title="Companies" onBack={goBack} />
         <EmptyState
           icon="lock-closed-outline"
           title="Not available"
@@ -119,7 +130,7 @@ export default function PlatformCompaniesScreen() {
 
   return (
     <Screen scroll padded edges={['top', 'bottom']}>
-      <Header title="Companies" subtitle="Platform" onBack={() => router.back()} />
+      <Header title="Companies" subtitle="Platform" onBack={goBack} />
 
       <View className="gap-4 pb-6">
         {companies.isPending ? <LoadingState label="Loading companies" /> : null}
@@ -136,12 +147,17 @@ export default function PlatformCompaniesScreen() {
         {companies.data && companies.data.length > 0 ? (
           <Card variant="outlined" padding="none" className="overflow-hidden">
             {companies.data.map((company, index) => (
-              <View
+              <Pressable
                 key={company.id}
-                accessible
+                onPress={() =>
+                  router.push({ pathname: '/platform-companies/[id]', params: { id: company.id } })
+                }
+                accessibilityRole="button"
                 accessibilityLabel={`${company.name}, code ${company.code}${company.isActive ? '' : ', suspended'}`}
+                accessibilityHint="Opens the company to reset an administrator's password"
                 className={cn(
                   'min-h-touch-min flex-row items-center gap-3 px-4 py-3',
+                  'active:bg-surface-secondary',
                   index > 0 && 'border-t border-border',
                   !company.isActive && 'opacity-60',
                 )}
@@ -156,7 +172,7 @@ export default function PlatformCompaniesScreen() {
                   </Text>
                 </View>
                 {company.isActive ? null : <Badge label="Suspended" tone="destructive" />}
-              </View>
+              </Pressable>
             ))}
           </Card>
         ) : null}

@@ -81,6 +81,8 @@ Conventions used below:
 | --- | --- | --- | --- | --- | --- | --- |
 | Company profile | Name and identifier | Save | Spinner | — | Field errors | `company:update` |
 | Company members | Who has access | Add member | Spinner | "No members yet" | Retry | `company:manage_users`; **remove confirms** |
+| Platform companies | Every company on the platform | Create company, or open one | Spinner | "No companies yet" | Retry | SUPER_ADMIN only ("Not available" otherwise) |
+| Platform company | One company's members, to reset a password | Set password | Spinner | "No members" / "Company not found" | Retry, with the server's reason | SUPER_ADMIN only; offers **only** a password reset; a suspended company shows "Company suspended" and its members are never requested |
 | Notification settings | Push preferences | — | Spinner | — | Inline | Own preferences only |
 
 ## Cross-cutting

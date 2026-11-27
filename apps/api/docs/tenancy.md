@@ -147,7 +147,9 @@ of gets exactly two permissions (`SUPER_ADMIN_COMPANY_PERMISSIONS`):
 
 - `company:read` — support must be able to confirm a company exists and its state
 - `company:manage_users` — a company that lost its last admin would otherwise be
-  permanently unadministrable
+  permanently unadministrable. That includes resetting a member's password (see
+  "Company identity and login"): the way back in for a company whose only ADMIN
+  forgot theirs
 
 Everything else is absent by design. A `SUPER_ADMIN` **cannot** edit a company's
 details, and when the inventory modules arrive they will **not** be readable this
@@ -203,6 +205,21 @@ pnpm --filter @stocker/api grant:super-admin -- platformadmin
   reset a member's password only when that account belongs to no other company
   and is not a platform account; otherwise one tenant's admin could take over
   the person's access to another tenant.
+- A `SUPER_ADMIN` may reset any non-platform member's password inside an
+  **active** company, through the same route
+  (`POST /api/v1/companies/:companyId/members/:membershipId/password`),
+  including an account shared with another company: platform authority already
+  covers the whole account, so it is the only way such an account can be reset.
+  A suspended company answers `COMPANY_INACTIVE` to the platform as well, and a
+  platform account is never reset through a company by anyone. "The platform"
+  means a `SUPER_ADMIN` with NO membership in that company; one who is a member
+  there acts as that member, under the company's rules. A platform reset is
+  marked as the platform's in the `MEMBER_PASSWORD_RESET` record: the summary
+  reads "Platform administrator reset the password of …" and the metadata
+  carries `byPlatform: true`. For a shared account the same record is written
+  in EVERY company the account belongs to, each in its own terms (its
+  membership, its username) and without naming the company the reset went
+  through, because the new password and the ended sessions reach all of them.
 - Upgrading an existing database: `pnpm --filter @stocker/api migrate:company-identity`.
 
 The trust boundary is shell access to the server, not the API.

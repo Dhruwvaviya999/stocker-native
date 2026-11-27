@@ -153,7 +153,14 @@ Deliberate asymmetries, each of which was a decision rather than an oversight:
 This is the one deliberate crossing of the tenant boundary, and it is written as
 an explicit two-item list rather than a bypass. A platform operator can confirm
 a company exists and can restore an administrator to a company that has lost its
-last one. They **cannot** read inventory, sales, purchasing, customers or any
+last one. That includes resetting any non-platform member's password inside an
+**active** company: the only ADMIN's, and an account shared with another
+company, which no company ADMIN may reset because that password opens the other
+tenant too. A suspended company is closed to the platform as well, and every
+company the account belongs to gets the reset in its audit trail, marked as the
+platform's (`byPlatform: true`). A SUPER_ADMIN who holds a membership in the
+company acts as that member there, under the company's rules.
+They **cannot** read inventory, sales, purchasing, customers or any
 report. To do more they need a real membership, which that company's
 administrators can see in the member list.
 
@@ -470,8 +477,10 @@ Each of these is a real gap, stated rather than papered over.
 4. **An access token cannot be revoked before it expires.** Revocation applies
    to refresh tokens; an access token is valid for its 15 minutes. Bounded by
    keeping that lifetime short.
-5. **No MFA, no password reset, no email verification.** None exists yet. A
-   forgotten password currently needs an administrator.
+5. **No MFA, no self-service password reset, no email verification.** None
+   exists yet. A forgotten password needs an administrator: a company ADMIN
+   resets a member's, and a SUPER_ADMIN resets the ones no company ADMIN can —
+   the company's only ADMIN, or an account shared with another company.
 6. **No audit log of reads.** Inventory movements record who moved what, when,
    from what to what — writes are fully attributable. Nothing records who
    *looked* at a customer list.

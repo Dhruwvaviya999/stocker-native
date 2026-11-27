@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { Types, type Connection, type Model } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -875,6 +875,10 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
 
         expect(response.status).toBe(403);
         expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+        // The refusal tells the admin who CAN do it.
+        expect(response.body).toMatchObject({
+          error: { message: expect.stringContaining('only a platform administrator') },
+        });
         // The original password still works everywhere.
         await expect(companyLogin(alpha.company.code, 'staff01')).resolves.toMatchObject({
           status: 200,
@@ -911,6 +915,250 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
 
         expect(response.status).toBe(404);
         expect(errorCode(response.body)).toBe(ErrorCode.MEMBERSHIP_NOT_FOUND);
+      });
+
+      it('records an ADMIN reset without the platform marker', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+
+        const response = await authed(
+          'post',
+          resetPath(tenant, tenant.members.staff),
+          tenant.admin,
+        ).send({ password: 'Brand-New-Pass-1' });
+        expect(response.status).toBe(200);
+
+        const record = await connection
+          .collection('audit_logs')
+          .findOne({ action: 'MEMBER_PASSWORD_RESET' });
+        expect(record?.['summary']).toBe('Reset the password of alpha Staff (staff01)');
+        expect(record?.['actorRole']).toBe(CompanyRole.ADMIN);
+        expect(record?.['metadata']).not.toHaveProperty('byPlatform');
+      });
+
+      describe('by a SUPER_ADMIN', () => {
+        it("resets the company's only ADMIN and is audited as the platform", async () => {
+          const superAdmin = await makeSuperAdmin(
+            await registerActor('root@example.com', 'Platform Root'),
+          );
+          const tenant = await createTenant(superAdmin, 'alpha');
+          // The case with no other way out: nobody inside the company can do it.
+          await expect(
+            membershipModel
+              .countDocuments({ company: tenant.company.id, role: CompanyRole.ADMIN })
+              .exec(),
+          ).resolves.toBe(1);
+          await expect(
+            membershipModel.exists({ user: superAdmin.userId }).exec(),
+          ).resolves.toBeNull();
+
+          const session = await companyLogin(tenant.company.code, 'admin01');
+          const refreshToken = String(
+            (successData(session.body) as Record<string, unknown>)['refreshToken'],
+          );
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.admin),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(200);
+          expect(successData(response.body)).toBeNull();
+
+          await expect(companyLogin(tenant.company.code, 'admin01')).resolves.toMatchObject({
+            status: 401,
+          });
+          await expect(
+            companyLogin(tenant.company.code, 'admin01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+
+          const refreshed = await request(server)
+            .post('/api/v1/auth/refresh')
+            .send({ refreshToken });
+          expect(refreshed.status).toBe(401);
+
+          const record = await connection
+            .collection('audit_logs')
+            .findOne({ action: 'MEMBER_PASSWORD_RESET' });
+          expect(record).not.toBeNull();
+          expect(String(record?.['company'])).toBe(tenant.company.id);
+          expect(record?.['summary']).toBe(
+            'Platform administrator reset the password of alpha Admin (admin01)',
+          );
+          expect(record?.['metadata']).toMatchObject({ byPlatform: true, username: 'admin01' });
+          // Named like any actor; no company role, because it holds none here.
+          expect(String(record?.['actor'])).toBe(superAdmin.userId);
+          expect(record?.['actorName']).toBe('Platform Root');
+          expect(record).not.toHaveProperty('actorRole');
+          expect(JSON.stringify(record)).not.toContain('Brand-New-Pass-1');
+        });
+
+        it('resets an account that also belongs to another company', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const alpha = await createTenant(superAdmin, 'alpha');
+          const beta = await createTenant(superAdmin, 'beta');
+
+          // Same shape as the ADMIN refusal above, written directly for the
+          // same reason.
+          const shared = await membershipModel.create({
+            user: alpha.members.staff.userId,
+            company: beta.company.id,
+            role: CompanyRole.STAFF,
+            username: 'staff50',
+          });
+
+          const response = await authed(
+            'post',
+            resetPath(alpha, alpha.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(200);
+          // One account, one password: the new one opens both companies.
+          await expect(
+            companyLogin(alpha.company.code, 'staff01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+          await expect(
+            companyLogin(beta.company.code, 'staff50', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+
+          // The other company's trail records it too, in its own terms, and
+          // without naming the company the reset went through.
+          const person = await userModel.findById(alpha.members.staff.userId).lean().exec();
+          const audits = connection.collection('audit_logs');
+          const inBeta = await audits.findOne({
+            action: 'MEMBER_PASSWORD_RESET',
+            company: new Types.ObjectId(beta.company.id),
+          });
+          expect(inBeta).not.toBeNull();
+          expect(
+            await audits.countDocuments({
+              action: 'MEMBER_PASSWORD_RESET',
+              company: new Types.ObjectId(beta.company.id),
+            }),
+          ).toBe(1);
+          expect(String(inBeta?.['targetId'])).toBe(shared._id.toString());
+          // Exact, so nothing of alpha's can ride along in the wording...
+          expect(inBeta?.['summary']).toBe(
+            `Platform administrator reset the password of ${String(person?.name)} (staff50)`,
+          );
+          // ...or in extra metadata keys.
+          expect(inBeta?.['metadata']).toEqual({
+            userId: alpha.members.staff.userId,
+            username: 'staff50',
+            byPlatform: true,
+          });
+          expect(inBeta?.['actorRole']).toBeUndefined();
+          const betaRecord = JSON.stringify(inBeta);
+          for (const alphaDetail of [
+            alpha.company.id,
+            alpha.company.code,
+            alpha.company.name,
+            alpha.members.staff.id,
+            'staff01',
+            'Brand-New-Pass-1',
+          ]) {
+            expect(betaRecord).not.toContain(alphaDetail);
+          }
+
+          // And the record in the company it went through names nothing of beta's.
+          const inAlpha = await audits.findOne({
+            action: 'MEMBER_PASSWORD_RESET',
+            company: new Types.ObjectId(alpha.company.id),
+          });
+          expect(inAlpha?.['metadata']).toMatchObject({ username: 'staff01', byPlatform: true });
+          const alphaRecord = JSON.stringify(inAlpha);
+          for (const betaDetail of [
+            beta.company.id,
+            beta.company.code,
+            beta.company.name,
+            shared._id.toString(),
+            'staff50',
+          ]) {
+            expect(alphaRecord).not.toContain(betaDetail);
+          }
+        });
+
+        it('acts as a member, under company rules, where it holds a membership', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const alpha = await createTenant(superAdmin, 'alpha');
+          const beta = await createTenant(superAdmin, 'beta');
+          await membershipModel.create({
+            user: alpha.members.staff.userId,
+            company: beta.company.id,
+            role: CompanyRole.STAFF,
+            username: 'staff50',
+          });
+          // The SUPER_ADMIN is also an ADMIN of alpha: there it is a member.
+          await membershipModel.create({
+            user: superAdmin.userId,
+            company: alpha.company.id,
+            role: CompanyRole.ADMIN,
+            username: 'admin09',
+          });
+
+          const response = await authed(
+            'post',
+            resetPath(alpha, alpha.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+          await expect(companyLogin(alpha.company.code, 'staff01')).resolves.toMatchObject({
+            status: 200,
+          });
+        });
+
+        it('still cannot reset a platform account', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const tenant = await createTenant(superAdmin, 'alpha');
+          await userModel
+            .updateOne(
+              { _id: tenant.members.staff.userId },
+              { $set: { globalRole: GlobalRole.SUPER_ADMIN } },
+            )
+            .exec();
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+        });
+
+        it('cannot reset inside a suspended company', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const tenant = await createTenant(superAdmin, 'alpha');
+          await companyModel
+            .updateOne({ _id: tenant.company.id }, { $set: { isActive: false } })
+            .exec();
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.admin),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.COMPANY_INACTIVE);
+
+          // Company login refuses a suspended company before it looks at a
+          // password, so reactivate to prove the old one is untouched.
+          await companyModel
+            .updateOne({ _id: tenant.company.id }, { $set: { isActive: true } })
+            .exec();
+          await expect(companyLogin(tenant.company.code, 'admin01')).resolves.toMatchObject({
+            status: 200,
+          });
+          await expect(
+            companyLogin(tenant.company.code, 'admin01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 401 });
+        });
       });
     });
   });
