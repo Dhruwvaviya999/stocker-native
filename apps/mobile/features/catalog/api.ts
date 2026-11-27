@@ -12,14 +12,17 @@ import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib
 import {
   brandSchema,
   categorySchema,
+  imageUploadTicketSchema,
   paginatedSchema,
   productDetailSchema,
   productListItemSchema,
   type Brand,
   type Category,
+  type ImageUploadTicket,
   type PaginationMeta,
   type ProductDetail,
   type ProductFilters,
+  type ProductImageInput,
   type ProductListItem,
   type ProductUnit,
 } from './types';
@@ -162,6 +165,8 @@ export interface ProductInput {
   basePurchasePricePaise: number;
   baseSellingPricePaise: number;
   unit: ProductUnit;
+  /** Replaces the product's images, in order. The first is the thumbnail. */
+  images?: ProductImageInput[];
   variants?: VariantInput[];
   isActive?: boolean;
 }
@@ -222,4 +227,13 @@ export async function deactivateProductVariant(
     `${PRODUCTS_BASE}/${productId}/variants/${variantId}`,
   );
   return productDetailSchema.parse(payload);
+}
+
+/**
+ * A signed ticket for uploading ONE product photo. Asked for per photo: each
+ * carries its own storage key, and storage refuses a ticket after an hour.
+ */
+export async function requestImageUpload(): Promise<ImageUploadTicket> {
+  const payload: unknown = await apiPost(`${PRODUCTS_BASE}/image-uploads`, {});
+  return imageUploadTicketSchema.parse(payload);
 }

@@ -45,9 +45,17 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Stocker uses the camera to read the barcode on a product label. Nothing is recorded or uploaded.",
+          "cameraPermission": "Stocker uses the camera to read product barcodes and to take product photos.",
           "microphonePermission": false,
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Stocker lets you choose a photo from your gallery to show on a product.",
+          "cameraPermission": "Stocker uses the camera to read product barcodes and to take product photos.",
+          "microphonePermission": false
         }
       ]
     ],

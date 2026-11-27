@@ -8,6 +8,7 @@ import {
   ProductsController,
 } from './catalog.controller';
 import { CategoriesService } from './categories.service';
+import { ProductImageUploadService } from './product-image-upload.service';
 import { ProductsService } from './products.service';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 import { Category, CategorySchema } from './schemas/category.schema';
@@ -39,7 +40,7 @@ import { Product, ProductSchema } from './schemas/product.schema';
     ]),
   ],
   controllers: [CategoriesController, BrandsController, ProductsController],
-  providers: [CategoriesService, BrandsService, ProductsService],
+  providers: [CategoriesService, BrandsService, ProductsService, ProductImageUploadService],
   // Exported for Phase 5: the inventory engine will resolve products and
   // variants through these rather than reaching into the collections itself.
   exports: [CategoriesService, BrandsService, ProductsService, MongooseModule],

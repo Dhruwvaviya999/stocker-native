@@ -98,6 +98,7 @@ describe('productFormSchema', () => {
     categoryId: 'cat-1',
     brandId: 'brand-1',
     unit: 'PAIR' as const,
+    images: [],
     purchasePrice: '3000',
     sellingPrice: '4999',
   };
@@ -110,6 +111,15 @@ describe('productFormSchema', () => {
 
   it('accepts a well-formed product', () => {
     expect(productFormSchema.safeParse(VALID).success).toBe(true);
+  });
+
+  it('accepts up to 8 photos and refuses a ninth', () => {
+    const photo = (n: number) => ({ url: `https://img.test/${String(n)}.jpg` });
+    const eight = Array.from({ length: 8 }, (_, n) => photo(n));
+    expect(productFormSchema.safeParse({ ...VALID, images: eight }).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...VALID, images: [...eight, photo(9)] }).success).toBe(
+      false,
+    );
   });
 
   it.each([

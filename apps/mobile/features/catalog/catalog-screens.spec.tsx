@@ -52,6 +52,13 @@ jest.mock('@/features/catalog/api', () => ({
   addProductVariant: jest.fn(),
   updateProductVariant: jest.fn(),
   deactivateProductVariant: jest.fn(),
+  requestImageUpload: jest.fn(),
+}));
+
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: jest.fn(),
+  launchCameraAsync: jest.fn(),
+  requestCameraPermissionsAsync: jest.fn(),
 }));
 
 /**
@@ -75,7 +82,13 @@ type CatalogApiMocks = Record<
   | 'setProductStatus'
   | 'addProductVariant'
   | 'updateProductVariant'
-  | 'deactivateProductVariant',
+  | 'deactivateProductVariant'
+  | 'requestImageUpload',
+  jest.Mock
+>;
+
+const picker = jest.requireMock('expo-image-picker') as Record<
+  'launchImageLibraryAsync' | 'launchCameraAsync' | 'requestCameraPermissionsAsync',
   jest.Mock
 >;
 
@@ -697,6 +710,129 @@ describe('NewProductScreen', () => {
       await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
     ).toBeOnTheScreen();
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
+
+describe('NewProductScreen photos', () => {
+  const STORED_URL = 'https://res.cloudinary.com/step/image/upload/v1/stocker/c/products/abc.jpg';
+  const TICKET = {
+    uploadUrl: 'https://api.cloudinary.com/v1_1/step/image/upload',
+    fileField: 'file',
+    fields: { api_key: '111', signature: 'sig', timestamp: '1' },
+    storageKey: 'stocker/c/products/abc',
+  };
+  const PICKED = {
+    canceled: false,
+    assets: [{ uri: 'file:///cache/p.jpg', mimeType: 'image/jpeg', fileName: 'p.jpg' }],
+  };
+
+  let fetchSpy: jest.SpyInstance;
+  beforeEach(() => {
+    fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ secure_url: STORED_URL, width: 1200, height: 1200 }),
+    } as Response);
+  });
+  afterEach(() => {
+    fetchSpy.mockRestore();
+  });
+
+  async function fillRequiredFields(): Promise<void> {
+    await fireEvent.changeText(screen.getByLabelText('Article number'), 'AIR-1024');
+    await fireEvent.changeText(screen.getByLabelText('Product name'), 'Nike Air Max');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '3000');
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '4999');
+    await fireEvent.press(screen.getByLabelText('Category'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Shoes' }));
+    await fireEvent.press(screen.getByLabelText('Brand'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
+  }
+
+  it('uploads a gallery photo and saves it with the product', async () => {
+    signedIn(MANAGE);
+    api.requestImageUpload.mockResolvedValue(TICKET);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+    await fillRequiredFields();
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(await screen.findByLabelText('Product photo, thumbnail')).toBeOnTheScreen();
+    // Straight to storage, not through the API client.
+    expect(fetchSpy).toHaveBeenCalledWith(TICKET.uploadUrl, expect.objectContaining({ method: 'POST' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+    expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
+      images: [{ url: STORED_URL, width: 1200, height: 1200, storageKey: TICKET.storageKey }],
+    });
+  });
+
+  it('removes a photo before saving', async () => {
+    signedIn(MANAGE);
+    api.requestImageUpload.mockResolvedValue(TICKET);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+    await fillRequiredFields();
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove photo 1' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+    // No photos left: the field is not sent at all on create.
+    expect(api.createProduct.mock.calls[0]?.[0]).not.toHaveProperty('images');
+  });
+
+  it('does nothing when the picker is cancelled', async () => {
+    signedIn(MANAGE);
+    picker.launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(api.requestImageUpload).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('says so when the server has no photo storage', async () => {
+    signedIn(MANAGE);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.requestImageUpload.mockRejectedValue(
+      new ApiError('Photo upload is not set up on this server.', {
+        code: 'IMAGE_UPLOAD_NOT_CONFIGURED',
+        status: 503,
+      }),
+    );
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(
+      await screen.findByText("Photo upload isn't set up yet. Ask your administrator."),
+    ).toBeOnTheScreen();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('explains a refused camera permission', async () => {
+    signedIn(MANAGE);
+    picker.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Take photo' }));
+
+    expect(
+      await screen.findByText('Camera access is off. Allow it in Settings to take product photos.'),
+    ).toBeOnTheScreen();
+    expect(picker.launchCameraAsync).not.toHaveBeenCalled();
   });
 });
 

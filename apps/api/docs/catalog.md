@@ -227,7 +227,32 @@ development URL may not have one, and it exists now so that adding a real
 provider is populating a field rather than migrating a schema. It is never
 published to clients — a client that used it would couple to the provider.
 
-Uploading is not implemented in Phase 4. The API accepts URLs.
+### Uploading photos
+
+Photos go **straight from the phone to Cloudinary**; the API only signs.
+
+```
+POST /api/v1/products/image-uploads     product:update   (ADMIN, MANAGER)
+```
+
+1. The client asks for a ticket: `{ uploadUrl, fileField, fields, storageKey }`.
+2. It POSTs the photo to `uploadUrl` as multipart, with `fields` verbatim and the
+   file under `fileField`.
+3. It saves the returned `secure_url` (plus `width`/`height`) on the product through
+   the ordinary create/update, with the ticket's `storageKey`.
+
+What the signature fixes, so a client cannot change it: the key
+(`stocker/<companyId>/products/<random id>`, chosen by the server), the formats
+(`jpg,png,webp`) and an incoming size cap (longest side 1600 px). Cloudinary refuses a
+signature older than an hour. The API secret never leaves the server.
+
+- Configured by `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`).
+  Unset: `503 IMAGE_UPLOAD_NOT_CONFIGURED`; image URLs still save.
+- Rate limited (`imageUpload`, 120 an hour per address): each ticket spends storage quota.
+- `images` on update replaces the list. Because clients never see `storageKey`, an image
+  resent without one keeps the key already stored for the same URL.
+- An image change is audited as `PRODUCT_UPDATED` with `images` in `changed`.
+- Removing an image from a product does not delete the file from Cloudinary yet.
 
 ## Indexes
 

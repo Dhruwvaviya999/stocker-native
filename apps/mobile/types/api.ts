@@ -65,6 +65,7 @@ export const API_ERROR_CODES = [
   'VARIANT_SKU_EXISTS',
   'VARIANT_BARCODE_EXISTS',
   'VARIANT_ALREADY_EXISTS',
+  'IMAGE_UPLOAD_NOT_CONFIGURED',
 
   // Suppliers and purchasing (Phase 6).
   'SUPPLIER_NOT_FOUND',

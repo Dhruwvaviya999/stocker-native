@@ -82,6 +82,16 @@ export const RATE_LIMITS = {
    * office address.
    */
   pushToken: { name: 'pushToken', limit: 20, windowMs: 60 * MINUTE, countSuccesses: true },
+
+  /**
+   * Product image upload tickets. One hundred and twenty per hour per address.
+   *
+   * Each ticket lets the holder store one file in the company's Cloudinary
+   * account, so an unbounded loop here is a loop spending the storage quota.
+   * A shop photographing a new delivery takes perhaps one picture a minute;
+   * this is double that, with room for a second phone on the same address.
+   */
+  imageUpload: { name: 'imageUpload', limit: 120, windowMs: 60 * MINUTE, countSuccesses: true },
 } as const satisfies Record<string, RateLimitPolicy>;
 
 export type RateLimitName = keyof typeof RATE_LIMITS;

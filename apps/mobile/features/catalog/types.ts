@@ -104,6 +104,25 @@ export const productImageSchema = z.object({
   height: z.number().int().positive().optional(),
 });
 
+/**
+ * `POST /products/image-uploads`: a signed ticket to send ONE photo straight to
+ * image storage. `fields` go in the multipart body verbatim; `storageKey` goes
+ * back to the API with the photo's URL.
+ */
+export const imageUploadTicketSchema = z.object({
+  uploadUrl: z.string().min(1),
+  fileField: z.string().min(1),
+  fields: z.record(z.string(), z.string()),
+  storageKey: z.string().min(1),
+});
+
+/** What image storage answers an upload with. Only the fields the app uses. */
+export const uploadedImageSchema = z.object({
+  secure_url: z.string().min(1),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+});
+
 export const productVariantSchema = z.object({
   id: z.string().min(1),
   sku: z.string(),
@@ -159,6 +178,12 @@ export type Category = z.infer<typeof categorySchema>;
 export type Brand = z.infer<typeof brandSchema>;
 export type CatalogRef = z.infer<typeof catalogRefSchema>;
 export type ProductImage = z.infer<typeof productImageSchema>;
+export type ImageUploadTicket = z.infer<typeof imageUploadTicketSchema>;
+
+/** An image as sent to the API. `storageKey` only for a photo uploaded in this session. */
+export interface ProductImageInput extends ProductImage {
+  storageKey?: string;
+}
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 export type ProductListItem = z.infer<typeof productListItemSchema>;
 export type ProductDetail = z.infer<typeof productDetailSchema>;

@@ -10,6 +10,7 @@ import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
 
 import { EntityPicker } from './entity-picker';
+import { ProductPhotosField } from './product-photos-field';
 import { inputToPaise, paiseToInput } from '@/lib/format';
 import { formatVariantLabel } from './variant-label';
 import { productFormSchema, type ProductFormValues } from './schemas';
@@ -132,6 +133,7 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
       categoryId: '',
       brandId: '',
       unit: 'PIECE',
+      images: [],
       purchasePrice: '',
       sellingPrice: '',
     };
@@ -144,6 +146,7 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
     categoryId: product.category?.id ?? '',
     brandId: product.brand?.id ?? '',
     unit: product.unit,
+    images: product.images.map((image) => ({ ...image })),
     purchasePrice: paiseToInput(product.basePurchasePricePaise),
     sellingPrice: paiseToInput(product.baseSellingPricePaise),
   };
@@ -168,6 +171,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
     product?.category?.name ?? null,
   );
   const [brandName, setBrandName] = useState<string | null>(product?.brand?.name ?? null);
+  const [photosBusy, setPhotosBusy] = useState(false);
 
   const { control, handleSubmit, formState } = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
@@ -218,6 +222,9 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
       basePurchasePricePaise: purchase,
       baseSellingPricePaise: selling,
       unit: values.unit,
+      // Sent on every edit: the list replaces the stored one, and the server
+      // keeps the storage key of each image it already holds.
+      ...(isEditing || values.images.length > 0 ? { images: values.images } : {}),
       ...(isEditing || variants.length === 0 ? {} : { variants }),
     });
   });
@@ -255,6 +262,20 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
           multiline
           numberOfLines={3}
           returnKeyType="default"
+        />
+      </Section>
+
+      <Section title="Photos">
+        <Controller
+          control={control}
+          name="images"
+          render={({ field }) => (
+            <ProductPhotosField
+              value={field.value}
+              onChange={field.onChange}
+              onBusyChange={setPhotosBusy}
+            />
+          )}
         />
       </Section>
 
@@ -419,7 +440,8 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
         size="lg"
         fullWidth
         loading={submitting}
-        disabled={isEditing && !formState.isDirty}
+        // Held while a photo uploads, or the save would leave it behind.
+        disabled={photosBusy || (isEditing && !formState.isDirty)}
         onPress={() => {
           void submit();
         }}

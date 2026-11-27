@@ -10,6 +10,9 @@
  *   PATCH /products/:id/variants/:vid { any subset, incl. sizeType }
  *   GET /products?sizeType=BIG|SMALL
  *   409 VARIANT_ALREADY_EXISTS for a duplicate size + colour + size type
+ *   POST /products/image-uploads      {} -> { uploadUrl, fileField, fields, storageKey }
+ *   POST/PATCH /products              images[]: { url, width?, height?, storageKey? }
+ *   503 IMAGE_UPLOAD_NOT_CONFIGURED when the server has no image storage
  *
  * Request bodies are asserted exactly: the API runs with
  * `forbidNonWhitelisted`, so a client-only field (a draft `id`, a list `key`)
@@ -33,7 +36,9 @@ import {
   createProduct,
   fetchProduct,
   fetchProducts,
+  requestImageUpload,
   toVariantBody,
+  updateProduct,
   updateProductVariant,
 } from './api';
 import { EMPTY_PRODUCT_FILTERS } from './types';
@@ -227,5 +232,70 @@ describe('VARIANT_ALREADY_EXISTS', () => {
     expect(getUserMessage(error)).toBe(
       'This product already has a variant with that size, colour and size type.',
     );
+  });
+});
+
+describe('product photos', () => {
+  const TICKET = {
+    uploadUrl: 'https://api.cloudinary.com/v1_1/step/image/upload',
+    fileField: 'file',
+    fields: {
+      allowed_formats: 'jpg,png,webp',
+      api_key: '111',
+      public_id: 'stocker/c-1/products/abc',
+      signature: 'sig',
+      timestamp: '1764237600',
+      transformation: 'c_limit,h_1600,w_1600',
+    },
+    storageKey: 'stocker/c-1/products/abc',
+  };
+
+  it('POST /products/image-uploads sends an empty body and parses the ticket', async () => {
+    mockPost.mockResolvedValueOnce(TICKET);
+
+    await expect(requestImageUpload()).resolves.toEqual(TICKET);
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/products/image-uploads', {});
+  });
+
+  it('rejects a ticket without a storage key', async () => {
+    const { storageKey: _omitted, ...withoutKey } = TICKET;
+    mockPost.mockResolvedValueOnce(withoutKey);
+
+    await expect(requestImageUpload()).rejects.toThrow();
+  });
+
+  it('POST /products passes images through, storage key included', async () => {
+    mockPost.mockResolvedValueOnce(serverProduct([]));
+    const image = { url: 'https://res.cloudinary.com/step/a.jpg', width: 800, height: 800, storageKey: 'k' };
+
+    await createProduct({
+      articleNo: 'AIR-1024',
+      articleName: 'Nike Air Max 90',
+      brand: 'b-1',
+      category: 'c-1',
+      basePurchasePricePaise: 300000,
+      baseSellingPricePaise: 499900,
+      unit: 'PAIR',
+      images: [image],
+    });
+
+    expect((mockPost.mock.calls[0]?.[1] as { images: unknown[] }).images).toEqual([image]);
+  });
+
+  it('PATCH /products/:id sends the images list as given', async () => {
+    mockPatch.mockResolvedValueOnce(serverProduct([]));
+
+    await updateProduct('p-1', { images: [] });
+
+    expect(mockPatch).toHaveBeenCalledWith('/api/v1/products/p-1', { images: [] });
+  });
+
+  it('IMAGE_UPLOAD_NOT_CONFIGURED has a friendly message', () => {
+    const error = new ApiError('server wording', {
+      code: 'IMAGE_UPLOAD_NOT_CONFIGURED',
+      status: 503,
+    });
+
+    expect(getUserMessage(error)).toBe("Photo upload isn't set up yet. Ask your administrator.");
   });
 });

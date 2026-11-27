@@ -40,9 +40,11 @@ import {
   type BarcodeLookupView,
   type BrandView,
   type CategoryView,
+  type ImageUploadTicketView,
   type ProductDetailView,
   type ProductListItemView,
 } from './dto/catalog-response.dto';
+import { ProductImageUploadService } from './product-image-upload.service';
 import { ProductsService } from './products.service';
 
 /**
@@ -200,7 +202,10 @@ export class BrandsController {
 
 @Controller('products')
 export class ProductsController {
-  constructor(private readonly productsService: ProductsService) {}
+  constructor(
+    private readonly productsService: ProductsService,
+    private readonly imageUploads: ProductImageUploadService,
+  ) {}
 
   @RequirePermissions('product:create')
   @Post()
@@ -220,6 +225,23 @@ export class ProductsController {
     @Query() query: ProductQueryDto,
   ): Promise<PaginatedResult<ProductListItemView>> {
     return this.productsService.list(company, query);
+  }
+
+  /**
+   * A signed ticket for uploading ONE product photo straight to image storage.
+   * The bytes never pass through this API; the client then saves the photo's
+   * URL, with the ticket's `storageKey`, through the ordinary create/update.
+   *
+   * `product:update`, held by exactly the roles that create products too.
+   * Rate limited because each ticket spends storage quota. 503
+   * IMAGE_UPLOAD_NOT_CONFIGURED when `CLOUDINARY_URL` is unset.
+   */
+  @RateLimit('imageUpload')
+  @RequirePermissions('product:update')
+  @Post('image-uploads')
+  @HttpCode(HttpStatus.CREATED)
+  createImageUpload(@CurrentCompany() company: CompanyContext): ImageUploadTicketView {
+    return this.imageUploads.createTicket(company);
   }
 
   /**
