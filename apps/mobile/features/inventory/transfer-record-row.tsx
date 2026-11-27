@@ -1,18 +1,20 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { Text } from '@/components/ui';
 import { useThemeColors } from '@/lib/theme';
 
-import { formatMovementTime, productLabel, productSubLabel } from './movement-display';
+import { formatMovementTime, productSubLabel } from './movement-display';
+import { itemCountLabel, transferContentsSummary } from './transfer-display';
 import { LOCATION_LABEL, type StockTransfer } from './types';
 
 const ICON_SIZE = 20;
 
 export interface TransferRecordRowProps {
   transfer: StockTransfer;
-  hideProduct?: boolean;
+  /** Opens the transfer. Absent, the row is not pressable. */
+  onPress?: (transfer: StockTransfer) => void;
 }
 
 /**
@@ -22,18 +24,27 @@ export interface TransferRecordRowProps {
  * reached the shop"). Neutral colour, like the ledger's transfer row: a
  * transfer changes no total.
  */
-function TransferRecordRowComponent({ transfer, hideProduct = false }: TransferRecordRowProps) {
+function TransferRecordRowComponent({ transfer, onPress }: TransferRecordRowProps) {
   const colors = useThemeColors();
-  const subLabel = productSubLabel(transfer.product);
+  const from = LOCATION_LABEL[transfer.fromLocation];
+  const to = LOCATION_LABEL[transfer.toLocation];
+  const single = transfer.lines.length === 1 ? transfer.lines[0] : undefined;
+  const subLabel = single === undefined ? '' : productSubLabel(single.product);
 
   return (
-    <View
-      className="flex-row items-start gap-3 border-b border-border px-gutter py-3"
-      accessible
+    <Pressable
+      onPress={onPress === undefined ? undefined : () => onPress(transfer)}
+      disabled={onPress === undefined}
+      accessibilityRole={onPress === undefined ? undefined : 'button'}
+      // What moved, which way, who and when, in one sentence: a screen reader
+      // reads this label instead of the text inside, so what it leaves out is
+      // not heard at all.
       accessibilityLabel={
-        `Transfer ${transfer.transferNumber}, ${String(transfer.quantity)} from ` +
-        `${LOCATION_LABEL[transfer.fromLocation]} to ${LOCATION_LABEL[transfer.toLocation]}`
+        `Transfer ${transfer.transferNumber}, ${String(transfer.totalQuantity)} units, ` +
+        `${transferContentsSummary(transfer)}, from ${from} to ${to}, ` +
+        `by ${transfer.transferredBy?.name ?? 'Unknown user'}, ${formatMovementTime(transfer.createdAt)}`
       }
+      className="flex-row items-start gap-3 border-b border-border px-gutter py-3 active:bg-surface-secondary"
     >
       <View className="mt-0.5">
         <Ionicons name="swap-horizontal" size={ICON_SIZE} color={colors.primary} />
@@ -45,25 +56,23 @@ function TransferRecordRowComponent({ transfer, hideProduct = false }: TransferR
             {transfer.transferNumber}
           </Text>
           <Text variant="body" weight="semibold" tone="primary">
-            {transfer.quantity}
+            {transfer.totalQuantity}
           </Text>
         </View>
 
-        {hideProduct ? null : (
-          <>
-            <Text variant="caption" tone="default" numberOfLines={1}>
-              {productLabel(transfer.product)}
-            </Text>
-            {subLabel === '' ? null : (
-              <Text variant="caption" tone="subtle" numberOfLines={1}>
-                {subLabel}
-              </Text>
-            )}
-          </>
+        <Text variant="caption" tone="default" numberOfLines={2}>
+          {transferContentsSummary(transfer)}
+        </Text>
+        {subLabel === '' ? null : (
+          <Text variant="caption" tone="subtle" numberOfLines={1}>
+            {subLabel}
+          </Text>
         )}
 
         <Text variant="caption" tone="subtle" numberOfLines={1}>
-          {LOCATION_LABEL[transfer.fromLocation]} → {LOCATION_LABEL[transfer.toLocation]}
+          {single === undefined
+            ? `${from} → ${to} · ${itemCountLabel(transfer.lines.length)}`
+            : `${from} → ${to}`}
         </Text>
 
         <Text variant="caption" tone="subtle" numberOfLines={1}>
@@ -76,7 +85,7 @@ function TransferRecordRowComponent({ transfer, hideProduct = false }: TransferR
           </Text>
         ) : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 

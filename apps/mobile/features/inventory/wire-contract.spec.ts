@@ -44,11 +44,13 @@ import {
   fetchInventory,
   fetchInventoryDetail,
   fetchLowStock,
+  fetchTransfer,
   fetchTransfers,
   fetchVariantPositions,
   stockAdjust,
   stockIn,
   stockTransfer,
+  stockTransferBatch,
   updateReorderSettings,
 } from './api';
 import {
@@ -474,11 +476,14 @@ function serverTransfer(overrides: Record<string, unknown> = {}): unknown {
     transferNumber: 'TR-2026-000012',
     fromLocation: 'GODOWN',
     toLocation: 'SHOP',
-    quantity: 6,
+    lines: [
+      { quantity: 4, product: null },
+      { quantity: 2, product: null },
+    ],
+    totalQuantity: 6,
     reason: 'Weekend display',
     transferredBy: { id: '68af1a2b3c4d5e6f70819001', name: 'Priya' },
     createdAt: '2026-11-27T07:05:14.379Z',
-    product: null,
     ...overrides,
   };
 }
@@ -551,5 +556,46 @@ describe('transfer records', () => {
     await fetchTransfers({ page: 1, limit: 25, variantId: null });
 
     expect(mockGet.mock.calls[0]?.[0]).toBe('/api/v1/inventory/transfers?page=1&limit=25');
+  });
+});
+
+describe('multi-item transfers', () => {
+  it('POST /inventory/transfers/batch sends exactly the lines, and parses the record', async () => {
+    mockPost.mockResolvedValueOnce({
+      inventory: [serverPosition('NORMAL')],
+      movements: [transferLeg('TRANSFER_OUT'), transferLeg('TRANSFER_IN')],
+      replayed: false,
+      transfer: serverTransfer(),
+    });
+
+    const input = {
+      fromLocation: 'GODOWN' as const,
+      toLocation: 'SHOP' as const,
+      lines: [
+        { variant: 'v-1', quantity: 4 },
+        { variant: 'v-2', quantity: 2 },
+      ],
+      idempotencyKey: 'wire-contract-batch-0001',
+    };
+    const result = await stockTransferBatch(input);
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/inventory/transfers/batch', input);
+    expect(result.transfer?.lines).toHaveLength(2);
+    expect(result.transfer?.totalQuantity).toBe(6);
+  });
+
+  it('GET /inventory/transfers/:id parses one record', async () => {
+    mockGet.mockResolvedValueOnce(serverTransfer());
+
+    const transfer = await fetchTransfer('68af1a2b3c4d5e6f70819400');
+
+    expect(mockGet.mock.calls[0]?.[0]).toBe('/api/v1/inventory/transfers/68af1a2b3c4d5e6f70819400');
+    expect(transfer.transferNumber).toBe('TR-2026-000012');
+  });
+
+  it('rejects a record without lines', async () => {
+    mockGet.mockResolvedValueOnce(serverTransfer({ lines: [] }));
+
+    await expect(fetchTransfer('x')).rejects.toThrow();
   });
 });

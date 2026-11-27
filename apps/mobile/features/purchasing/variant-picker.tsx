@@ -33,6 +33,13 @@ export interface VariantPickerProps {
   onPick: (variant: PickedVariant) => void;
   /** Variant ids already on the order, shown as unavailable rather than hidden. */
   excludeVariantIds?: readonly string[];
+  /**
+   * The badge on an already-added variant. Defaults to the purchase order's
+   * wording; another form (a transfer) says what "added" means there.
+   */
+  addedLabel?: string;
+  /** What to say when the catalog has no products yet. Defaults to purchasing's. */
+  emptyDescription?: string;
 }
 
 /**
@@ -54,6 +61,8 @@ export function VariantPicker({
   onClose,
   onPick,
   excludeVariantIds = [],
+  addedLabel = 'On order',
+  emptyDescription = 'Add products to the catalog before raising a purchase order.',
 }: VariantPickerProps) {
   const colors = useThemeColors();
   const [search, setSearch] = useState('');
@@ -160,7 +169,7 @@ export function VariantPicker({
                         </Text>
                         {/* Shown greyed rather than removed, so the row does not
                             reflow under a thumb that is already moving. */}
-                        {already ? <Badge label="On order" tone="neutral" /> : null}
+                        {already ? <Badge label={addedLabel} tone="neutral" /> : null}
                       </View>
                     </Pressable>
                   );
@@ -225,11 +234,7 @@ export function VariantPicker({
               <EmptyState
                 icon="search-outline"
                 title={debouncedSearch === '' ? 'No products yet' : 'No matching products'}
-                description={
-                  debouncedSearch === ''
-                    ? 'Add products to the catalog before raising a purchase order.'
-                    : 'Try a different search.'
-                }
+                description={debouncedSearch === '' ? emptyDescription : 'Try a different search.'}
               />
             }
           />

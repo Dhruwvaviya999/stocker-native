@@ -33,6 +33,7 @@ import {
   fetchLowStock,
   fetchMovements,
   fetchPositionMovements,
+  fetchTransfer,
   fetchTransfers,
   fetchVariantPositions,
   stockAdjust,
@@ -40,12 +41,14 @@ import {
   stockOut,
   stockReturn,
   stockTransfer,
+  stockTransferBatch,
   updateReorderSettings,
   type LowStockQuery,
   type Page,
   type ReorderSettingsInput,
   type StockAdjustmentInput,
   type StockMoveInput,
+  type StockTransferBatchInput,
   type StockTransferInput,
 } from './api';
 import { createIdempotencyKey } from './idempotency';
@@ -274,6 +277,17 @@ export function useTransferList(variantId: string | null): TransferListResult {
     total: query.data?.pages[0]?.meta.total ?? 0,
     query: query as UseInfiniteQueryResult<unknown, Error>,
   };
+}
+
+/** One transfer record, with every line. */
+export function useTransfer(transferId: string | undefined): UseQueryResult<StockTransfer, Error> {
+  const companyId = useActiveCompanyId();
+
+  return useQuery({
+    queryKey: inventoryKeys.transfer(companyId ?? 'none', transferId ?? 'none'),
+    queryFn: ({ signal }) => fetchTransfer(transferId ?? '', { signal }),
+    enabled: companyId !== null && transferId !== undefined && transferId !== '',
+  });
 }
 
 export function useInventoryDetail(
@@ -509,4 +523,56 @@ export function useStockAdjust(): InventoryMutationResult<StockAdjustmentInput> 
 
 export function useStockTransfer(): InventoryMutationResult<StockTransferInput> {
   return useStockMutation(stockTransfer);
+}
+
+/**
+ * Several variants as one transfer. Invalidates what any stock operation does;
+ * every line's variant is in the result's movements, so all their positions
+ * refresh.
+ */
+export function useStockTransferBatch(): InventoryMutationResult<StockTransferBatchInput> {
+  const client = useQueryClient();
+  const companyId = useActiveCompanyId() ?? 'none';
+
+  return withErrorMessage(
+    useMutation<StockMutationResult, Error, StockTransferBatchInput>({
+      mutationFn: stockTransferBatch,
+      onSuccess: (result, variables) => {
+        // Started, not awaited. The transfer is recorded the moment this
+        // answer arrives; waiting on every list's refetch would hold the
+        // person on a finished form for as long as the slowest one took.
+        void invalidateAfterMutation(client, companyId, result, variables.lines[0]?.variant ?? '');
+
+        // The record the server just returned IS the confirmation, so the
+        // detail screen opens on it instead of asking again. Seeded AFTER the
+        // invalidation has started: the key sits under the movements subtree,
+        // and seeding first would mark it stale and refetch it at once.
+        if (result.transfer !== undefined && result.transfer !== null) {
+          client.setQueryData(inventoryKeys.transfer(companyId, result.transfer.id), result.transfer);
+        }
+      },
+      /*
+       * Two refusals mean this device's figures are behind. A short line was
+       * refused against stock the availability beside each line no longer
+       * shows. A reused key means an earlier attempt from this form WAS
+       * recorded, so stock moved and the transfers list has a new entry that
+       * nothing here has fetched. Fire and forget, like the success path.
+       */
+      onError: (error, variables) => {
+        const code = normalizeError(error).code;
+        if (code !== 'INSUFFICIENT_STOCK' && code !== 'IDEMPOTENCY_KEY_REUSED') return;
+
+        for (const line of variables.lines) {
+          void client.invalidateQueries({
+            queryKey: inventoryKeys.positions(companyId, line.variant),
+          });
+        }
+        if (code === 'IDEMPOTENCY_KEY_REUSED') {
+          void client.invalidateQueries({ queryKey: inventoryKeys.movements(companyId) });
+        }
+      },
+      // No automatic retry, for the reason given on `useStockMutation`.
+      retry: false,
+    }),
+  );
 }

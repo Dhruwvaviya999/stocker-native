@@ -103,9 +103,10 @@ export class InventoryMovement {
   /**
    * The document that raised this movement, when one did.
    *
-   * Absent for a manual operation — and that absence is meaningful, because it
-   * is what distinguishes stock a person keyed in from stock a purchase receipt
-   * or a sale generated. Phase 6 and 7 populate these; nothing in Phase 5 does.
+   * PURCHASE_ORDER or SALE is what distinguishes stock a purchase receipt or a
+   * sale generated from stock a person keyed in. Hand-driven work carries no
+   * reference, except a transfer: its legs carry TRANSFER and point at their
+   * transfer record.
    */
   @Prop({ type: String, enum: Object.values(MovementReferenceType) })
   referenceType?: MovementReferenceType;

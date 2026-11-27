@@ -322,3 +322,24 @@ export async function stockTransfer(input: StockTransferInput): Promise<StockMut
   const payload: unknown = await apiPost(`${INVENTORY_BASE}/transfers`, input);
   return stockMutationResultSchema.parse(payload);
 }
+
+/** Several variants, one transfer, one number. All lines land or none do. */
+export interface StockTransferBatchInput {
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  lines: { variant: string; quantity: number }[];
+  reason?: string;
+  idempotencyKey: string;
+}
+
+export async function stockTransferBatch(
+  input: StockTransferBatchInput,
+): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/transfers/batch`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+export async function fetchTransfer(id: string, options?: RequestOptions): Promise<StockTransfer> {
+  const payload: unknown = await apiGet(`${INVENTORY_BASE}/transfers/${id}`, options);
+  return stockTransferSchema.parse(payload);
+}

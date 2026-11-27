@@ -1,5 +1,8 @@
 import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsBoolean,
   IsEnum,
   IsIn,
@@ -14,6 +17,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 import { PageQueryDto } from '@/common/dto/pagination-query.dto';
@@ -29,6 +33,7 @@ import {
   MOVEMENT_REASON_MAX_LENGTH,
 } from '../schemas/inventory-movement.schema';
 import { MAX_INVENTORY_QUANTITY } from '../schemas/inventory.schema';
+import { MAX_TRANSFER_LINES } from '../schemas/stock-transfer.schema';
 import { MAX_REORDER_VALUE } from '../stock-state';
 
 const MAX_SEARCH_LENGTH = 120;
@@ -49,25 +54,38 @@ const IDEMPOTENCY_KEY_MESSAGE =
  *   rcpt_  purchase receipts   (Phase 6)
  *   sof_   sale fulfilments    (Phase 7)
  *   sor_   sale returns        (Phase 7)
+ *   trf_   multi-line transfer legs
  *
  * Expressed as a NEGATIVE lookahead so the validator passes everything except
  * the reserved shapes, and listed explicitly rather than as a general rule, so
  * adding a namespace is a visible edit here.
  */
-const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_|sof_|sor_)/i;
+const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_|sof_|sor_|trf_)/i;
 
 const RESERVED_KEY_MESSAGE =
-  'Idempotency keys beginning with "rcpt_", "sof_" or "sor_" are reserved for ' +
-  'purchase receipts and sales. Use a different key.';
+  'Idempotency keys beginning with "rcpt_", "sof_", "sor_" or "trf_" are reserved for ' +
+  'purchase receipts, sales and transfers. Use a different key.';
 
 function trimmed({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
 
 function optionalText({ value }: TransformFnParams): unknown {
+  // An explicit null means "no text", exactly like leaving the field out.
+  // Passed through, `@IsOptional` would wave it past `@IsString`, and it would
+  // be stored and published as `"reason": null` — a value no client expects.
+  if (value === null) return undefined;
   if (typeof value !== 'string') return value;
   const trimmedValue = value.trim();
   return trimmedValue === '' ? undefined : trimmedValue;
+}
+
+/**
+ * One spelling for an ObjectId's hex, which is case-insensitive: `ABC…` and
+ * `abc…` name the same document. Non-strings pass through for the validator.
+ */
+function lowerCased({ value }: TransformFnParams): unknown {
+  return typeof value === 'string' ? value.toLowerCase() : value;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -87,6 +105,22 @@ function optionalText({ value }: TransformFnParams): unknown {
  * count while an adjustment takes a target, and folding them together would
  * mean one field with two meanings.
  */
+/**
+ * The client's idempotency key, validated identically wherever one is accepted.
+ * See `StockOperationDto.idempotencyKey` for why it is required.
+ */
+function IdempotencyKeyField(): PropertyDecorator {
+  return function apply(target: object, key: string | symbol): void {
+    Transform(trimmed)(target, key);
+    IsString()(target, key);
+    IsNotEmpty()(target, key);
+    MinLength(IDEMPOTENCY_KEY_MIN_LENGTH)(target, key);
+    MaxLength(IDEMPOTENCY_KEY_MAX_LENGTH)(target, key);
+    Matches(IDEMPOTENCY_KEY_PATTERN, { message: IDEMPOTENCY_KEY_MESSAGE })(target, key);
+    Matches(RESERVED_KEY_PREFIX_PATTERN, { message: RESERVED_KEY_MESSAGE })(target, key);
+  };
+}
+
 export abstract class StockOperationDto {
   /**
    * The variant being moved. Re-read scoped to the caller's company before
@@ -106,15 +140,7 @@ export abstract class StockOperationDto {
    * Long enough to hold a ULID or a UUID, and pattern-checked so it can be part
    * of an index key without escaping.
    */
-  @Transform(trimmed)
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(IDEMPOTENCY_KEY_MIN_LENGTH)
-  @MaxLength(IDEMPOTENCY_KEY_MAX_LENGTH)
-  @Matches(IDEMPOTENCY_KEY_PATTERN, { message: IDEMPOTENCY_KEY_MESSAGE })
-  @Matches(RESERVED_KEY_PREFIX_PATTERN, {
-    message: RESERVED_KEY_MESSAGE,
-  })
+  @IdempotencyKeyField()
   idempotencyKey: string;
 }
 
@@ -255,6 +281,52 @@ export class StockTransferDto extends StockOperationDto {
 
   @OptionalReason()
   reason?: string;
+}
+
+export class StockTransferLineDto {
+  /**
+   * Re-read scoped to the caller's company, like every other variant id.
+   *
+   * Lower-cased first, so the "each variant once" check and the fingerprint
+   * see one spelling: the same id sent once in each letter case would
+   * otherwise pass as two lines and move that variant twice.
+   */
+  @Transform(lowerCased)
+  @IsMongoId()
+  variant: string;
+
+  @PositiveQuantity()
+  quantity: number;
+}
+
+/**
+ * Several variants moved between the same two locations as ONE transfer, under
+ * one number: `POST /inventory/transfers/batch`. All lines land or none do.
+ * Each variant may appear once — two lines for one variant is a typing slip,
+ * not a request.
+ */
+export class StockTransferBatchDto {
+  @IsEnum(InventoryLocation)
+  fromLocation: InventoryLocation;
+
+  /** Must differ from `fromLocation`; checked in the service, as for one line. */
+  @IsEnum(InventoryLocation)
+  toLocation: InventoryLocation;
+
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Add at least one item to transfer.' })
+  @ArrayMaxSize(MAX_TRANSFER_LINES, {
+    message: `A transfer can hold at most ${String(MAX_TRANSFER_LINES)} items.`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => StockTransferLineDto)
+  lines: StockTransferLineDto[];
+
+  @OptionalReason()
+  reason?: string;
+
+  @IdempotencyKeyField()
+  idempotencyKey: string;
 }
 
 /* -------------------------------------------------------------------------- */

@@ -26,6 +26,7 @@ import {
   StockInDto,
   StockOutDto,
   StockReturnDto,
+  StockTransferBatchDto,
   StockTransferDto,
   TransferQueryDto,
 } from './dto/inventory-request.dto';
@@ -266,6 +267,23 @@ export class InventoryController {
     @Body() dto: StockTransferDto,
   ): Promise<StockTransferResult> {
     return this.queries.projectTransferOutcome(await this.writes.transferStock(company, user, dto));
+  }
+
+  /**
+   * Several variants between the same two locations as ONE transfer under one
+   * number. All lines land or none do; a short line is reported with its index.
+   */
+  @RequirePermissions('inventory:transfer')
+  @Post('transfers/batch')
+  @HttpCode(HttpStatus.OK)
+  async transferBatch(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockTransferBatchDto,
+  ): Promise<StockTransferResult> {
+    return this.queries.projectTransferOutcome(
+      await this.writes.transferStockBatch(company, user, dto),
+    );
   }
 
   @RequirePermissions('inventory:return')

@@ -437,9 +437,12 @@ three days of trading to a trend.
 Four sources, merged newest-first: **fulfilled sales**, **returned sales**,
 **purchase receipts**, and **manual inventory movements**.
 
-"Manual" means a ledger entry with **no `referenceType`** — precisely how the
-engine marks a movement no document raised. Fulfilling a three-line sale writes
-three `SALE` movements; including them would show one sale four times.
+"Manual" means a ledger entry **no purchase or sale raised**: `referenceType`
+absent or `TRANSFER`. A movement a purchase or a sale caused carries
+`PURCHASE_ORDER` or `SALE` and is left out; hand-driven work carries no
+reference, except transfers, whose legs carry their transfer record
+(`TRANSFER`) and have no feed source of their own. Fulfilling a three-line sale
+writes three `SALE` movements; including them would show one sale four times.
 
 A second clause is easy to miss: **`type: { $ne: TRANSFER_IN }`**. One transfer
 writes two ledger entries, and both are manual, so both survive the first clause.

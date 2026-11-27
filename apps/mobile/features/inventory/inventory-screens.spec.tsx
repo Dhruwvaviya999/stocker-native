@@ -10,18 +10,23 @@
  * Those are the difference between a retry and a second stock movement.
  */
 
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import InventoryDetailScreen from '@/app/(app)/inventory/[id]';
 import MovementHistoryScreen from '@/app/(app)/inventory/movements';
 import StockOperationScreen from '@/app/(app)/inventory/operation';
 import TransfersScreen from '@/app/(app)/inventory/transfers';
+import TransferDetailScreen from '@/app/(app)/inventory/transfers/[id]';
+import NewTransferScreen from '@/app/(app)/inventory/transfers/new';
 import InventoryScreen from '@/app/(app)/(tabs)/inventory';
 import { ApiError } from '@/lib/api';
+import { inventoryKeys } from '@/lib/query';
 import { useAuthStore } from '@/store/auth-store';
 import { useCompanyStore } from '@/store/company-store';
 import { renderWithProviders } from '@/test-utils';
 
+import { formatMovementTime } from './movement-display';
 import type {
   Inventory,
   InventoryDetail,
@@ -32,15 +37,19 @@ import type {
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockDismissTo = jest.fn();
 const mockBack = jest.fn();
 let mockParams: Record<string, string> = {};
+/** False for a screen opened straight from a link, with nothing behind it. */
+let mockCanGoBack = true;
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({
     push: mockPush,
     replace: mockReplace,
+    dismissTo: mockDismissTo,
     back: mockBack,
-    canGoBack: () => true,
+    canGoBack: () => mockCanGoBack,
   }),
   useLocalSearchParams: () => mockParams,
 }));
@@ -55,8 +64,58 @@ jest.mock('@/features/inventory/api', () => ({
   stockReturn: jest.fn(),
   stockAdjust: jest.fn(),
   stockTransfer: jest.fn(),
+  stockTransferBatch: jest.fn(),
   fetchTransfers: jest.fn(),
+  fetchTransfer: jest.fn(),
 }));
+
+/** The wording the transfer form last handed the shared picker. */
+let mockPickerWording: { addedLabel?: string; emptyDescription?: string } = {};
+
+/*
+ * The real picker searches the catalog; here it offers two fixed variants, so
+ * the transfer form is exercised without standing up the catalog too. It keeps
+ * the wording it was given, which the real one shows on an added variant and
+ * on an empty catalog.
+ */
+jest.mock('@/features/purchasing', () => {
+  const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
+  const picks = [
+    { variantId: 'var-1', sku: 'AIR-1024-9-BLACK', articleNo: 'AIR-1024', articleName: 'Nike Air Max', size: '9', color: 'Black', sizeType: 'BIG', purchasePricePaise: 300000 },
+    { variantId: 'var-2', sku: 'AIR-1024-10-BLACK', articleNo: 'AIR-1024', articleName: 'Nike Air Max', size: '10', color: 'Black', sizeType: 'BIG', purchasePricePaise: 300000 },
+  ];
+  return {
+    VariantPicker: ({
+      visible,
+      onPick,
+      excludeVariantIds = [],
+      addedLabel,
+      emptyDescription,
+    }: {
+      visible: boolean;
+      onPick: (picked: unknown) => void;
+      excludeVariantIds?: readonly string[];
+      addedLabel?: string;
+      emptyDescription?: string;
+    }) => {
+      mockPickerWording = { addedLabel, emptyDescription };
+      return visible
+        ? picks
+            .filter((pick) => !excludeVariantIds.includes(pick.variantId))
+            .map((pick) => (
+              <Pressable
+                key={pick.variantId}
+                accessibilityRole="button"
+                accessibilityLabel={`Pick ${pick.variantId}`}
+                onPress={() => onPick(pick)}
+              >
+                <Text>{pick.sku}</Text>
+              </Pressable>
+            ))
+        : null;
+    },
+  };
+});
 
 /**
  * Named explicitly rather than keyed by an open `string`, so
@@ -73,7 +132,9 @@ type InventoryApiMocks = Record<
   | 'stockReturn'
   | 'stockAdjust'
   | 'stockTransfer'
-  | 'fetchTransfers',
+  | 'stockTransferBatch'
+  | 'fetchTransfers'
+  | 'fetchTransfer',
   jest.Mock
 >;
 
@@ -190,8 +251,11 @@ const MANAGER = [...STAFF, 'inventory:adjust', 'inventory:transfer', 'inventory:
 beforeEach(() => {
   mockPush.mockClear();
   mockReplace.mockClear();
+  mockDismissTo.mockClear();
   mockBack.mockClear();
   mockParams = {};
+  mockCanGoBack = true;
+  mockPickerWording = {};
   useCompanyStore.setState({
     companies: [],
     activeCompanyId: null,
@@ -323,14 +387,15 @@ describe('InventoryScreen', () => {
     expect(screen.queryByLabelText('Transfers')).toBeNull();
   });
 
-  it('opens the transfers list for someone who may read the history', async () => {
+  it('leaves transfers to the movement history, even for someone who may read it', async () => {
+    // A fourth header icon squeezed the large title on a narrow phone. The
+    // transfers list opens from the movement history instead.
     signedIn(STAFF);
     await renderWithProviders(<InventoryScreen />);
     await screen.findByText('Nike Air Max');
 
-    await fireEvent.press(screen.getByLabelText('Transfers'));
-
-    expect(mockPush).toHaveBeenCalledWith('/inventory/transfers');
+    expect(screen.getByLabelText('Movement history')).toBeTruthy();
+    expect(screen.queryByLabelText('Transfers')).toBeNull();
   });
 
   it('shows an error state the user can retry from', async () => {
@@ -859,6 +924,18 @@ describe('MovementHistoryScreen', () => {
     expect(screen.queryByLabelText('Edit')).toBeNull();
     expect(screen.queryByLabelText('Delete')).toBeNull();
   });
+
+  it('opens the numbered transfers from its header', async () => {
+    // Where the transfers list lives: a transfer is its TRANSFER movements
+    // under one number, and both screens need the history permission.
+    signedIn(STAFF);
+    await renderWithProviders(<MovementHistoryScreen />);
+    await screen.findByText('Shop · 0 → 20');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfers' }));
+
+    expect(mockPush).toHaveBeenCalledWith('/inventory/transfers');
+  });
 });
 
 /* ========================================================================== */
@@ -871,13 +948,30 @@ function transferRecord(overrides: Partial<StockTransfer> = {}): StockTransfer {
     transferNumber: 'TR-2026-000012',
     fromLocation: 'GODOWN',
     toLocation: 'SHOP',
-    quantity: 6,
+    lines: [{ quantity: 6, product: PRODUCT }],
+    totalQuantity: 6,
     reason: 'Weekend display',
     transferredBy: { id: 'user-1', name: 'Ada Lovelace' },
     createdAt: '2026-11-27T09:00:00.000Z',
-    product: PRODUCT,
     ...overrides,
   };
+}
+
+/**
+ * A client that keeps what it caches.
+ *
+ * The default test client collects an unobserved entry at once, which is right
+ * for speed but erases what a test needs to inspect after the screen that
+ * wrote it has moved on. `Infinity` schedules no collection timer at all, so it
+ * does not keep the Jest worker alive either.
+ */
+function keepingQueryClient(): QueryClient {
+  return new QueryClient({
+    defaultOptions: {
+      queries: { retry: false, gcTime: Infinity, staleTime: 0 },
+      mutations: { retry: false, gcTime: 0 },
+    },
+  });
 }
 
 describe('TransfersScreen', () => {
@@ -892,7 +986,11 @@ describe('TransfersScreen', () => {
           transferNumber: 'TR-2026-000011',
           fromLocation: 'SHOP',
           toLocation: 'GODOWN',
-          quantity: 2,
+          lines: [
+            { quantity: 1, product: PRODUCT },
+            { quantity: 1, product: { ...PRODUCT, variantId: 'var-2', size: '10' } },
+          ],
+          totalQuantity: 2,
           reason: '',
         }),
       ],
@@ -904,7 +1002,9 @@ describe('TransfersScreen', () => {
     expect(await screen.findByText('TR-2026-000012')).toBeTruthy();
     expect(screen.getByText('TR-2026-000011')).toBeTruthy();
     expect(screen.getByText('Godown → Shop')).toBeTruthy();
-    expect(screen.getByText('Shop → Godown')).toBeTruthy();
+    // A multi-item transfer names its items and says how many.
+    expect(screen.getByText('Shop → Godown · 2 items')).toBeTruthy();
+    expect(screen.getByText(/Nike Air Max · 10 · Black · BIG × 1/)).toBeTruthy();
     expect(screen.getByText('Weekend display')).toBeTruthy();
     expect(screen.getByText('2 recorded')).toBeTruthy();
     expect(api.fetchTransfers).toHaveBeenCalledWith(
@@ -930,7 +1030,10 @@ describe('TransfersScreen', () => {
     );
   });
 
-  it('says so when there are none yet', async () => {
+  it('says no NUMBERED transfers yet, and points at the history for earlier ones', async () => {
+    // Moves made before transfers were numbered are only in the ledger. "No
+    // transfers yet" would tell a company that has moved stock for months that
+    // it never has.
     signedIn(STAFF);
     mockParams = {};
     api.fetchTransfers.mockResolvedValue({
@@ -940,6 +1043,516 @@ describe('TransfersScreen', () => {
 
     await renderWithProviders(<TransfersScreen />);
 
-    expect(await screen.findByText('No transfers yet')).toBeTruthy();
+    expect(await screen.findByText('No numbered transfers yet')).toBeTruthy();
+    expect(
+      screen.getByText(
+        'Transfers now get a number and are listed here. Earlier transfers are in Movement history.',
+      ),
+    ).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Movement history' }));
+
+    // Back to the history below, not a second copy stacked on top.
+    expect(mockDismissTo).toHaveBeenCalledWith('/inventory/movements');
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it('reads each row out with what moved, which way, who and when', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    api.fetchTransfers.mockResolvedValue({
+      items: [transferRecord()],
+      meta: { page: 1, limit: 25, total: 1, totalPages: 1, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+
+    const row = await screen.findByLabelText(/^Transfer TR-2026-000012/);
+    expect(row.props.accessibilityLabel).toBe(
+      'Transfer TR-2026-000012, 6 units, Nike Air Max · 9 · Black · BIG, ' +
+        `from Godown to Shop, by Ada Lovelace, ${formatMovementTime('2026-11-27T09:00:00.000Z')}`,
+    );
+  });
+
+  it('goes to the Inventory tab when opened from a link, with nothing to go back to', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    mockCanGoBack = false;
+    api.fetchTransfers.mockResolvedValue({
+      items: [transferRecord()],
+      meta: { page: 1, limit: 25, total: 1, totalPages: 1, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+    await screen.findByText('TR-2026-000012');
+
+    await fireEvent.press(screen.getByLabelText('Go back'));
+
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith('/inventory');
+  });
+});
+
+describe('TransfersScreen actions', () => {
+  it('opens a transfer from its row', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    api.fetchTransfers.mockResolvedValue({
+      items: [transferRecord()],
+      meta: { page: 1, limit: 25, total: 1, totalPages: 1, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+    await fireEvent.press(await screen.findByLabelText(/^Transfer TR-2026-000012/));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/transfers/[id]',
+      params: { id: 'tr-1' },
+    });
+  });
+
+  it('offers a new transfer only to someone who may transfer', async () => {
+    signedIn(STAFF);
+    mockParams = {};
+    api.fetchTransfers.mockResolvedValue({
+      items: [],
+      meta: { page: 1, limit: 25, total: 0, totalPages: 0, hasMore: false },
+    });
+
+    await renderWithProviders(<TransfersScreen />);
+    await screen.findByText('No numbered transfers yet');
+    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+  });
+});
+
+describe('TransferDetailScreen', () => {
+  it('shows the number, the total and every line', async () => {
+    signedIn(STAFF);
+    mockParams = { id: 'tr-1' };
+    api.fetchTransfer.mockResolvedValue(
+      transferRecord({
+        lines: [
+          { quantity: 4, product: PRODUCT },
+          { quantity: 2, product: { ...PRODUCT, variantId: 'var-2', size: '10' } },
+        ],
+        totalQuantity: 6,
+      }),
+    );
+
+    await renderWithProviders(<TransferDetailScreen />);
+
+    expect(await screen.findByText('TR-2026-000012')).toBeTruthy();
+    expect(screen.getByText('6 units')).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 4')).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max · 10 · Black · BIG, 2')).toBeTruthy();
+  });
+
+  it('keeps showing the record when a later refresh of it fails', async () => {
+    // A transfer is never edited, so a record on hand is still exactly what
+    // was recorded. Swapping it for an error because a refresh failed would
+    // take away the number somebody may be reading out.
+    signedIn(STAFF);
+    mockParams = { id: 'tr-1' };
+    const queryClient = keepingQueryClient();
+    const key = inventoryKeys.transfer('company-a', 'tr-1');
+
+    // Seen once...
+    api.fetchTransfer.mockResolvedValueOnce(transferRecord());
+    const first = await renderWithProviders(<TransferDetailScreen />, { queryClient });
+    await screen.findByText('TR-2026-000012');
+    await first.unmount();
+
+    // ...and the next refresh of it failed.
+    api.fetchTransfer.mockRejectedValue(
+      new ApiError('x', { code: 'INTERNAL_SERVER_ERROR', status: 500 }),
+    );
+    await act(async () => {
+      await queryClient.refetchQueries({ queryKey: key });
+    });
+    expect(api.fetchTransfer).toHaveBeenCalledTimes(2);
+    expect(queryClient.getQueryState(key)?.status).toBe('error');
+
+    // Opened again: the record, not the error. Asserted on the FIRST render,
+    // which is when the query already reports that failure.
+    await renderWithProviders(<TransferDetailScreen />, { queryClient });
+
+    expect(screen.getByText('TR-2026-000012')).toBeTruthy();
+    expect(screen.getByText('6 units')).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this transfer")).toBeNull();
+  });
+
+  it('shows the error only when there is no record to show', async () => {
+    signedIn(STAFF);
+    mockParams = { id: 'tr-1' };
+    api.fetchTransfer.mockRejectedValue(
+      new ApiError('x', { code: 'INTERNAL_SERVER_ERROR', status: 500 }),
+    );
+
+    await renderWithProviders(<TransferDetailScreen />);
+
+    expect(await screen.findByText("Couldn't load this transfer")).toBeTruthy();
+  });
+});
+
+describe('NewTransferScreen', () => {
+  const twoLineResult = (): StockMutationResult => ({
+    inventory: [position({ location: 'GODOWN', quantity: 32 })],
+    movements: [],
+    replayed: false,
+    transfer: transferRecord({ id: 'tr-9', transferNumber: 'TR-2026-000013' }),
+  });
+
+  async function addBothItems(): Promise<void> {
+    await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Pick var-1' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Pick var-2' }));
+  }
+
+  beforeEach(() => {
+    mockParams = {};
+    api.fetchVariantPositions.mockResolvedValue([
+      position({ location: 'SHOP', quantity: 3 }),
+      position({ id: 'inv-godown', location: 'GODOWN', quantity: 36 }),
+    ]);
+  });
+
+  /*
+   * The form does not wait for the refreshes a submit starts, and the query
+   * layer delivers each result on a zero-delay timer, so the last one can land
+   * after a test has finished and React reports an update outside `act`. One
+   * more zero-delay timer, awaited inside `act`, fires after them.
+   */
+  afterEach(async () => {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
+
+  it('refuses someone who may not transfer', async () => {
+    signedIn(STAFF);
+
+    await renderWithProviders(<NewTransferScreen />);
+
+    expect(screen.getByText('Not available')).toBeTruthy();
+  });
+
+  it('moves several items as one transfer, then opens it', async () => {
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockResolvedValue(twoLineResult());
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+
+    // Availability at the source, per line, before anything is typed.
+    await waitFor(() => {
+      expect(screen.getAllByText('36 at Godown')).toHaveLength(2);
+    });
+
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '2');
+    expect(screen.getByText('6 units · 2 items · Godown → Shop')).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    await waitFor(() => {
+      expect(api.stockTransferBatch).toHaveBeenCalledTimes(1);
+    });
+    expect(api.stockTransferBatch.mock.calls[0]![0]).toEqual({
+      fromLocation: 'GODOWN',
+      toLocation: 'SHOP',
+      lines: [
+        { variant: 'var-1', quantity: 4 },
+        { variant: 'var-2', quantity: 2 },
+      ],
+      idempotencyKey: expect.any(String),
+    });
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/inventory/transfers/[id]',
+        params: { id: 'tr-9' },
+      });
+    });
+  });
+
+  it('sends the other direction when chosen', async () => {
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockResolvedValue(twoLineResult());
+
+    await renderWithProviders(<NewTransferScreen />);
+    await fireEvent.press(screen.getByRole('radio', { name: 'Shop → Godown' }));
+    await addBothItems();
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '1');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    await waitFor(() => {
+      expect(api.stockTransferBatch).toHaveBeenCalledTimes(1);
+    });
+    expect(api.stockTransferBatch.mock.calls[0]![0]).toMatchObject({
+      fromLocation: 'SHOP',
+      toLocation: 'GODOWN',
+    });
+  });
+
+  it('sends nothing until every item has a quantity', async () => {
+    signedIn(MANAGER);
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    expect(screen.getByText('Enter a quantity of at least 1 for every item.')).toBeTruthy();
+    expect(api.stockTransferBatch).not.toHaveBeenCalled();
+  });
+
+  it('points at the short item when the server refuses', async () => {
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockRejectedValue(
+      new ApiError('Only 2 available at Godown.', {
+        code: 'INSUFFICIENT_STOCK',
+        status: 409,
+        details: [
+          {
+            field: 'quantity',
+            constraints: ['requested 5', 'available 2', 'location GODOWN', 'line 1', 'variant var-2'],
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '5');
+    await waitFor(() => {
+      expect(screen.getAllByText('36 at Godown')).toHaveLength(2);
+    });
+    api.fetchVariantPositions.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    expect(await screen.findByText('Only 2 at Godown. Lower this quantity.')).toBeTruthy();
+    // Named by size as well: both lines are Nike Air Max.
+    expect(
+      screen.getByText(
+        'Nike Air Max · 10 · Black · BIG: Only 2 units available at Godown. You asked for 5.',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Nothing was moved. Fix the item above and try again.')).toBeTruthy();
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    // The figures beside each line were what the server just refused against,
+    // so every line asks again.
+    await waitFor(() => {
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-2', expect.anything());
+    });
+  });
+
+  it('says it is safe to try again when the refusal names no item', async () => {
+    // Nothing above is marked, so "fix the item above" would send somebody
+    // looking for a mistake that is not there.
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockRejectedValue(
+      new ApiError('That variant is inactive.', { code: 'VARIANT_INACTIVE', status: 409 }),
+    );
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    expect(
+      await screen.findByText('That variant is inactive, so stock cannot be moved for it.'),
+    ).toBeTruthy();
+    expect(screen.getByText('Nothing was moved. You can safely try again.')).toBeTruthy();
+    expect(screen.queryByText(/Fix the item above/)).toBeNull();
+  });
+
+  it('names each line by its size too, so two sizes of one article never read alike', async () => {
+    signedIn(MANAGER);
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+
+    expect(screen.getByLabelText('Quantity for Nike Air Max · 9 · Black · BIG')).toBeTruthy();
+    expect(screen.getByLabelText('Quantity for Nike Air Max · 10 · Black · BIG')).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Remove Nike Air Max · 9 · Black · BIG' }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: 'Remove Nike Air Max · 10 · Black · BIG' }),
+    ).toBeTruthy();
+    // The visible label stays short; the name is already printed above it.
+    expect(screen.getAllByText('Quantity')).toHaveLength(2);
+  });
+
+  it("says it couldn't check a line's stock rather than checking forever", async () => {
+    signedIn(MANAGER);
+    api.fetchVariantPositions.mockRejectedValue(
+      new ApiError('x', { code: 'INTERNAL_SERVER_ERROR', status: 500 }),
+    );
+
+    await renderWithProviders(<NewTransferScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Pick var-1' }));
+
+    expect(await screen.findByText("Couldn't check Godown")).toBeTruthy();
+    expect(screen.queryByText('Checking Godown…')).toBeNull();
+  });
+
+  it('opens the recorded transfer at once, on the record the server returned', async () => {
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockResolvedValue(twoLineResult());
+    const queryClient = keepingQueryClient();
+
+    await renderWithProviders(<NewTransferScreen />, { queryClient });
+    await addBothItems();
+    await waitFor(() => {
+      expect(screen.getAllByText('36 at Godown')).toHaveLength(2);
+    });
+
+    // Every refresh the transfer sets off hangs from here. Waiting on them
+    // would hold the person on a form whose work is already done.
+    api.fetchVariantPositions.mockClear();
+    api.fetchVariantPositions.mockImplementation(() => new Promise(() => {}));
+
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/inventory/transfers/[id]',
+        params: { id: 'tr-9' },
+      });
+    });
+    // The refresh was started, just not waited on.
+    await waitFor(() => {
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
+    });
+
+    // The detail opens on the POST's own record: cached, and not marked stale
+    // by the invalidation that ran just before it.
+    const key = inventoryKeys.transfer('company-a', 'tr-9');
+    expect(queryClient.getQueryData(key)).toEqual(twoLineResult().transfer);
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
+  it('warns that an earlier attempt was recorded when the server says the key is spent', async () => {
+    // The first send timed out but committed. The person changed a quantity and
+    // sent again under the same key, which the server rightly refuses. "Nothing
+    // was moved" would be false: stock moved, once.
+    signedIn(MANAGER);
+    api.stockTransferBatch
+      .mockRejectedValueOnce(new ApiError('timed out', { code: 'TIMEOUT' }))
+      .mockRejectedValueOnce(
+        new ApiError('Idempotency key reuse', { code: 'IDEMPOTENCY_KEY_REUSED', status: 409 }),
+      )
+      .mockResolvedValueOnce(twoLineResult());
+
+    await renderWithProviders(<NewTransferScreen />);
+    await addBothItems();
+    const size9 = 'Quantity for Nike Air Max · 9 · Black · BIG';
+    const size10 = 'Quantity for Nike Air Max · 10 · Black · BIG';
+    await fireEvent.changeText(screen.getByLabelText(size9), '4');
+    await fireEvent.changeText(screen.getByLabelText(size10), '2');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+    expect(await screen.findByText("Couldn't confirm the transfer")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText(size10), '3');
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    expect(
+      await screen.findByText(/already recorded before the connection dropped/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Nothing was moved/)).toBeNull();
+
+    const keys = (): string[] =>
+      api.stockTransferBatch.mock.calls.map(
+        (call) => (call[0] as { idempotencyKey: string }).idempotencyKey,
+      );
+    expect(keys()[1]).toBe(keys()[0]);
+
+    // An edit does not undo the earlier transfer, so it does not clear the warning.
+    await fireEvent.changeText(screen.getByLabelText(size10), '2');
+    expect(screen.getByText(/already recorded before the connection dropped/)).toBeTruthy();
+
+    // Checked, and a second transfer really is wanted: it goes under its own key.
+    await fireEvent.press(screen.getByRole('button', { name: 'Send as a new transfer' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/already recorded/)).toBeNull();
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    await waitFor(() => {
+      expect(api.stockTransferBatch).toHaveBeenCalledTimes(3);
+    });
+    expect(keys()[2]).not.toBe(keys()[1]);
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/inventory/transfers/[id]',
+        params: { id: 'tr-9' },
+      });
+    });
+  });
+
+  it('opens the transfers list from that warning, and refreshes what it shows', async () => {
+    signedIn(MANAGER);
+    api.stockTransferBatch.mockRejectedValue(
+      new ApiError('Idempotency key reuse', { code: 'IDEMPOTENCY_KEY_REUSED', status: 409 }),
+    );
+    const queryClient = keepingQueryClient();
+    // A list fetched before the earlier attempt landed, and so missing it.
+    const listKey = inventoryKeys.transfers('company-a', { variantId: null });
+    queryClient.setQueryData(listKey, { pages: [], pageParams: [] });
+
+    await renderWithProviders(<NewTransferScreen />, { queryClient });
+    await addBothItems();
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[0]!, '4');
+    await fireEvent.changeText(screen.getAllByLabelText(/^Quantity for/)[1]!, '2');
+    await waitFor(() => {
+      expect(screen.getAllByText('36 at Godown')).toHaveLength(2);
+    });
+    api.fetchVariantPositions.mockClear();
+    await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Open transfers' }));
+    expect(mockDismissTo).toHaveBeenCalledWith('/inventory/transfers');
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    // Stock moved and a transfer was numbered without this device hearing of
+    // it: the list is refetched when it opens, and both lines ask again.
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    await waitFor(() => {
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-1', expect.anything());
+      expect(api.fetchVariantPositions).toHaveBeenCalledWith('var-2', expect.anything());
+    });
+  });
+
+  it('borrows the purchasing picker with transfer wording', async () => {
+    // Not "On order", and no talk of purchase orders on an empty catalog.
+    signedIn(MANAGER);
+
+    await renderWithProviders(<NewTransferScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
+
+    expect(mockPickerWording).toEqual({
+      addedLabel: 'Added',
+      emptyDescription: 'Add products to the catalog before moving stock.',
+    });
+  });
+
+  it('goes to the transfers list when opened from a link, with nothing to go back to', async () => {
+    signedIn(MANAGER);
+    mockCanGoBack = false;
+
+    await renderWithProviders(<NewTransferScreen />);
+    await fireEvent.press(screen.getByLabelText('Go back'));
+
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockReplace).toHaveBeenCalledWith('/inventory/transfers');
   });
 });

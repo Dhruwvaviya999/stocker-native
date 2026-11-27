@@ -413,7 +413,8 @@ export class InventoryQueryService {
   ): Promise<PaginatedResult<StockTransferView>> {
     const filter: Record<string, unknown> = { company: new Types.ObjectId(context.id) };
     if (query.variant !== undefined && Types.ObjectId.isValid(query.variant)) {
-      filter['variant'] = new Types.ObjectId(query.variant);
+      // Any transfer with a line for this variant.
+      filter['lines.variant'] = new Types.ObjectId(query.variant);
     }
     const scopedFilter = filter as QueryFilter<StockTransferDocument>;
 
@@ -467,15 +468,11 @@ export class InventoryQueryService {
     transfers: readonly StockTransferDocument[],
   ): Promise<StockTransferView[]> {
     const [catalog, actors] = await Promise.all([
-      this.loadCatalog(transfers.map((transfer) => transfer.variant)),
+      this.loadCatalog(transfers.flatMap((transfer) => transfer.lines.map((line) => line.variant))),
       this.loadActors(transfers.map((transfer) => transfer.transferredBy)),
     ]);
     return transfers.map((transfer) =>
-      toTransferView(
-        transfer,
-        catalog.get(transfer.variant.toString()),
-        actors.get(transfer.transferredBy.toString()),
-      ),
+      toTransferView(transfer, catalog, actors.get(transfer.transferredBy.toString())),
     );
   }
 

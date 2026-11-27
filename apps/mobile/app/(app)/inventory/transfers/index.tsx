@@ -12,6 +12,7 @@ import {
   StaleNotice,
 } from '@/components/feedback';
 import { Header } from '@/components/layout';
+import { Button } from '@/components/ui';
 import {
   getStockErrorMessage,
   TransferRecordRow,
@@ -19,13 +20,15 @@ import {
   type StockTransfer,
 } from '@/features/inventory';
 import { useReliableQuery } from '@/lib/query';
+import { useHasPermission } from '@/store/company-store';
 
 /**
  * Transfer records, newest first: `TR-2026-000012 · 6 · Godown → Shop`.
  *
- * Read-only, like the ledger it summarises. Optionally scoped to one variant via
- * `?variantId=`. Transfers made before records existed are not listed here;
- * they are still in the movement history.
+ * Read-only, like the ledger it summarises; a row opens the transfer with all
+ * its lines. Optionally scoped to one variant via `?variantId=`. Transfers made
+ * before records existed are not listed here; they are still in the movement
+ * history. Someone who may transfer starts a new multi-item transfer from here.
  */
 export default function TransfersScreen() {
   const router = useRouter();
@@ -35,6 +38,7 @@ export default function TransfersScreen() {
   const variantId =
     params.variantId !== undefined && params.variantId !== '' ? params.variantId : null;
   const { transfers, total, query } = useTransferList(variantId);
+  const canTransfer = useHasPermission('inventory:transfer');
 
   const reliability = useReliableQuery({
     refetch: query.refetch,
@@ -42,11 +46,27 @@ export default function TransfersScreen() {
     hasData: transfers.length > 0,
   });
 
+  const goBack = (): void => {
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+    // A deep link straight into this screen has nothing to go back to.
+    router.replace('/inventory');
+  };
+
+  const openTransfer = useCallback(
+    (transfer: StockTransfer) => {
+      router.push({ pathname: '/inventory/transfers/[id]', params: { id: transfer.id } });
+    },
+    [router],
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: StockTransfer }) => (
-      <TransferRecordRow transfer={item} hideProduct={variantId !== null} />
+      <TransferRecordRow transfer={item} onPress={openTransfer} />
     ),
-    [variantId],
+    [openTransfer],
   );
   const keyExtractor = useCallback((item: StockTransfer) => item.id, []);
 
@@ -66,7 +86,18 @@ export default function TransfersScreen() {
               ? `${String(total)} recorded${variantId === null ? '' : ' for this item'}`
               : undefined
           }
-          onBack={() => router.back()}
+          onBack={goBack}
+          right={
+            canTransfer ? (
+              <Button
+                label="New"
+                size="sm"
+                leftIcon="add"
+                onPress={() => router.push('/inventory/transfers/new')}
+                accessibilityHint="Starts a transfer of several items"
+              />
+            ) : undefined
+          }
         />
       </View>
 
@@ -114,10 +145,17 @@ export default function TransfersScreen() {
             transfers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
           }
           ListEmptyComponent={
+            // Not "no transfers": a company that moved stock before transfers
+            // were numbered has those moves in the ledger, not here.
             <EmptyState
               icon="swap-horizontal"
-              title="No transfers yet"
-              description="Every move between the shop and the godown gets a number and is listed here."
+              title="No numbered transfers yet"
+              description="Transfers now get a number and are listed here. Earlier transfers are in Movement history."
+              actionLabel="Movement history"
+              // `dismissTo`, not `push`: Transfers is opened from Movement
+              // history, so this returns to it instead of stacking a second
+              // copy; from a link, with nothing below, it replaces this screen.
+              onAction={() => router.dismissTo('/inventory/movements')}
             />
           }
           ListFooterComponent={

@@ -189,21 +189,26 @@ export const inventoryDetailSchema = z.object({
  * applied — `movements` are the original entries. The confirmation screen says
  * so out loud rather than reporting a second success for one action.
  */
+export const stockTransferLineSchema = z.object({
+  quantity: z.number().int().positive(),
+  product: inventoryProductSchema.nullable(),
+});
+
 /**
  * A transfer's record (`TR-2026-000012`): `GET /inventory/transfers` and the
- * `transfer` on a transfer's mutation result. Its two ledger legs carry
- * `referenceType: 'TRANSFER'` and this `id`.
+ * `transfer` on a transfer's mutation result. One line or many; every ledger
+ * leg carries `referenceType: 'TRANSFER'` and this `id`.
  */
 export const stockTransferSchema = z.object({
   id: z.string().min(1),
   transferNumber: z.string().min(1),
   fromLocation: inventoryLocationSchema,
   toLocation: inventoryLocationSchema,
-  quantity: z.number().int().positive(),
+  lines: z.array(stockTransferLineSchema).min(1),
+  totalQuantity: z.number().int().positive(),
   reason: z.string().optional(),
   transferredBy: movementActorSchema.nullable(),
   createdAt: z.string(),
-  product: inventoryProductSchema.nullable(),
 });
 
 export const stockMutationResultSchema = z.object({
@@ -224,6 +229,7 @@ export type Movement = z.infer<typeof movementSchema>;
 export type InventoryDetail = z.infer<typeof inventoryDetailSchema>;
 export type StockMutationResult = z.infer<typeof stockMutationResultSchema>;
 export type StockTransfer = z.infer<typeof stockTransferSchema>;
+export type StockTransferLine = z.infer<typeof stockTransferLineSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* List filters                                                               */

@@ -22,6 +22,7 @@ import type {
   StockInDto,
   StockOutDto,
   StockReturnDto,
+  StockTransferBatchDto,
   StockTransferDto,
 } from './dto/inventory-request.dto';
 import { InventoryLocation, INVENTORY_LOCATION_LABEL } from './enums/inventory-location.enum';
@@ -43,6 +44,7 @@ import {
   formatTransferNumber,
   STOCK_TRANSFER_SEQUENCE,
   StockTransfer,
+  transferLineKey,
   type StockTransferDocument,
 } from './schemas/stock-transfer.schema';
 import { NotificationType } from '@/modules/notifications/enums/notification-type.enum';
@@ -63,6 +65,8 @@ const VARIANT_NOT_FOUND_MESSAGE = 'Product variant not found.';
 const VARIANT_INACTIVE_MESSAGE =
   'This variant is inactive and cannot take new stock movements.';
 const SAME_LOCATION_MESSAGE = 'Choose two different locations for a transfer.';
+const DUPLICATE_TRANSFER_LINE_MESSAGE =
+  'Each item can appear only once in a transfer. Combine the quantities into one line.';
 const KEY_REUSED_MESSAGE =
   'This idempotency key was already used for a different operation. Use a new key.';
 const CAPACITY_MESSAGE = `A single stock position cannot exceed ${String(MAX_INVENTORY_QUANTITY)} units.`;
@@ -87,6 +91,23 @@ export interface StockOperationOutcome {
  */
 export interface StockTransferOutcome extends StockOperationOutcome {
   transfer: StockTransferDocument | null;
+}
+
+/** One transfer request, of one line or many, after validation. */
+interface TransferRequest {
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  lines: readonly { variant: string; quantity: number }[];
+  reason?: string | undefined;
+  idempotencyKey: string;
+  /**
+   * Whether a shortfall names its line (`line <index>`, `variant <id>`).
+   *
+   * Set by the ENDPOINT, not derived from the line count: the batch endpoint
+   * promises those constraints for every shortfall, a one-line batch included,
+   * while `POST /inventory/transfers` keeps the exact error shape it always had.
+   */
+  indexLines: boolean;
 }
 
 /**
@@ -670,6 +691,7 @@ export class InventoryWriteService {
     if (replay !== null) {
       return replay;
     }
+    await this.assertKeyNotSpentOnTransfer(context, dto.idempotencyKey);
 
     const variant = await this.resolveVariant(context, dto.variant);
     const company = new Types.ObjectId(context.id);
@@ -780,22 +802,83 @@ export class InventoryWriteService {
   }
 
   /**
-   * Moves stock between two locations.
+   * Moves ONE variant between two locations: `POST /inventory/transfers`.
    *
-   * FOUR WRITES THAT MUST ALL LAND: source down, destination up, and a ledger
-   * entry for each leg. This is the operation that makes a transaction
-   * non-negotiable — a source decremented without its destination credited is
-   * stock that has silently ceased to exist, and nothing would notice until
-   * somebody counted the shelf.
+   * A one-line transfer. The fingerprint is computed exactly as it always was,
+   * so a retry of a transfer made before transfer records existed still
+   * recognises its original movements.
    */
   async transferStock(
     context: CompanyContext,
     actor: AuthUser,
     dto: StockTransferDto,
   ): Promise<StockTransferOutcome> {
-    if (dto.fromLocation === dto.toLocation) {
+    const digest = fingerprint({
+      operation: 'transfer',
+      variant: dto.variant,
+      quantity: dto.quantity,
+      fromLocation: dto.fromLocation,
+      toLocation: dto.toLocation,
+    });
+
+    return this.transferLines(
+      context,
+      actor,
+      {
+        fromLocation: dto.fromLocation,
+        toLocation: dto.toLocation,
+        lines: [{ variant: dto.variant, quantity: dto.quantity }],
+        reason: dto.reason,
+        idempotencyKey: dto.idempotencyKey,
+        indexLines: false,
+      },
+      digest,
+    );
+  }
+
+  /** Several variants, one transfer, one number: `POST /inventory/transfers/batch`. */
+  async transferStockBatch(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: StockTransferBatchDto,
+  ): Promise<StockTransferOutcome> {
+    const digest = fingerprint({
+      operation: 'transfer-batch',
+      // The lines in the order sent. The same items in another order is a
+      // different body, and treating it as the same request would be a guess.
+      variant: dto.lines.map((line) => `${line.variant}:${String(line.quantity)}`).join(','),
+      fromLocation: dto.fromLocation,
+      toLocation: dto.toLocation,
+    });
+
+    return this.transferLines(context, actor, { ...dto, indexLines: true }, digest);
+  }
+
+  /**
+   * THE transfer, of one line or many.
+   *
+   * FOUR WRITES PER LINE THAT MUST ALL LAND: source down, destination up, and a
+   * ledger entry for each leg — plus the transfer record. This is the operation
+   * that makes a transaction non-negotiable: a source decremented without its
+   * destination credited is stock that has silently ceased to exist. With many
+   * lines, one short line aborts them all; a half-done delivery is worse than a
+   * refused one, because nobody can tell which half happened.
+   *
+   * IDEMPOTENCY lives on the record: its unique `(company, idempotencyKey)` is
+   * written FIRST in the transaction, so a concurrent duplicate aborts before any
+   * stock moves, and a retry replays the record. A one-line transfer's legs
+   * still carry the request's key (as transfers always have); a multi-line
+   * transfer's legs carry a key per line — see `transferLineKey`.
+   */
+  private async transferLines(
+    context: CompanyContext,
+    actor: AuthUser,
+    request: TransferRequest,
+    digest: string,
+  ): Promise<StockTransferOutcome> {
+    if (request.fromLocation === request.toLocation) {
       // Refused before anything else: a transfer to the same place changes
-      // nothing, and recording two ledger entries for it would put noise in the
+      // nothing, and recording ledger entries for it would put noise in the
       // history that an auditor then has to explain away.
       throw new AppException(
         ErrorCode.SAME_LOCATION_TRANSFER,
@@ -804,35 +887,66 @@ export class InventoryWriteService {
       );
     }
 
-    this.transactions.assertAvailable();
-
-    const identity: OperationIdentity = {
-      operation: 'transfer',
-      variant: dto.variant,
-      quantity: dto.quantity,
-      fromLocation: dto.fromLocation,
-      toLocation: dto.toLocation,
-    };
-    const digest = fingerprint(identity);
-
-    const replay = await this.findReplay(context, dto.idempotencyKey, digest);
-    if (replay !== null) {
-      return this.withTransferRecord(context, dto.idempotencyKey, replay);
+    const seen = new Set<string>();
+    for (const line of request.lines) {
+      if (seen.has(line.variant)) {
+        throw new AppException(
+          ErrorCode.VALIDATION_ERROR,
+          DUPLICATE_TRANSFER_LINE_MESSAGE,
+          HttpStatus.BAD_REQUEST,
+          [{ field: 'lines', constraints: [`variant ${line.variant} appears more than once`] }],
+        );
+      }
+      seen.add(line.variant);
     }
 
-    const variant = await this.resolveVariant(context, dto.variant);
+    this.transactions.assertAvailable();
+
+    const replay = await this.findTransferReplay(context, request.idempotencyKey, digest);
+    if (replay !== null) {
+      return replay;
+    }
+
     const company = new Types.ObjectId(context.id);
+
+    // In order, so the first bad line is the one reported.
+    const variants: ProductVariantDocument[] = [];
+    for (const line of request.lines) {
+      variants.push(await this.resolveVariant(context, line.variant));
+    }
 
     // NOT the guard — the conditional update inside the transaction is — but an
     // early refusal for the common "not enough stock" case, so it does not
     // spend a transfer number.
-    const available = await this.inventoryModel
-      .findOne({ company, variant: variant._id, location: dto.fromLocation })
-      .select('quantity')
+    const held = await this.inventoryModel
+      .find({
+        company,
+        variant: { $in: variants.map((variant) => variant._id) },
+        location: request.fromLocation,
+      })
+      .select({ variant: 1, quantity: 1 })
       .lean()
       .exec();
-    if ((available?.quantity ?? 0) < dto.quantity) {
-      await this.throwInsufficientStock(null, company, variant._id, dto.fromLocation, dto.quantity);
+    const available = new Map(held.map((position) => [position.variant.toString(), position.quantity]));
+    for (const [index, line] of request.lines.entries()) {
+      const variant = variants[index]!;
+      if ((available.get(variant._id.toString()) ?? 0) < line.quantity) {
+        // Look for the key once more before refusing. A same-key, same-body
+        // request that committed since the replay check above may be exactly
+        // what emptied the source; this request is its retry, so it gets that
+        // transfer back, not a 409 claiming the stock was never there.
+        const committed = await this.findTransferReplay(context, request.idempotencyKey, digest);
+        if (committed !== null) return committed;
+
+        await this.throwInsufficientStock(
+          null,
+          company,
+          variant._id,
+          request.fromLocation,
+          line.quantity,
+          request.indexLines ? { index, variantId: variant._id } : undefined,
+        );
+      }
     }
 
     // Allocated OUTSIDE the transaction, as SequenceService requires: a
@@ -842,171 +956,264 @@ export class InventoryWriteService {
       year,
       await this.sequences.next(context.id, STOCK_TRANSFER_SEQUENCE, year),
     );
-    // Minted now so both movements can point at the record before it exists.
+
+    // Minted now, so the record can name every movement before they exist, and
+    // a retried transaction writes the same ids and keys.
     const transferId = new Types.ObjectId();
+    const legs = request.lines.map((line, index) => ({
+      index,
+      quantity: line.quantity,
+      variant: variants[index]!,
+      outId: new Types.ObjectId(),
+      inId: new Types.ObjectId(),
+      key: transferLineKey(request.idempotencyKey, transferId, index, request.lines.length),
+    }));
+    const totalQuantity = legs.reduce((sum, leg) => sum + leg.quantity, 0);
+    const performedBy = new Types.ObjectId(actor.id);
 
-    const outcome = await this.commit(context, dto.idempotencyKey, digest, async (session) => {
-      // Source first, and CONDITIONALLY: the `$gte` guard in the filter is what
-      // makes an over-transfer impossible rather than merely unlikely.
-      const source = await this.inventoryModel
-        .findOneAndUpdate(
-          {
+    let outcome: StockOperationOutcome;
+    try {
+      const result = await this.transactions.run(async (session) => {
+        await this.transferModel.create(
+          [
+            {
+              _id: transferId,
+              company,
+              transferNumber,
+              fromLocation: request.fromLocation,
+              toLocation: request.toLocation,
+              lines: legs.map((leg) => ({
+                variant: leg.variant._id,
+                quantity: leg.quantity,
+                outMovement: leg.outId,
+                inMovement: leg.inId,
+              })),
+              totalQuantity,
+              ...(request.reason === undefined ? {} : { reason: request.reason }),
+              transferredBy: performedBy,
+              idempotencyKey: request.idempotencyKey,
+              requestFingerprint: digest,
+            },
+          ],
+          { session },
+        );
+
+        const movements: InventoryMovementDocument[] = [];
+        let firstSourceId: Types.ObjectId | null = null;
+
+        for (const leg of legs) {
+          // Source first, and CONDITIONALLY: the `$gte` guard in the filter is
+          // what makes an over-transfer impossible rather than merely unlikely.
+          const source = await this.inventoryModel
+            .findOneAndUpdate(
+              {
+                company,
+                variant: leg.variant._id,
+                location: request.fromLocation,
+                quantity: { $gte: leg.quantity },
+              },
+              incrementQuantityPipeline(-leg.quantity),
+              { returnDocument: 'after', session, updatePipeline: true },
+            )
+            .exec();
+
+          if (source === null) {
+            await this.throwInsufficientStock(
+              session,
+              company,
+              leg.variant._id,
+              request.fromLocation,
+              leg.quantity,
+              request.indexLines ? { index: leg.index, variantId: leg.variant._id } : undefined,
+            );
+          }
+
+          const sourceAfter = source?.quantity ?? 0;
+          firstSourceId ??= source?._id ?? null;
+
+          const destination = await this.inventoryModel
+            .findOneAndUpdate(
+              { company, variant: leg.variant._id, location: request.toLocation },
+              incrementQuantityPipeline(leg.quantity),
+              { upsert: true, returnDocument: 'after', session, updatePipeline: true },
+            )
+            .exec();
+
+          const destinationAfter = destination?.quantity ?? leg.quantity;
+
+          // Checked AFTER the increment because the transaction makes it free
+          // to be wrong here: throwing aborts everything.
+          this.assertWithinCapacity(destinationAfter);
+
+          const shared = {
             company,
-            variant: variant._id,
-            location: dto.fromLocation,
-            quantity: { $gte: dto.quantity },
-          },
-          incrementQuantityPipeline(-dto.quantity),
-          { returnDocument: 'after', session, updatePipeline: true },
-        )
-        .exec();
+            variant: leg.variant._id,
+            quantity: leg.quantity,
+            idempotencyKey: leg.key,
+            requestFingerprint: digest,
+            reason: request.reason,
+            performedBy,
+            referenceType: MovementReferenceType.TRANSFER,
+            referenceId: transferId,
+          };
+          movements.push(
+            await this.insertMovement(session, {
+              ...shared,
+              _id: leg.outId,
+              type: MovementType.TRANSFER_OUT,
+              location: request.fromLocation,
+              counterpartLocation: request.toLocation,
+              inventoryBefore: sourceAfter + leg.quantity,
+              inventoryAfter: sourceAfter,
+            }),
+            await this.insertMovement(session, {
+              ...shared,
+              _id: leg.inId,
+              type: MovementType.TRANSFER_IN,
+              location: request.toLocation,
+              counterpartLocation: request.fromLocation,
+              inventoryBefore: destinationAfter - leg.quantity,
+              inventoryAfter: destinationAfter,
+            }),
+          );
 
-      if (source === null) {
-        // Either no position at all or not enough in it. Read it to say which,
-        // and how much there actually is.
-        await this.throwInsufficientStock(session, company, variant._id, dto.fromLocation, dto.quantity);
-      }
+          // Both sides are evaluated, so the rule stays "every mutated position
+          // is considered" rather than "the ones we guessed could matter".
+          if (source !== null) this.registerStockAlert(session, context, source);
+          if (destination !== null) this.registerStockAlert(session, context, destination);
+        }
 
-      const sourceAfter = source?.quantity ?? 0;
-      const sourceBefore = sourceAfter + dto.quantity;
-
-      const destination = await this.inventoryModel
-        .findOneAndUpdate(
-          { company, variant: variant._id, location: dto.toLocation },
-          incrementQuantityPipeline(dto.quantity),
-          { upsert: true, returnDocument: 'after', session, updatePipeline: true },
-        )
-        .exec();
-
-      const destinationAfter = destination?.quantity ?? dto.quantity;
-      const destinationBefore = destinationAfter - dto.quantity;
-
-      // Checked AFTER the increment because the transaction makes it free to be
-      // wrong here: throwing aborts everything, including the source decrement.
-      this.assertWithinCapacity(destinationAfter);
-
-      const outMovement = await this.insertMovement(session, {
-        company,
-        variant: variant._id,
-        type: MovementType.TRANSFER_OUT,
-        quantity: dto.quantity,
-        location: dto.fromLocation,
-        counterpartLocation: dto.toLocation,
-        inventoryBefore: sourceBefore,
-        inventoryAfter: sourceAfter,
-        idempotencyKey: dto.idempotencyKey,
-        requestFingerprint: digest,
-        reason: dto.reason,
-        performedBy: new Types.ObjectId(actor.id),
-        referenceType: MovementReferenceType.TRANSFER,
-        referenceId: transferId,
-      });
-
-      const inMovement = await this.insertMovement(session, {
-        company,
-        variant: variant._id,
-        type: MovementType.TRANSFER_IN,
-        quantity: dto.quantity,
-        location: dto.toLocation,
-        counterpartLocation: dto.fromLocation,
-        inventoryBefore: destinationBefore,
-        inventoryAfter: destinationAfter,
-        idempotencyKey: dto.idempotencyKey,
-        requestFingerprint: digest,
-        reason: dto.reason,
-        performedBy: new Types.ObjectId(actor.id),
-        referenceType: MovementReferenceType.TRANSFER,
-        referenceId: transferId,
-      });
-
-      // The record, in the same transaction as both legs: it exists exactly
-      // when they do. Its own unique key index is a second replay backstop.
-      await this.transferModel.create(
-        [
-          {
-            _id: transferId,
-            company,
+        /*
+         * ONE record for a transfer, however many lines and legs it wrote. The
+         * audit trail answers "who moved stock between locations", and that was
+         * one decision by one person. The target is the first line's SOURCE
+         * position, where the stock left from and an investigation starts.
+         */
+        const only = legs.length === 1 ? legs[0] : undefined;
+        this.registerOperationAudit(session, context, actor, {
+          action: AuditAction.INVENTORY_TRANSFER,
+          inventoryId: (firstSourceId ?? '').toString(),
+          summary:
+            only === undefined
+              ? `Transferred ${String(totalQuantity)} units of ${String(legs.length)} items ` +
+                `from ${request.fromLocation} to ${request.toLocation} (${transferNumber})`
+              : `Transferred ${String(only.quantity)} x ${auditText(only.variant.sku, 40)} ` +
+                `from ${request.fromLocation} to ${request.toLocation} (${transferNumber})`,
+          metadata: {
             transferNumber,
-            variant: variant._id,
-            fromLocation: dto.fromLocation,
-            toLocation: dto.toLocation,
-            quantity: dto.quantity,
-            ...(dto.reason === undefined ? {} : { reason: dto.reason }),
-            transferredBy: new Types.ObjectId(actor.id),
-            outMovement: outMovement._id,
-            inMovement: inMovement._id,
-            idempotencyKey: dto.idempotencyKey,
+            transferId: transferId.toString(),
+            fromLocation: request.fromLocation,
+            toLocation: request.toLocation,
+            totalQuantity,
+            lineCount: legs.length,
+            ...(only === undefined
+              ? {}
+              : {
+                  quantity: only.quantity,
+                  variantId: only.variant._id.toString(),
+                  sku: only.variant.sku,
+                }),
           },
-        ],
-        { session },
-      );
+        });
 
-      // Both sides are evaluated. The source is the one that can fall, but the
-      // destination is evaluated too so the rule stays "every mutated position
-      // is considered" rather than "the ones we guessed could matter".
-      if (source !== null) this.registerStockAlert(session, context, source);
-      if (destination !== null) this.registerStockAlert(session, context, destination);
+        const inventory = await this.currentTransferPositions(
+          session,
+          company,
+          variants.map((variant) => variant._id),
+          request.fromLocation,
+          request.toLocation,
+        );
 
-      /*
-       * ONE record for a transfer, not one per leg.
-       *
-       * The ledger writes two movements because two positions changed and each
-       * has to explain its own quantity. The audit trail answers a different
-       * question — "who moved stock between locations" — and that was one
-       * decision by one person. Two records would make a single act look like
-       * two, which is precisely the duplication section 53 warns about.
-       *
-       * The target is the SOURCE position, because that is where the stock left
-       * from and where an investigation starts.
-       */
-      this.registerOperationAudit(session, context, actor, {
-        action: AuditAction.INVENTORY_TRANSFER,
-        inventoryId: (source?._id ?? destination?._id ?? '').toString(),
-        summary:
-          `Transferred ${String(dto.quantity)} x ${auditText(variant.sku, 40)} ` +
-          `from ${dto.fromLocation} to ${dto.toLocation} (${transferNumber})`,
-        metadata: {
-          transferNumber,
-          transferId: transferId.toString(),
-          quantity: dto.quantity,
-          fromLocation: dto.fromLocation,
-          toLocation: dto.toLocation,
-          variantId: variant._id.toString(),
-          sku: variant.sku,
-        },
+        return { inventory, movements };
       });
+      outcome = { ...result, replayed: false };
+    } catch (error: unknown) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      // A concurrent duplicate committed first. Its record is the answer.
+      const lost = await this.findTransferReplay(context, request.idempotencyKey, digest);
+      if (lost === null) throw error;
+      return lost;
+    }
 
-      const [sourcePosition, destinationPosition] = await Promise.all([
-        this.readPosition(session, company, variant._id, dto.fromLocation),
-        this.readPosition(session, company, variant._id, dto.toLocation),
-      ]);
-
-      return {
-        // Source first — the order the transfer reads in.
-        inventory: [sourcePosition, destinationPosition].filter(
-          (entry): entry is InventoryDocument => entry !== null,
-        ),
-        movements: [outMovement, inMovement],
-      };
-    });
-
-    return this.withTransferRecord(context, dto.idempotencyKey, outcome);
+    const transfer = await this.transferModel.findById(transferId).exec();
+    return { ...outcome, transfer };
   }
 
   /**
-   * Attaches the transfer record written under this key. Read after the
-   * commit, so a fresh transfer, a replay and a lost race all read the one
-   * committed record. Null for a transfer made before records existed.
+   * What a retried transfer request gets back, or null when the key is new.
+   *
+   * The record first. Then, for a transfer made before records existed, its
+   * movements, which carry the request's key — `findReplay` also refuses a key
+   * already used by some other operation with a different body.
    */
-  private async withTransferRecord(
+  private async findTransferReplay(
     context: CompanyContext,
     idempotencyKey: string,
-    outcome: StockOperationOutcome,
-  ): Promise<StockTransferOutcome> {
-    const transfer = await this.transferModel
-      .findOne({ company: new Types.ObjectId(context.id), idempotencyKey })
+    digest: string,
+  ): Promise<StockTransferOutcome | null> {
+    const company = new Types.ObjectId(context.id);
+    const record = await this.transferModel.findOne({ company, idempotencyKey }).exec();
+
+    if (record !== null) {
+      if (record.requestFingerprint !== digest) {
+        throw new AppException(
+          ErrorCode.IDEMPOTENCY_KEY_REUSED,
+          KEY_REUSED_MESSAGE,
+          HttpStatus.CONFLICT,
+        );
+      }
+      const [movements, inventory] = await Promise.all([
+        this.movementModel
+          .find({ company, referenceType: MovementReferenceType.TRANSFER, referenceId: record._id })
+          // Pre-minted in leg order, so `_id` order is OUT, IN per line.
+          .sort({ _id: 1 })
+          .exec(),
+        this.currentTransferPositions(
+          null,
+          company,
+          record.lines.map((line) => line.variant),
+          record.fromLocation,
+          record.toLocation,
+        ),
+      ]);
+      return { inventory, movements, replayed: true, transfer: record };
+    }
+
+    const legacy = await this.findReplay(context, idempotencyKey, digest);
+    return legacy === null ? null : { ...legacy, transfer: null };
+  }
+
+  /**
+   * The CURRENT positions a transfer touched: per line, source then destination.
+   * Current rather than historical, because a client that has just acted or
+   * retried needs to know what is true now.
+   */
+  private async currentTransferPositions(
+    session: ClientSession | null,
+    company: Types.ObjectId,
+    variantIds: readonly Types.ObjectId[],
+    fromLocation: InventoryLocation,
+    toLocation: InventoryLocation,
+  ): Promise<InventoryDocument[]> {
+    const positions: InventoryDocument[] = await this.inventoryModel
+      .find({ company, variant: { $in: [...variantIds] }, location: { $in: [fromLocation, toLocation] } })
+      .session(session)
       .exec();
-    return { ...outcome, transfer };
+    const byKey = new Map<string, InventoryDocument>();
+    for (const position of positions) {
+      byKey.set(`${position.variant.toString()}:${position.location}`, position);
+    }
+
+    const ordered: InventoryDocument[] = [];
+    for (const variant of variantIds) {
+      for (const location of [fromLocation, toLocation]) {
+        const position = byKey.get(`${variant.toString()}:${location}`);
+        if (position !== undefined) ordered.push(position);
+      }
+    }
+    return ordered;
   }
 
   /* ---------------------------------------------------------------------- */
@@ -1200,6 +1407,7 @@ export class InventoryWriteService {
     if (replay !== null) {
       return replay;
     }
+    await this.assertKeyNotSpentOnTransfer(context, operation.idempotencyKey);
 
     const variant = await this.resolveVariant(context, operation.variantId);
     const company = new Types.ObjectId(context.id);
@@ -1345,6 +1553,12 @@ export class InventoryWriteService {
     variant: Types.ObjectId,
     location: InventoryLocation,
     requested: number,
+    /**
+     * The line of a POST /inventory/transfers/batch request, whatever its line
+     * count (see `TransferRequest.indexLines`), so the client can point at it.
+     * Never set for POST /inventory/transfers, which keeps its original shape.
+     */
+    line?: { index: number; variantId: Types.ObjectId },
   ): Promise<never> {
     const position = await this.inventoryModel
       .findOne({ company, variant, location })
@@ -1364,6 +1578,9 @@ export class InventoryWriteService {
             `requested ${String(requested)}`,
             `available ${String(available)}`,
             `location ${location}`,
+            ...(line === undefined
+              ? []
+              : [`line ${String(line.index)}`, `variant ${line.variantId.toString()}`]),
           ],
         },
       ],
@@ -1500,6 +1717,36 @@ export class InventoryWriteService {
   }
 
   /**
+   * Refuses a key already spent on a transfer. For the operations that are not
+   * one, called once `findReplay` has found nothing.
+   *
+   * `findReplay` reads the LEDGER by the client's key, and a multi-line
+   * transfer's legs are not written under it — each line carries a derived
+   * `trf_` key — so only the transfer record remembers the key was used.
+   * Without this, a stock-in or an adjustment would take such a key as new.
+   *
+   * Deliberately NOT inside `findReplay`: `findTransferReplay` falls back to it
+   * after reading the record, and an identical batch committing between those
+   * two reads would then be refused as reuse instead of replayed.
+   */
+  private async assertKeyNotSpentOnTransfer(
+    context: CompanyContext,
+    idempotencyKey: string,
+  ): Promise<void> {
+    const spent = await this.transferModel
+      .exists({ company: new Types.ObjectId(context.id), idempotencyKey })
+      .exec();
+
+    if (spent !== null) {
+      throw new AppException(
+        ErrorCode.IDEMPOTENCY_KEY_REUSED,
+        KEY_REUSED_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+  }
+
+  /**
    * Runs the operation in a transaction, turning a lost idempotency race into a
    * replay.
    *
@@ -1584,8 +1831,9 @@ export class InventoryWriteService {
           requestFingerprint: fields.requestFingerprint,
           ...(fields.reason === undefined ? {} : { reason: fields.reason }),
           performedBy: fields.performedBy,
-          // Omitted rather than stored as null when absent: a manual movement
-          // has no source document, and the ABSENCE is what marks it as one.
+          // Omitted rather than stored as null when absent: hand-driven work has
+          // no source document, and the ABSENCE is what says so. (A transfer is
+          // the exception: its legs reference their transfer record, TRANSFER.)
           ...(fields.referenceType === undefined ? {} : { referenceType: fields.referenceType }),
           ...(fields.referenceId === undefined ? {} : { referenceId: fields.referenceId }),
           ...(fields.unitCostPaise === undefined ? {} : { unitCostPaise: fields.unitCostPaise }),

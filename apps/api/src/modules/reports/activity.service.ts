@@ -65,15 +65,17 @@ interface RawEntry {
  * The recent-activity feed. Read-only.
  *
  * FOUR SOURCES, NO DUPLICATES. Sales, purchase receipts and MANUAL inventory
- * movements — where "manual" means a ledger entry with no `referenceType`, which
- * is precisely how the engine marks a movement that no document raised.
+ * movements — where "manual" means a ledger entry no purchase or sale raised.
+ * The engine marks those with a PURCHASE_ORDER or SALE `referenceType`;
+ * hand-driven work carries none, except a transfer, whose legs carry TRANSFER
+ * (their transfer record).
  *
  * That exclusion is the whole design. Fulfilling a three-line sale writes three
  * SALE movements; including them would show one sale four times — once as itself
  * and once per line — which is how an activity feed becomes unreadable on the
  * busiest day of the month. A sale appears as a sale, a delivery as a delivery,
- * and the ledger contributes only the operations that have no document of their
- * own: adjustments, transfers, and hand-keyed stock in and out.
+ * and the ledger contributes only the operations that have no feed source of
+ * their own: adjustments, transfers, and hand-keyed stock in and out.
  *
  * EVERY SOURCE IS DATE-BOUNDED, SORTED BY ITS OWN INDEX AND LIMITED. No source
  * is scanned; each is a bounded index walk that stops early.
@@ -285,7 +287,7 @@ export class ActivityService {
   }
 
   /**
-   * Ledger entries that no document raised.
+   * Ledger entries that no purchase or sale raised.
    *
    * TWO CLAUSES, AND BOTH ARE LOAD-BEARING.
    *
@@ -295,8 +297,9 @@ export class ActivityService {
    * hand-driven work — adjustments, transfers, and stock keyed in or out
    * directly — which would otherwise never appear in the feed at all. A
    * transfer has a record of its own, but no feed source of its own, so its
-   * legs stay here. (`null` in `$in` also matches an absent field.) Without it, fulfilling a three-line sale would show that
-   * sale four times: once as itself and once per line.
+   * legs stay here. (`null` in `$in` also matches an absent field.) Without
+   * it, fulfilling a three-line sale would show that sale four times: once as
+   * itself and once per line.
    *
    * `type: { $ne: TRANSFER_IN }` is the second, and it is easy to miss. ONE
    * transfer writes TWO ledger entries — an OUT leg at the source and an IN leg

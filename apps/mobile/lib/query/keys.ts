@@ -129,6 +129,8 @@ export const inventoryKeys = {
    */
   transfers: (companyId: string, filters: unknown) =>
     [...inventoryRoot, companyId, 'movements', 'transfers', filters] as const,
+  transfer: (companyId: string, transferId: string) =>
+    [...inventoryRoot, companyId, 'movements', 'transfer', transferId] as const,
 } as const;
 
 const purchasingRoot = ['purchasing'] as const;

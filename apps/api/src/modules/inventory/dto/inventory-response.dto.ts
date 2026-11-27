@@ -123,21 +123,31 @@ export interface StockMutationResult {
  * A stock transfer's record: `GET /inventory/transfers` and `.../transfers/:id`.
  * Its two ledger legs carry `referenceType: TRANSFER` and this `id`.
  */
+export interface StockTransferLineView {
+  quantity: number;
+  product: InventoryProductView | null;
+}
+
 export interface StockTransferView {
   id: string;
   /** `TR-2026-000012`. */
   transferNumber: string;
   fromLocation: InventoryLocation;
   toLocation: InventoryLocation;
-  quantity: number;
+  /** In the order they were sent. At least one. */
+  lines: StockTransferLineView[];
+  /** Sum of the lines' quantities. */
+  totalQuantity: number;
   reason?: string;
   transferredBy: MovementActorView | null;
   /** ISO-8601, UTC, assigned by the server. */
   createdAt: string;
-  product: InventoryProductView | null;
 }
 
-/** `POST /inventory/transfers`: the usual mutation result plus the transfer's record. */
+/**
+ * `POST /inventory/transfers` and `.../transfers/batch`: the usual mutation
+ * result plus the transfer's record. Positions are per line, source first.
+ */
 export interface StockTransferResult extends StockMutationResult {
   /** Null only when replaying a transfer made before transfer records existed. */
   transfer: StockTransferView | null;
@@ -225,7 +235,10 @@ export function toMovementView(
   if (movement.counterpartLocation !== undefined) {
     view.counterpartLocation = movement.counterpartLocation;
   }
-  if (movement.reason !== undefined) view.reason = movement.reason;
+  // `!= null`, not `!== undefined`: a document written before the request
+  // boundary turned `reason: null` into "no reason" may hold a stored null,
+  // and `reason` is a string or absent on the wire, never null.
+  if (movement.reason != null) view.reason = movement.reason;
   if (movement.referenceType !== undefined) view.referenceType = movement.referenceType;
   if (movement.referenceId !== undefined) {
     view.referenceId = movement.referenceId.toString();
@@ -236,7 +249,7 @@ export function toMovementView(
 
 export function toTransferView(
   transfer: StockTransferDocument,
-  product: VariantWithProduct | undefined,
+  catalog: ReadonlyMap<string, VariantWithProduct>,
   actor: ActorFields | undefined,
 ): StockTransferView {
   const view: StockTransferView = {
@@ -244,11 +257,15 @@ export function toTransferView(
     transferNumber: transfer.transferNumber,
     fromLocation: transfer.fromLocation,
     toLocation: transfer.toLocation,
-    quantity: transfer.quantity,
+    lines: transfer.lines.map((line) => ({
+      quantity: line.quantity,
+      product: toInventoryProductView(catalog.get(line.variant.toString())),
+    })),
+    totalQuantity: transfer.totalQuantity,
     transferredBy: actor === undefined ? null : { id: actor.id, name: actor.name },
     createdAt: transfer.createdAt.toISOString(),
-    product: toInventoryProductView(product),
   };
-  if (transfer.reason !== undefined) view.reason = transfer.reason;
+  // `!= null` for the same reason as `toMovementView`: a stored null is "no reason".
+  if (transfer.reason != null) view.reason = transfer.reason;
   return view;
 }
