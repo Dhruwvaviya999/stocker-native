@@ -848,7 +848,7 @@ describe('Audit trail (e2e)', () => {
         // one person moved stock once.
         AuditAction.INVENTORY_TRANSFER,
         AuditAction.INVENTORY_ADJUSTMENT,
-        AuditAction.INVENTORY_RETURN,
+        AuditAction.INVENTORY_SALES_RETURN,
       ]);
     });
 

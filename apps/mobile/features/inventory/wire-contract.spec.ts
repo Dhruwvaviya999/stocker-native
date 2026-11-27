@@ -85,7 +85,8 @@ const SERVER_MOVEMENT_TYPES = [
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'ADJUSTMENT',
-  'RETURN',
+  'PURCHASE_RETURN',
+  'SALES_RETURN',
 ] as const;
 
 const SERVER_MOVEMENT_REFERENCE_TYPES = ['PURCHASE', 'SALE'] as const;
@@ -213,6 +214,14 @@ describe('movement type', () => {
 
   it.each(SERVER_MOVEMENT_REFERENCE_TYPES)('accepts %s as a reference type', (value) => {
     expect(movementReferenceTypeSchema.parse(value)).toBe(value);
+  });
+
+  it('rejects the generic RETURN that was split into PURCHASE_RETURN and SALES_RETURN', () => {
+    expect(movementTypeSchema.safeParse('RETURN').success).toBe(false);
+  });
+
+  it('accepts no value the server cannot produce', () => {
+    expect([...movementTypeSchema.options].sort()).toEqual([...SERVER_MOVEMENT_TYPES].sort());
   });
 });
 

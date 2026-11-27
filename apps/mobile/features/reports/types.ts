@@ -166,7 +166,10 @@ export const movementSummarySchema = z.object({
   rows: z.array(movementSummaryRowSchema),
   unitsReceived: z.number().int().nonnegative(),
   unitsIssued: z.number().int().nonnegative(),
+  /** SALES_RETURN units: goods customers brought back. */
   unitsReturned: z.number().int().nonnegative(),
+  /** PURCHASE_RETURN units: goods sent back to suppliers. */
+  unitsReturnedToSupplier: z.number().int().nonnegative(),
   unitsTransferred: z.number().int().nonnegative(),
   /** Signed. Positive found, negative written off. */
   netAdjustmentUnits: z.number().int(),
@@ -180,7 +183,10 @@ export const movementTrendSchema = z.object({
       bucketStart: z.string(),
       received: z.number().int().nonnegative(),
       issued: z.number().int().nonnegative(),
+      /** SALES_RETURN units. */
       returned: z.number().int().nonnegative(),
+      /** PURCHASE_RETURN units. */
+      returnedToSupplier: z.number().int().nonnegative(),
       adjusted: z.number().int(),
     }),
   ),

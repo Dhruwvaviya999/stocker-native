@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { type Connection, type Model, Types } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -398,7 +398,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
     return asOrder(successData(response.body));
   }
 
-  /** A submitted (ORDERED) order, ready to receive against. */
+  /** A submitted (PENDING) order, ready to receive against. */
   async function createSubmittedOrder(
     tenant: Tenant,
     lines?: { variant: string; orderedQuantity: number; unitPurchasePricePaise: number }[],
@@ -817,7 +817,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       const tenant = await createTenant('po-submit');
       const order = await createSubmittedOrder(tenant);
 
-      expect(order.status).toBe(PurchaseOrderStatus.ORDERED);
+      expect(order.status).toBe(PurchaseOrderStatus.PENDING);
       const stored = await orderModel.findById(order.id).exec();
       expect(stored?.submittedAt).toBeInstanceOf(Date);
       expect(stored?.submittedBy?.toString()).toBe(tenant.manager.userId);
@@ -883,7 +883,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       expect(errorCode(submitted.body)).toBe(ErrorCode.SUPPLIER_INACTIVE);
     });
 
-    it('cancels from DRAFT and from ORDERED, but not after receiving', async () => {
+    it('cancels from DRAFT and from PENDING, but not after receiving', async () => {
       const tenant = await createTenant('po-cancel');
 
       const draft = await createOrder(tenant);
@@ -949,7 +949,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
 
       const byStatus = await authed(
         'get',
-        `${ROUTES.orders}?status=${PurchaseOrderStatus.ORDERED}`,
+        `${ROUTES.orders}?status=${PurchaseOrderStatus.PENDING}`,
         tenant.staff,
         tenant.companyId,
       ).send();
@@ -1089,9 +1089,20 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       });
       expect(first.status).toBe(200);
       const afterFirst = asReceiving(successData(first.body));
-      expect(afterFirst.order.status).toBe(PurchaseOrderStatus.PARTIALLY_RECEIVED);
+      expect(afterFirst.order.status).toBe(PurchaseOrderStatus.PARTIAL);
       expect(afterFirst.order.items[0]!.receivedQuantity).toBe(30);
       expect(afterFirst.order.items[0]!.remainingQuantity).toBe(70);
+
+      // Pending quantity is COMPUTED (ordered - received) for the response and
+      // never stored: the persisted line carries only the two inputs.
+      const storedLine = (
+        await orderModel.collection.findOne({ _id: new Types.ObjectId(order.id) })
+      )?.['items']?.[0] as Record<string, unknown> | undefined;
+      expect(storedLine?.['orderedQuantity']).toBe(100);
+      expect(storedLine?.['receivedQuantity']).toBe(30);
+      for (const field of ['remainingQuantity', 'pendingQuantity', 'pendingQty']) {
+        expect(storedLine).not.toHaveProperty(field);
+      }
 
       const second = await receive(tenant, order.id, {
         location: InventoryLocation.GODOWN,
@@ -1206,7 +1217,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
         .toBe(7);
       const stored = await orderModel.findById(order.id).exec();
       expect(stored?.items[0]?.receivedQuantity).toBe(7);
-      expect(stored?.status).toBe(PurchaseOrderStatus.PARTIALLY_RECEIVED);
+      expect(stored?.status).toBe(PurchaseOrderStatus.PARTIAL);
       expect(await receiptModel.countDocuments({ purchaseOrder: order.id })).toBe(1);
       expect(await movementModel.countDocuments({ company: tenant.companyId })).toBe(1);
     });
@@ -1708,7 +1719,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       // Exactly 7 received, exactly 7 in stock, exactly one movement.
       const stored = await orderModel.findById(order.id).exec();
       expect(stored?.items[0]?.receivedQuantity).toBe(7);
-      expect(stored?.status).toBe(PurchaseOrderStatus.PARTIALLY_RECEIVED);
+      expect(stored?.status).toBe(PurchaseOrderStatus.PARTIAL);
       expect(await quantityAt(tenant.companyId, line.variant!.variantId, InventoryLocation.SHOP))
         .toBe(7);
       expect(await movementModel.countDocuments({ company: tenant.companyId })).toBe(1);
@@ -1802,7 +1813,7 @@ describe('Purchasing: suppliers, orders and receiving (e2e)', () => {
       expect(received).toBe(onHand);
       expect(received).toBeLessThanOrEqual(50);
       expect(stored?.status).toBe(
-        received === 50 ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED,
+        received === 50 ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIAL,
       );
     });
   });

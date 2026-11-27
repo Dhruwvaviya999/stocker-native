@@ -140,7 +140,7 @@ function listItem(overrides: Partial<PurchaseOrderListItem> = {}): PurchaseOrder
     id: 'po-1',
     purchaseOrderNumber: 'PO-2026-000124',
     supplier: { id: 'sup-1', name: 'ABC Footwear', isActive: true },
-    status: 'ORDERED',
+    status: 'PENDING',
     orderDate: '2026-08-24T00:00:00.000Z',
     itemCount: 2,
     totalOrderedQuantity: 100,
@@ -204,7 +204,7 @@ function receivingResult(overrides: Partial<ReceivingResult> = {}): ReceivingRes
   return {
     receipt: receipt(),
     order: detail({
-      status: 'PARTIALLY_RECEIVED',
+      status: 'PARTIAL',
       totalReceivedQuantity: 60,
       items: [
         {
@@ -449,7 +449,7 @@ describe('PurchasesScreen', () => {
     expect(screen.getByText('ABC Footwear')).toBeTruthy();
     expect(screen.getByText(/2 items/)).toBeTruthy();
     // The status chip and the row badge share a label, so scope to the row.
-    expect(screen.getByLabelText('PO-2026-000124, Ordered')).toBeTruthy();
+    expect(screen.getByLabelText('PO-2026-000124, Pending')).toBeTruthy();
   });
 
   it('filters by status through the server', async () => {
@@ -457,11 +457,11 @@ describe('PurchasesScreen', () => {
     await renderWithProviders(<PurchasesScreen />);
     await screen.findByText('PO-2026-000124');
 
-    await fireEvent.press(screen.getByLabelText('Partially received'));
+    await fireEvent.press(screen.getByLabelText('Partial'));
 
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'PARTIALLY_RECEIVED' }),
+        expect.objectContaining({ status: 'PARTIAL' }),
         expect.anything(),
       );
     });
@@ -504,7 +504,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
     api.fetchPurchaseOrder.mockResolvedValue(
       detail({
-        status: 'PARTIALLY_RECEIVED',
+        status: 'PARTIAL',
         totalReceivedQuantity: 60,
         items: [
           {
@@ -528,7 +528,7 @@ describe('PurchaseDetailScreen', () => {
     expect(screen.getByText('60 of 100 units')).toBeTruthy();
   });
 
-  it('offers Receive and Cancel on an ORDERED order', async () => {
+  it('offers Receive and Cancel on an PENDING order', async () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
 
@@ -560,7 +560,7 @@ describe('PurchaseDetailScreen', () => {
   it('will not offer Cancel once part of the order has arrived', async () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
-    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIALLY_RECEIVED' }));
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIAL' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
     await screen.findByText('Nike Air Max · 9 · Black · BIG');
@@ -612,7 +612,7 @@ describe('PurchaseDetailScreen', () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
-    api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'ORDERED' }));
+    api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
     await screen.findByText('Nike Air Max · 9 · Black · BIG');
@@ -712,7 +712,7 @@ describe('ReceiveScreen', () => {
     signedIn(MANAGER);
     api.fetchPurchaseOrder.mockResolvedValue(
       detail({
-        status: 'PARTIALLY_RECEIVED',
+        status: 'PARTIAL',
         items: [
           {
             id: 'line-1',

@@ -209,7 +209,7 @@ export class PurchaseOrdersController {
   }
 
   /**
-   * DRAFT → ORDERED.
+   * DRAFT → PENDING.
    *
    * 200, not 201: nothing is created, an existing document changes state.
    */

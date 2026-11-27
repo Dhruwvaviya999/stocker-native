@@ -112,7 +112,7 @@ with the two it derives from.
 ### Status is a state machine
 
 ```
-DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED ──receive──▶ RECEIVED
+DRAFT ──submit──▶ PENDING ──receive──▶ PARTIAL ──receive──▶ RECEIVED
   │                  │                         │
   └──cancel──▶ CANCELLED ◀──cancel─────────────┘  ✗ not allowed
 ```
@@ -120,8 +120,8 @@ DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED �
 | State | Meaning |
 |---|---|
 | `DRAFT` | Being written. The **only** editable state. |
-| `ORDERED` | Placed with the supplier. Commercially locked. |
-| `PARTIALLY_RECEIVED` | Some arrived, some outstanding. **Derived.** |
+| `PENDING` | Placed with the supplier. Commercially locked. |
+| `PARTIAL` | Some arrived, some outstanding. **Derived.** |
 | `RECEIVED` | All arrived. Terminal. **Derived.** |
 | `CANCELLED` | Abandoned. Terminal. |
 
@@ -130,7 +130,7 @@ DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED �
 `/submit`, `/cancel` or `/receive`. If a client could declare `RECEIVED`, the
 word would stop being evidence that anything arrived.
 
-`PARTIALLY_RECEIVED → CANCELLED` is **refused**. Some of those goods are on a
+`PARTIAL → CANCELLED` is **refused**. Some of those goods are on a
 shelf and their movements are in the ledger; marking the order cancelled would
 claim they never came. Short-closing the outstanding part is a real workflow, but
 a different one, and Phase 6 does not implement it rather than pretending this
@@ -427,8 +427,8 @@ Requires a transaction-capable MongoDB, like every receive.
 
 ## Known limitations
 
-- **No amendments.** An `ORDERED` order cannot be edited. Cancel and re-raise.
-- **No short-close.** A `PARTIALLY_RECEIVED` order cannot be cancelled, so an
+- **No amendments.** A `PENDING` order cannot be edited. Cancel and re-raise.
+- **No short-close.** A `PARTIAL` order cannot be cancelled, so an
   order the supplier never completes stays open.
 - **No over-receiving policy.** Strict by design; a tolerance would need an
   explicit per-company setting.

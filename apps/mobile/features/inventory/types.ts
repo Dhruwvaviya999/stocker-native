@@ -42,7 +42,10 @@ export const movementTypeSchema = z.enum([
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'ADJUSTMENT',
-  'RETURN',
+  /** Goods sent back to a supplier. Decreases stock. */
+  'PURCHASE_RETURN',
+  /** Goods a customer brought back. Increases stock. */
+  'SALES_RETURN',
 ]);
 
 export type MovementType = z.infer<typeof movementTypeSchema>;

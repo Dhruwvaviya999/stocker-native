@@ -173,13 +173,17 @@ because every reference is already a single scalar.
 | `TRANSFER_OUT` | transfer, source leg | — |
 | `TRANSFER_IN` | transfer, destination leg | — |
 | `ADJUSTMENT` | physical-count correction | — |
-| `RETURN` | goods back in | reference supplied by Phase 7 |
+| `SALES_RETURN` | manual return (goods back in from a customer) | raised by a sale return (`referenceType: SALE`) |
+| `PURCHASE_RETURN` | — | goods sent back to a supplier against a PO (decreases stock) |
 
 Manual operations reuse `PURCHASE` / `SALE` rather than inventing
 `MANUAL_IN` / `MANUAL_OUT`. Stock arriving is a purchase whether a purchase order
 exists yet or not, and the alternative would leave Phase 6 with two types
 meaning the same thing. **`referenceType` / `referenceId` are what distinguish a
 document-raised movement from a hand-entered one** — their absence is meaningful.
+
+The generic `RETURN` type was split into `SALES_RETURN` (+) and `PURCHASE_RETURN` (−).
+Existing databases: `pnpm --filter @stocker/api migrate:movement-types`.
 
 ## Concurrency
 

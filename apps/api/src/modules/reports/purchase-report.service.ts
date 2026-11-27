@@ -73,8 +73,8 @@ export class PurchaseReportService {
       orderDate: dateRange(period),
       status: {
         $in: [
-          PurchaseOrderStatus.ORDERED,
-          PurchaseOrderStatus.PARTIALLY_RECEIVED,
+          PurchaseOrderStatus.PENDING,
+          PurchaseOrderStatus.PARTIAL,
           PurchaseOrderStatus.RECEIVED,
         ],
       },

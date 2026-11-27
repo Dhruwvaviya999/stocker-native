@@ -11,7 +11,9 @@
  *   TRANSFER_OUT   this phase, one leg of a transfer
  *   TRANSFER_IN    this phase, the other leg
  *   ADJUSTMENT     this phase, a physical-count correction
- *   RETURN         this phase, goods coming back in
+ *   SALES_RETURN     goods a customer brings back (in): sale returns and the
+ *                    manual return operation
+ *   PURCHASE_RETURN  goods sent back to a supplier against a purchase order (out)
  *
  * The two reserved types are used by the manual operations rather than inventing
  * MANUAL_IN / MANUAL_OUT alongside them. Stock arriving is a purchase whether a
@@ -21,6 +23,8 @@
  * distinguish a movement raised by a document from one a person entered by hand.
  *
  * Values are part of the public wire contract. Never rename a member; only add.
+ * The one exception so far: the generic RETURN was split into SALES_RETURN and
+ * PURCHASE_RETURN, with `migrate:movement-types` rewriting stored documents.
  */
 export enum MovementType {
   /** Stock in. Manual today; raised by a purchase receipt from Phase 6. */
@@ -33,8 +37,10 @@ export enum MovementType {
   TRANSFER_IN = 'TRANSFER_IN',
   /** A correction to match a physical count. The only type that may be negative. */
   ADJUSTMENT = 'ADJUSTMENT',
-  /** Goods coming back into a location. */
-  RETURN = 'RETURN',
+  /** Goods a customer brings back. Increases stock. */
+  SALES_RETURN = 'SALES_RETURN',
+  /** Goods sent back to a supplier against a purchase order. Decreases stock. */
+  PURCHASE_RETURN = 'PURCHASE_RETURN',
 }
 
 /**
@@ -68,9 +74,10 @@ export enum MovementReferenceType {
  */
 export const MOVEMENT_DIRECTION: Readonly<Record<MovementType, 1 | -1 | 0>> = {
   [MovementType.PURCHASE]: 1,
-  [MovementType.RETURN]: 1,
+  [MovementType.SALES_RETURN]: 1,
   [MovementType.TRANSFER_IN]: 1,
   [MovementType.SALE]: -1,
+  [MovementType.PURCHASE_RETURN]: -1,
   [MovementType.TRANSFER_OUT]: -1,
   // Signed quantity; the sign is carried by the value, not by the type.
   [MovementType.ADJUSTMENT]: 0,
@@ -83,5 +90,6 @@ export const MOVEMENT_TYPES: readonly MovementType[] = [
   MovementType.TRANSFER_OUT,
   MovementType.TRANSFER_IN,
   MovementType.ADJUSTMENT,
-  MovementType.RETURN,
+  MovementType.SALES_RETURN,
+  MovementType.PURCHASE_RETURN,
 ];

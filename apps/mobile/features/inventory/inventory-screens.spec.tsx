@@ -351,7 +351,7 @@ describe('InventoryDetailScreen', () => {
     await renderWithProviders(<InventoryDetailScreen />);
     await screen.findByText('units on hand');
 
-    for (const label of ['Stock in', 'Stock out', 'Transfer', 'Adjustment', 'Return']) {
+    for (const label of ['Stock in', 'Stock out', 'Transfer', 'Adjustment', 'Customer return']) {
       expect(screen.getAllByLabelText(label).length).toBeGreaterThan(0);
     }
   });
@@ -368,7 +368,7 @@ describe('InventoryDetailScreen', () => {
 
     expect(screen.queryByLabelText('Transfer')).toBeNull();
     expect(screen.queryByLabelText('Adjustment')).toBeNull();
-    expect(screen.queryByLabelText('Return')).toBeNull();
+    expect(screen.queryByLabelText('Customer return')).toBeNull();
     expect(screen.getAllByLabelText('Stock in').length).toBeGreaterThan(0);
   });
 

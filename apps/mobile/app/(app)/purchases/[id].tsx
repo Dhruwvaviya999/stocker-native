@@ -365,7 +365,7 @@ export default function PurchaseOrderDetailScreen() {
           </Text>
         ) : null}
 
-        {order.status === 'PARTIALLY_RECEIVED' && !showCancel ? (
+        {order.status === 'PARTIAL' && !showCancel ? (
           <Text variant="caption" tone="subtle" className="text-center">
             A partly delivered order cannot be cancelled — some of these goods are already in stock.
           </Text>

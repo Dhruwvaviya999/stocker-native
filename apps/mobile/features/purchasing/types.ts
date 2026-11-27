@@ -80,8 +80,10 @@ export const EMPTY_SUPPLIER_FILTERS: SupplierFilters = {
  */
 export const purchaseOrderStatusSchema = z.enum([
   'DRAFT',
-  'ORDERED',
-  'PARTIALLY_RECEIVED',
+  /** Submitted to the supplier; nothing received yet. Was ORDERED. */
+  'PENDING',
+  /** Some, not all, received. Was PARTIALLY_RECEIVED. */
+  'PARTIAL',
   'RECEIVED',
   'CANCELLED',
 ]);

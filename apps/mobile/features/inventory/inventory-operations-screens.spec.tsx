@@ -273,7 +273,7 @@ describe('quick actions', () => {
 
     expect(screen.getByLabelText('Transfer')).toBeTruthy();
     expect(screen.getByLabelText('Adjustment')).toBeTruthy();
-    expect(screen.getByLabelText('Return')).toBeTruthy();
+    expect(screen.getByLabelText('Customer return')).toBeTruthy();
   });
 
   it('opens the operation form with the position already chosen', async () => {

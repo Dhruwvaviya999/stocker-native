@@ -593,8 +593,8 @@ export default function DesignSystemScreen() {
               {(
                 [
                   ['Draft, not yet committed', ['DRAFT'], 'neutral'],
-                  ['Live commitment', ['ORDERED', 'CONFIRMED'], 'primary'],
-                  ['Needs attention', ['PARTIALLY_RECEIVED', 'LOW', 'RETURNED'], 'warning'],
+                  ['Live commitment', ['PENDING', 'CONFIRMED'], 'primary'],
+                  ['Needs attention', ['PARTIAL', 'LOW', 'RETURNED'], 'warning'],
                   ['Complete', ['RECEIVED', 'FULFILLED', 'NORMAL'], 'success'],
                   ['Undone or empty', ['CANCELLED', 'OUT_OF_STOCK'], 'destructive'],
                 ] as const

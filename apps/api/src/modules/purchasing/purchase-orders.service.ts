@@ -196,7 +196,7 @@ export class PurchaseOrdersService {
   /**
    * Creates a DRAFT.
    *
-   * Always a draft, never straight to ORDERED. Submitting is a separate,
+   * Always a draft, never straight to PENDING. Submitting is a separate,
    * explicit act — see `submit` — so that placing an order with a supplier is
    * something somebody chose to do rather than a side effect of filling a form.
    */
@@ -278,7 +278,7 @@ export class PurchaseOrdersService {
    *
    * The status guard is in the UPDATE FILTER as well as checked here, so a
    * request that races a concurrent submit cannot edit an order that has just
-   * become ORDERED — the update simply does not match, and the caller is told
+   * become PENDING — the update simply does not match, and the caller is told
    * the order is no longer editable rather than silently rewriting agreed terms.
    */
   async update(
@@ -344,7 +344,7 @@ export class PurchaseOrdersService {
   }
 
   /**
-   * DRAFT → ORDERED. The commercial commitment.
+   * DRAFT → PENDING. The commercial commitment.
    *
    * Revalidates everything rather than trusting what the draft happens to hold:
    * a variant may have been retired, or the supplier deactivated, in the days
@@ -389,7 +389,7 @@ export class PurchaseOrdersService {
         },
         {
           $set: {
-            status: PurchaseOrderStatus.ORDERED,
+            status: PurchaseOrderStatus.PENDING,
             submittedAt: new Date(),
             submittedBy: new Types.ObjectId(actor.id),
           },
@@ -430,9 +430,9 @@ export class PurchaseOrdersService {
   }
 
   /**
-   * DRAFT or ORDERED → CANCELLED.
+   * DRAFT or PENDING → CANCELLED.
    *
-   * Not from PARTIALLY_RECEIVED: some of those goods are on a shelf and their
+   * Not from PARTIAL: some of those goods are on a shelf and their
    * movements are already in the ledger, so marking the order cancelled would
    * claim they never arrived. Short-closing the outstanding part is a real
    * workflow, but a different one, and Phase 6 does not implement it.
