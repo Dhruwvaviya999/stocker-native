@@ -329,7 +329,7 @@ export default function InventoryScreen() {
                     // points at the place where the first step actually is.
                     actionLabel: 'Go to products',
                     onAction: () => {
-                      router.navigate('/products');
+                      router.push('/products');
                     },
                   })}
             />

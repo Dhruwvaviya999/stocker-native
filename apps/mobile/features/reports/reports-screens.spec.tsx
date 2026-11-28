@@ -525,6 +525,50 @@ describe('DashboardScreen', () => {
     expect(screen.queryByLabelText('Sales report')).toBeNull();
     expect(screen.queryByLabelText('Customer report')).toBeNull();
   });
+
+  it('leads with products and low stock, each opening its own screen', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    await fireEvent.press(await screen.findByLabelText(/^Products: 1/));
+    expect(mockPush).toHaveBeenCalledWith('/products');
+
+    // One low, none out: a warning to act on, not a failure.
+    await fireEvent.press(screen.getByLabelText(/^Low stock alerts: 1/));
+    expect(mockPush).toHaveBeenCalledWith('/inventory/low-stock');
+    expect(screen.getByText('Need restocking')).toBeTruthy();
+  });
+
+  it('says no min stock is set rather than showing a reassuring zero', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: {
+          ...INVENTORY_SUMMARY,
+          lowStockPositions: 0,
+          outOfStockPositions: 0,
+          reorderPolicyPositions: 0,
+        },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByText('No min stock set yet')).toBeTruthy();
+    expect(screen.getByLabelText(/^Low stock alerts: —/)).toBeTruthy();
+  });
+
+  it('omits the products card when the caller may not see the catalog figures', async () => {
+    signedIn(STAFF);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({ sales: undefined, purchases: undefined, products: undefined, customers: undefined }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+    await screen.findByLabelText(/^Low stock alerts:/);
+
+    expect(screen.queryByLabelText(/^Products:/)).toBeNull();
+  });
 });
 
 /* ========================================================================= */
