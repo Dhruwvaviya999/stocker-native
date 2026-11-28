@@ -2,11 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
 import { Image, Pressable, View } from 'react-native';
 
-import { Badge, Text } from '@/components/ui';
+import { Badge, Button, Text } from '@/components/ui';
+import { GUTTER } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
 
+import { OPERATION_CONFIG } from './operation-config';
 import { StockStateBadge } from './stock-state-badge';
 import { LOCATION_LABEL, type Inventory } from './types';
 
@@ -19,13 +21,18 @@ import { LOCATION_LABEL, type Inventory } from './types';
  */
 const THUMBNAIL_SIZE = 52;
 const PLACEHOLDER_ICON_SIZE = 20;
+/** Gap between the thumbnail and the text column (`gap-3`). */
+const ROW_GAP = 12;
 
 export interface InventoryCardProps {
   position: Inventory;
   onPress: () => void;
+  /** Supplying either turns on the quick-action strip under the row. */
+  onStockIn?: () => void;
+  onStockOut?: () => void;
 }
 
-function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
+function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: InventoryCardProps) {
   const colors = useThemeColors();
   const { product } = position;
 
@@ -41,7 +48,11 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
   // `StockStateBadge`.
   const needsAttention = position.stockState !== 'NORMAL';
 
-  return (
+  // A row for a variant that has left the catalog has nothing to book stock
+  // against, so it never offers to.
+  const hasActions = product !== null && (onStockIn !== undefined || onStockOut !== undefined);
+
+  const row = (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
@@ -52,7 +63,8 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
       }
       accessibilityHint="Opens this stock position"
       className={cn(
-        'min-h-touch-min flex-row items-center gap-3 border-b border-border px-gutter py-3',
+        'min-h-touch-min flex-row items-center gap-3 px-gutter py-3',
+        !hasActions && 'border-b border-border',
         'active:bg-surface-secondary',
       )}
     >
@@ -114,6 +126,48 @@ function InventoryCardComponent({ position, onPress }: InventoryCardProps) {
         <StockStateBadge state={position.stockState} muted={!position.isReorderEnabled} />
       </View>
     </Pressable>
+  );
+
+  if (!hasActions) return row;
+
+  /*
+   * The strip is a SIBLING of the row, not inside it. A button nested in an
+   * accessible Pressable is merged into the row's label and cannot be reached
+   * with a screen reader — the row would announce "Nike Air Max, 23 at Shop"
+   * and the two buttons would not exist.
+   *
+   * Each button names the item in its accessibility label, because a list of
+   * twenty identical "Stock in" buttons is unusable by ear.
+   */
+  return (
+    <View className="border-b border-border">
+      {row}
+      <View
+        className="flex-row gap-2 pb-3 pr-gutter"
+        style={{ paddingLeft: GUTTER + THUMBNAIL_SIZE + ROW_GAP }}
+      >
+        {onStockIn === undefined ? null : (
+          <Button
+            label={OPERATION_CONFIG['stock-in'].title}
+            accessibilityLabel={`${OPERATION_CONFIG['stock-in'].title}, ${title} at ${LOCATION_LABEL[position.location]}`}
+            leftIcon="add"
+            variant="secondary"
+            size="sm"
+            onPress={onStockIn}
+          />
+        )}
+        {onStockOut === undefined ? null : (
+          <Button
+            label={OPERATION_CONFIG['stock-out'].title}
+            accessibilityLabel={`${OPERATION_CONFIG['stock-out'].title}, ${title} at ${LOCATION_LABEL[position.location]}`}
+            leftIcon="remove"
+            variant="secondary"
+            size="sm"
+            onPress={onStockOut}
+          />
+        )}
+      </View>
+    </View>
   );
 }
 

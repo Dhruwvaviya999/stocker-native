@@ -1,12 +1,40 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, Tabs } from 'expo-router';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, View, type ColorValue } from 'react-native';
 
+import type { IoniconName } from '@/components/ui';
 import { typography } from '@/constants/theme';
+import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useActiveCompanyId } from '@/store/company-store';
 
 const TAB_ICON_SIZE = 22;
+
+interface TabIconProps {
+  name: IoniconName;
+  focused: boolean;
+  color: ColorValue;
+}
+
+/**
+ * The icon, sitting in a tinted pill when its tab is the current one.
+ *
+ * Colour alone was the only active signal before, and a red-versus-grey glyph
+ * is a weak cue in sunlight on a shop floor. The pill is a shape difference,
+ * which survives a dim screen and colour-blindness alike.
+ */
+function TabIcon({ name, focused, color }: TabIconProps) {
+  return (
+    <View
+      className={cn(
+        'h-7 w-12 items-center justify-center rounded-full',
+        focused && 'bg-primary-subtle',
+      )}
+    >
+      <Ionicons name={name} size={TAB_ICON_SIZE} color={color} />
+    </View>
+  );
+}
 
 /**
  * The tabs are the company-scoped half of the app, so this layout is also the
@@ -55,7 +83,7 @@ export default function TabsLayout() {
         options={{
           title: 'Overview',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={TAB_ICON_SIZE} color={color} />
+            <TabIcon name={focused ? 'home' : 'home-outline'} focused={focused} color={color} />
           ),
         }}
       />
@@ -64,7 +92,7 @@ export default function TabsLayout() {
         options={{
           title: 'Products',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={TAB_ICON_SIZE} color={color} />
+            <TabIcon name={focused ? 'cube' : 'cube-outline'} focused={focused} color={color} />
           ),
         }}
       />
@@ -73,9 +101,9 @@ export default function TabsLayout() {
         options={{
           title: 'Inventory',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
+            <TabIcon
               name={focused ? 'file-tray-full' : 'file-tray-full-outline'}
-              size={TAB_ICON_SIZE}
+              focused={focused}
               color={color}
             />
           ),
@@ -86,11 +114,7 @@ export default function TabsLayout() {
         options={{
           title: 'Purchases',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'receipt' : 'receipt-outline'}
-              size={TAB_ICON_SIZE}
-              color={color}
-            />
+            <TabIcon name={focused ? 'receipt' : 'receipt-outline'} focused={focused} color={color} />
           ),
         }}
       />
@@ -99,7 +123,7 @@ export default function TabsLayout() {
         options={{
           title: 'Sales',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'cart' : 'cart-outline'} size={TAB_ICON_SIZE} color={color} />
+            <TabIcon name={focused ? 'cart' : 'cart-outline'} focused={focused} color={color} />
           ),
         }}
       />
@@ -115,11 +139,7 @@ export default function TabsLayout() {
         options={{
           title: 'Settings',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? 'settings' : 'settings-outline'}
-              size={TAB_ICON_SIZE}
-              color={color}
-            />
+            <TabIcon name={focused ? 'settings' : 'settings-outline'} focused={focused} color={color} />
           ),
         }}
       />

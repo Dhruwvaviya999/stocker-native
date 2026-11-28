@@ -31,6 +31,8 @@ const TOOLBAR_ICON_SIZE = 18;
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const VIEW_HISTORY = 'inventory:history';
+const STOCK_IN = 'inventory:stock_in';
+const STOCK_OUT = 'inventory:stock_out';
 
 /**
  * Current stock, by location.
@@ -49,6 +51,8 @@ export default function InventoryScreen() {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const canViewHistory = useHasPermission(VIEW_HISTORY);
+  const canStockIn = useHasPermission(STOCK_IN);
+  const canStockOut = useHasPermission(STOCK_OUT);
 
   const [searchInput, setSearchInput] = useState('');
   const [filters, setFilters] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
@@ -88,11 +92,46 @@ export default function InventoryScreen() {
    */
   const pressHandler = usePerItemHandler(openPosition);
 
+  /*
+   * Row quick actions open the SAME operation screen the detail page does,
+   * with the same params — the row is a shortcut to that form, not a second
+   * way of changing stock. Looked up by id so the cached per-row handlers
+   * stay stable across renders.
+   */
+  const positionsById = useMemo(
+    () => new Map(positions.map((position) => [position.id, position])),
+    [positions],
+  );
+
+  const openOperation = useCallback(
+    (kind: 'stock-in' | 'stock-out', inventoryId: string) => {
+      const position = positionsById.get(inventoryId);
+      if (position === undefined || position.product === null) return;
+      router.push({
+        pathname: '/inventory/operation',
+        params: { kind, variantId: position.product.variantId, location: position.location },
+      });
+    },
+    [positionsById, router],
+  );
+
+  const stockInHandler = usePerItemHandler(
+    useCallback((inventoryId: string) => { openOperation('stock-in', inventoryId); }, [openOperation]),
+  );
+  const stockOutHandler = usePerItemHandler(
+    useCallback((inventoryId: string) => { openOperation('stock-out', inventoryId); }, [openOperation]),
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: Inventory }) => (
-      <InventoryCard position={item} onPress={pressHandler(item.id)} />
+      <InventoryCard
+        position={item}
+        onPress={pressHandler(item.id)}
+        {...(canStockIn ? { onStockIn: stockInHandler(item.id) } : {})}
+        {...(canStockOut ? { onStockOut: stockOutHandler(item.id) } : {})}
+      />
     ),
-    [pressHandler],
+    [pressHandler, canStockIn, canStockOut, stockInHandler, stockOutHandler],
   );
 
   const keyExtractor = useCallback((item: Inventory) => item.id, []);
