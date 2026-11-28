@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
@@ -57,6 +57,7 @@ function Fact({ label, value }: FactProps) {
  */
 export default function PurchaseOrderDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const orderId = params.id;
 
@@ -414,7 +415,13 @@ export default function PurchaseOrderDetailScreen() {
             <Button
               label="Submit to supplier"
               leftIcon="paper-plane-outline"
-              onPress={() => submit.mutate(order.id)}
+              onPress={() =>
+                submit.mutate(order.id, {
+                  onSuccess: () => {
+                    toast.success('Order sent to supplier', order.purchaseOrderNumber);
+                  },
+                })
+              }
               loading={submit.isPending}
               disabled={busy}
               fullWidth
@@ -456,7 +463,10 @@ export default function PurchaseOrderDetailScreen() {
         loading={cancel.isPending}
         onCancel={() => { setConfirmingCancel(false); }}
         onConfirm={() => {
-          cancel.mutate(order.id, { onSettled: () => { setConfirmingCancel(false); } });
+          cancel.mutate(order.id, {
+            onSuccess: () => { toast.success('Order cancelled', order.purchaseOrderNumber); },
+            onSettled: () => { setConfirmingCancel(false); },
+          });
         }}
       />
     </Screen>

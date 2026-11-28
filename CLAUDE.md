@@ -61,6 +61,8 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 - Mobile-first. Dark theme with red accents. Light and dark mode both supported.
 - Colours only via the semantic tokens in `apps/mobile/global.css` (NativeWind classes).
+- `primary` (red) is for actions and selection, never a status. Neutral live states
+  (pending order, confirmed sale, a location) use `info`.
 
 ## Development
 
@@ -70,9 +72,3 @@ dashboard will call this API, so the domain rules below are binding for both app
 - Don't rebuild or rewrite files unnecessarily. Make the smallest change that does the job.
 - Keep API and mobile wire contracts in sync. When an API response or request shape changes,
   update the mobile types and the `wire-contract.spec.ts` files in `apps/mobile/features/*`.
-
-## Known gaps — code does NOT follow these rules yet
-
-Upcoming tasks will fix these. Until then, don't build new work on top of the old behaviour.
-
-- **Theme**: primary accent is blue in `global.css`, not red.

@@ -199,6 +199,9 @@ export default function DesignSystemScreen() {
               <Text variant="bodySm" tone="primary">
                 Primary
               </Text>
+              <Text variant="bodySm" tone="info">
+                Info
+              </Text>
               <Text variant="bodySm" tone="success">
                 Success
               </Text>
@@ -440,6 +443,7 @@ export default function DesignSystemScreen() {
               <Row>
                 <Badge label="Neutral" />
                 <Badge label="Primary" tone="primary" />
+                <Badge label="Info" tone="info" />
                 <Badge label="Success" tone="success" />
                 <Badge label="Warning" tone="warning" />
                 <Badge label="Destructive" tone="destructive" />
@@ -593,7 +597,7 @@ export default function DesignSystemScreen() {
               {(
                 [
                   ['Draft, not yet committed', ['DRAFT'], 'neutral'],
-                  ['Live commitment', ['PENDING', 'CONFIRMED'], 'primary'],
+                  ['Live commitment', ['PENDING', 'CONFIRMED'], 'info'],
                   ['Needs attention', ['PARTIAL', 'LOW', 'RETURNED'], 'warning'],
                   ['Complete', ['RECEIVED', 'FULFILLED', 'NORMAL'], 'success'],
                   ['Undone or empty', ['CANCELLED', 'OUT_OF_STOCK'], 'destructive'],

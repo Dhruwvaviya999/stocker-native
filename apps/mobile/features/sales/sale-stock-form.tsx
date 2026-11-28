@@ -322,7 +322,7 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
             <Text variant="bodySm" tone="muted">
               {mode === 'fulfil' ? 'Coming from' : 'Going to'}
             </Text>
-            <Badge label={LOCATION_LABEL[location]} tone="primary" size="md" />
+            <Badge label={LOCATION_LABEL[location]} tone="info" size="md" />
           </View>
           <View className="flex-row items-center justify-between">
             <Text variant="bodySm" tone="muted">

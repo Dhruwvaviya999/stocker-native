@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { Button, Text } from '@/components/ui';
 import {
   EMPTY_INVENTORY_FILTERS,
   InventoryCard,
@@ -31,6 +31,8 @@ const TOOLBAR_ICON_SIZE = 18;
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const VIEW_HISTORY = 'inventory:history';
+const STOCK_IN = 'inventory:stock_in';
+const STOCK_OUT = 'inventory:stock_out';
 
 /**
  * Current stock, by location.
@@ -49,6 +51,8 @@ export default function InventoryScreen() {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const canViewHistory = useHasPermission(VIEW_HISTORY);
+  const canStockIn = useHasPermission(STOCK_IN);
+  const canStockOut = useHasPermission(STOCK_OUT);
 
   const [searchInput, setSearchInput] = useState('');
   const [filters, setFilters] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
@@ -88,11 +92,46 @@ export default function InventoryScreen() {
    */
   const pressHandler = usePerItemHandler(openPosition);
 
+  /*
+   * Row quick actions open the SAME operation screen the detail page does,
+   * with the same params — the row is a shortcut to that form, not a second
+   * way of changing stock. Looked up by id so the cached per-row handlers
+   * stay stable across renders.
+   */
+  const positionsById = useMemo(
+    () => new Map(positions.map((position) => [position.id, position])),
+    [positions],
+  );
+
+  const openOperation = useCallback(
+    (kind: 'stock-in' | 'stock-out', inventoryId: string) => {
+      const position = positionsById.get(inventoryId);
+      if (position === undefined || position.product === null) return;
+      router.push({
+        pathname: '/inventory/operation',
+        params: { kind, variantId: position.product.variantId, location: position.location },
+      });
+    },
+    [positionsById, router],
+  );
+
+  const stockInHandler = usePerItemHandler(
+    useCallback((inventoryId: string) => { openOperation('stock-in', inventoryId); }, [openOperation]),
+  );
+  const stockOutHandler = usePerItemHandler(
+    useCallback((inventoryId: string) => { openOperation('stock-out', inventoryId); }, [openOperation]),
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: Inventory }) => (
-      <InventoryCard position={item} onPress={pressHandler(item.id)} />
+      <InventoryCard
+        position={item}
+        onPress={pressHandler(item.id)}
+        {...(canStockIn ? { onStockIn: stockInHandler(item.id) } : {})}
+        {...(canStockOut ? { onStockOut: stockOutHandler(item.id) } : {})}
+      />
     ),
-    [pressHandler],
+    [pressHandler, canStockIn, canStockOut, stockInHandler, stockOutHandler],
   );
 
   const keyExtractor = useCallback((item: Inventory) => item.id, []);
@@ -120,45 +159,46 @@ export default function InventoryScreen() {
           large
           title="Inventory"
           subtitle={query.isSuccess ? `${String(total)} stock positions` : undefined}
+          description="Live stock at Shop and Godown. Tap an item to stock in, stock out or transfer."
           right={
-            <>
-              <ScanIconButton
-                accessibilityLabel="Scan a barcode"
-                onPress={() =>
-                  router.push({ pathname: '/scan', params: { context: 'inventory' } })
-                }
-              />
-              {/*
-                Low stock, beside the history and the scanner rather than
-                buried in the filter sheet. "What needs reordering" is a
-                question people arrive at this tab already holding, and a
-                filter is somewhere you go once you are already looking.
-              */}
-              <Pressable
-                onPress={() => router.push('/inventory/low-stock')}
-                accessibilityRole="button"
-                accessibilityLabel="Low stock"
-                accessibilityHint="Opens the items at or below their min stock"
-                className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-              >
-                <Ionicons name="alert-circle-outline" size={22} color={colors.foreground} />
-              </Pressable>
-              {canViewHistory ? (
-                <Pressable
-                  onPress={() => router.push('/inventory/movements')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Movement history"
-                  accessibilityHint="Opens every recorded stock movement"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="time-outline" size={22} color={colors.foreground} />
-                </Pressable>
-              ) : null}
-            </>
+            <ScanIconButton
+              accessibilityLabel="Scan a barcode"
+              onPress={() =>
+                router.push({ pathname: '/scan', params: { context: 'inventory' } })
+              }
+            />
           }
         />
 
         <View className="gap-3 pb-3">
+          {/*
+            Low stock and history as LABELLED shortcuts rather than header
+            icons. "What needs reordering" is a question people arrive at this
+            tab already holding, and an unlabelled glyph makes a new user guess
+            which of three circles answers it.
+          */}
+          <View className="flex-row flex-wrap gap-2">
+            <Button
+              label="Low stock"
+              variant="secondary"
+              size="sm"
+              leftIcon="alert-circle-outline"
+              onPress={() => router.push('/inventory/low-stock')}
+              accessibilityHint="Opens the items at or below their min stock"
+            />
+            {canViewHistory ? (
+              <Button
+                label="History"
+                accessibilityLabel="Movement history"
+                variant="secondary"
+                size="sm"
+                leftIcon="time-outline"
+                onPress={() => router.push('/inventory/movements')}
+                accessibilityHint="Opens every recorded stock movement"
+              />
+            ) : null}
+          </View>
+
           {/*
             Scanning is the faster way in and searching is the fallback, so scan
             leads. It is a full-width button rather than only the header icon
@@ -323,7 +363,14 @@ export default function InventoryScreen() {
                       setSearchInput('');
                     },
                   }
-                : {})}
+                : {
+                    // Stock is booked in from a product, so an empty inventory
+                    // points at the place where the first step actually is.
+                    actionLabel: 'Go to products',
+                    onAction: () => {
+                      router.push('/products');
+                    },
+                  })}
             />
           }
           ListFooterComponent={

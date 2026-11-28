@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { ErrorState, LoadingState } from '@/components/feedback';
+import { ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import {
   canEdit,
@@ -19,6 +19,7 @@ import {
  */
 export default function EditPurchaseOrderScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const orderQuery = usePurchaseOrder(params.id);
   const update = useUpdatePurchaseOrder();
@@ -78,7 +79,15 @@ export default function EditPurchaseOrderScreen() {
         errorMessage={update.errorMessage}
         onCancel={goBack}
         onSubmit={(input) => {
-          update.mutate({ id: order.id, ...input }, { onSuccess: goBack });
+          update.mutate(
+            { id: order.id, ...input },
+            {
+              onSuccess: () => {
+                toast.success('Order updated');
+                goBack();
+              },
+            },
+          );
         }}
       />
     </Screen>

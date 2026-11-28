@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 
+import { useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { SaleForm, useCreateSale, type SaleInput } from '@/features/sales';
 
@@ -11,6 +12,7 @@ import { SaleForm, useCreateSale, type SaleInput } from '@/features/sales';
  */
 export default function NewSaleScreen() {
   const router = useRouter();
+  const toast = useToast();
   const create = useCreateSale();
 
   const goBack = (): void => {
@@ -41,6 +43,7 @@ export default function NewSaleScreen() {
             onSuccess: (sale) => {
               // Replaced, not pushed, so "back" returns to the list rather than
               // to a form that would create a second sale if resubmitted.
+              toast.success('Sale created', sale.salesOrderNumber);
               router.replace({ pathname: '/sales/[id]', params: { id: sale.id } });
             },
           });

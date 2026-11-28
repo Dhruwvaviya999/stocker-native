@@ -29,6 +29,7 @@ import {
   useSalesTrend,
   useTopProducts,
   type ActivityEntry,
+  type InventorySummary,
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
@@ -51,6 +52,34 @@ function greeting(now: Date = new Date()): string {
 /** The first name alone — a greeting that uses a surname reads like a summons. */
 function firstName(name: string | undefined): string {
   return (name ?? '').trim().split(/\s+/)[0] ?? '';
+}
+
+/**
+ * The low-stock headline, mirroring the three states of
+ * `InventoryAttentionCard` so the two can never disagree: something to act on,
+ * genuinely nothing, or nobody has said what "low" is yet. A bare zero in the
+ * last case would be a reassurance the data cannot give.
+ */
+function lowStockFigure(inventory: InventorySummary): {
+  value: string;
+  detail: string;
+  tone: 'default' | 'warning' | 'destructive';
+} {
+  const total = inventory.lowStockPositions + inventory.outOfStockPositions;
+  if (total > 0) {
+    return {
+      value: formatCount(total),
+      detail:
+        inventory.outOfStockPositions > 0
+          ? `${formatCount(inventory.outOfStockPositions)} out of stock`
+          : 'Need restocking',
+      tone: inventory.outOfStockPositions > 0 ? 'destructive' : 'warning',
+    };
+  }
+  if (inventory.reorderPolicyPositions > 0) {
+    return { value: '0', detail: 'Nothing running low', tone: 'default' };
+  }
+  return { value: '—', detail: 'No min stock set yet', tone: 'default' };
 }
 
 interface QuickLink {
@@ -242,6 +271,8 @@ export default function DashboardScreen() {
   const sales = dashboard.data?.sales;
   const purchases = dashboard.data?.purchases;
   const inventory = dashboard.data?.inventory;
+  const catalog = dashboard.data?.products;
+  const lowStock = inventory === undefined ? null : lowStockFigure(inventory);
 
   return (
     <Screen
@@ -263,6 +294,7 @@ export default function DashboardScreen() {
             large
             title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
             subtitle={activeCompany?.company.name ?? undefined}
+            description="How the business is doing, what needs attention, and what happened recently."
           />
         </View>
         {/*
@@ -298,7 +330,44 @@ export default function DashboardScreen() {
           error={dashboard.error}
           onRetry={() => void dashboard.refetch()}
         >
+          {/*
+            The four a new user is looking for first — what is in the catalog,
+            what needs restocking, what is on the shelves, what sold — each one
+            a door into the screen that answers the next question. Every card
+            is still gated on its section being present: an absent section is a
+            permission, never a zero.
+          */}
           <KpiGrid>
+            {catalog === undefined ? null : (
+              <KpiCard
+                label="Products"
+                icon="grid-outline"
+                value={formatCount(catalog.activeProducts)}
+                detail={`${formatCount(catalog.activeVariants)} variants`}
+                onPress={() => router.push('/products')}
+              />
+            )}
+
+            {inventory === undefined || lowStock === null ? null : (
+              <>
+                <KpiCard
+                  label="Low stock alerts"
+                  icon="alert-circle-outline"
+                  value={lowStock.value}
+                  detail={lowStock.detail}
+                  tone={lowStock.tone}
+                  onPress={() => router.push('/inventory/low-stock')}
+                />
+                <KpiCard
+                  label="In stock"
+                  icon="file-tray-full-outline"
+                  value={formatCount(inventory.totalUnits)}
+                  detail={`${formatCount(inventory.variantsWithStock)} variants`}
+                  onPress={() => router.push('/reports/inventory')}
+                />
+              </>
+            )}
+
             {sales === undefined ? null : (
               <>
                 <KpiCard
@@ -328,16 +397,6 @@ export default function DashboardScreen() {
                 detail={`${formatQuantity(purchases.kpi.received.units)} in`}
                 comparison={purchases.receivedSubtotalPaise}
                 onPress={() => router.push('/reports/purchases')}
-              />
-            )}
-
-            {inventory === undefined ? null : (
-              <KpiCard
-                label="In stock"
-                icon="file-tray-full-outline"
-                value={formatCount(inventory.totalUnits)}
-                detail={`${formatCount(inventory.variantsWithStock)} variants`}
-                onPress={() => router.push('/reports/inventory')}
               />
             )}
           </KpiGrid>

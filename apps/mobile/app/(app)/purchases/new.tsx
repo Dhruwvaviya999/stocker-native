@@ -1,5 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
+import { useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { PurchaseOrderForm, useCreatePurchaseOrder } from '@/features/purchasing';
 
@@ -22,6 +23,7 @@ import { PurchaseOrderForm, useCreatePurchaseOrder } from '@/features/purchasing
  */
 export default function NewPurchaseOrderScreen() {
   const router = useRouter();
+  const toast = useToast();
   const create = useCreatePurchaseOrder();
 
   const params = useLocalSearchParams<{
@@ -63,6 +65,7 @@ export default function NewPurchaseOrderScreen() {
             onSuccess: (order) => {
               // Replaced, not pushed, so "back" returns to the list rather than
               // to a form that would create a second order if resubmitted.
+              toast.success('Purchase order created', order.purchaseOrderNumber);
               router.replace({ pathname: '/purchases/[id]', params: { id: order.id } });
             },
           });

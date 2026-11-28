@@ -24,14 +24,14 @@ export const SALE_STATUS_LABEL: Readonly<Record<SaleStatus, string>> = {
 /**
  * Semantic tones from the existing palette. No new colours.
  *
- * The progression reads as one: neutral while it is only a draft, primary once
- * it is a live commitment, success when the goods have gone, destructive when it
+ * The progression reads as one: neutral while it is only a draft, info once
+ * it is a live commitment (not primary: the brand accent is red), success when the goods have gone, destructive when it
  * was called off, warning when goods came back — a returned sale is not a
  * failure, but it is something somebody should notice.
  */
 export const SALE_STATUS_TONE: Readonly<Record<SaleStatus, BadgeTone>> = {
   DRAFT: 'neutral',
-  CONFIRMED: 'primary',
+  CONFIRMED: 'info',
   FULFILLED: 'success',
   CANCELLED: 'destructive',
   RETURNED: 'warning',

@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { FormField } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { ConfirmDialog, Modal } from '@/components/overlay';
@@ -69,6 +69,7 @@ function InlineError({ message }: { message: string }) {
  */
 export default function CompanyMembersScreen() {
   const router = useRouter();
+  const toast = useToast();
   const activeCompany = useActiveCompany();
   const canManage = useHasPermission(MANAGE_MEMBERS);
 
@@ -162,6 +163,7 @@ export default function CompanyMembersScreen() {
       <Header
         title="Members"
         subtitle={activeCompany?.company.name}
+        description="People who can sign in to this company. Tap a member to change their role."
         onBack={() => router.back()}
       />
 
@@ -348,7 +350,12 @@ export default function CompanyMembersScreen() {
                   if (selected === null) return;
                   updateMember.mutate(
                     { membershipId: selected.id, role: draftRole },
-                    { onSuccess: closeMember },
+                    {
+                      onSuccess: () => {
+                        closeMember();
+                        toast.success('Role updated');
+                      },
+                    },
                   );
                 }}
               />
@@ -427,7 +434,14 @@ export default function CompanyMembersScreen() {
                     onPress={() =>
                       updateMember.mutate(
                         { membershipId: selected.id, isActive: !selected.isActive },
-                        { onSuccess: closeMember },
+                        {
+                          onSuccess: () => {
+                            closeMember();
+                            toast.success(
+                              selected.isActive ? 'Member deactivated' : 'Member reactivated',
+                            );
+                          },
+                        },
                       )
                     }
                     accessibilityHint={
@@ -472,7 +486,12 @@ export default function CompanyMembersScreen() {
         }}
         onConfirm={() => {
           if (selected === null) return;
-          removeMember.mutate(selected.id, { onSuccess: closeMember });
+          removeMember.mutate(selected.id, {
+            onSuccess: () => {
+              closeMember();
+              toast.success('Member removed');
+            },
+          });
         }}
       />
     </Screen>

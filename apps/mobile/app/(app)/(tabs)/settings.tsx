@@ -170,7 +170,7 @@ function AccountCard({ user }: AccountCardProps) {
         </View>
         {/* Platform authority is worth surfacing; ordinary membership is not —
             a member's role belongs to the company card below. */}
-        {user.globalRole === 'SUPER_ADMIN' ? <Badge label="Platform" tone="primary" /> : null}
+        {user.globalRole === 'SUPER_ADMIN' ? <Badge label="Platform" tone="info" /> : null}
       </View>
     </Card>
   );
@@ -192,7 +192,7 @@ function CompanyCard({ membership }: CompanyCardProps) {
           {membership.company.code} · {membership.username}
         </Text>
       </View>
-      <Badge label={COMPANY_ROLE_LABEL[membership.role]} tone="primary" />
+      <Badge label={COMPANY_ROLE_LABEL[membership.role]} tone="info" />
     </View>
   );
 }

@@ -290,6 +290,40 @@ describe('InventoryScreen', () => {
     ).toBeTruthy();
   });
 
+  it('offers stock in and out on each row, opening the same operation form', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<InventoryScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Stock in, Nike Air Max at Shop'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/operation',
+      params: { kind: 'stock-in', variantId: 'var-1', location: 'SHOP' },
+    });
+
+    await fireEvent.press(screen.getByLabelText('Stock out, Nike Air Max at Shop'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/operation',
+      params: { kind: 'stock-out', variantId: 'var-1', location: 'SHOP' },
+    });
+  });
+
+  it('keeps the row itself a link to the position when actions are shown', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<InventoryScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Nike Air Max, 23 at Shop'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/inventory/[id]', params: { id: 'inv-shop' } });
+  });
+
+  it('offers no row actions to someone who may only look', async () => {
+    signedIn(['inventory:read']);
+    await renderWithProviders(<InventoryScreen />);
+    await screen.findByText('Nike Air Max');
+
+    expect(screen.queryByLabelText(/^Stock in, /)).toBeNull();
+    expect(screen.queryByLabelText(/^Stock out, /)).toBeNull();
+  });
+
   it('marks a position holding nothing rather than hiding it', async () => {
     // "None at the Shop" is information. A row that looked empty would read as
     // a rendering failure.
@@ -1121,7 +1155,7 @@ describe('TransfersScreen actions', () => {
 
     await renderWithProviders(<TransfersScreen />);
     await screen.findByText('No numbered transfers yet');
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New transfer' })).toBeNull();
   });
 });
 

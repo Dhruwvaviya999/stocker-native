@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
@@ -21,7 +20,6 @@ import {
 import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
-import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
@@ -41,7 +39,6 @@ const READ_SUPPLIERS = 'supplier:read';
 export default function PurchasesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const colors = useThemeColors();
 
   const canCreate = useHasPermission(CREATE_PURCHASE);
   const canReadSuppliers = useHasPermission(READ_SUPPLIERS);
@@ -107,33 +104,31 @@ export default function PurchasesScreen() {
           large
           title="Purchases"
           subtitle={query.isSuccess ? `${String(total)} purchase orders` : undefined}
+          description="Orders to your suppliers. Create an order, submit it, then receive stock as it arrives."
           right={
-            <View className="flex-row items-center gap-2">
-              {canReadSuppliers ? (
-                <Pressable
-                  onPress={() => router.push('/suppliers')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Suppliers"
-                  accessibilityHint="Opens the supplier list"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="people-outline" size={22} color={colors.foreground} />
-                </Pressable>
-              ) : null}
-              {canCreate ? (
-                <Button
-                  label="New"
-                  size="sm"
-                  leftIcon="add"
-                  onPress={() => router.push('/purchases/new')}
-                  accessibilityHint="Opens the new purchase order form"
-                />
-              ) : null}
-            </View>
+            canCreate ? (
+              <Button
+                label="New order"
+                size="sm"
+                leftIcon="add"
+                onPress={() => router.push('/purchases/new')}
+                accessibilityHint="Opens the new purchase order form"
+              />
+            ) : null
           }
         />
 
         <View className="gap-3 pb-3">
+          {canReadSuppliers ? (
+            <Button
+              label="Suppliers"
+              variant="secondary"
+              size="sm"
+              leftIcon="people-outline"
+              onPress={() => router.push('/suppliers')}
+              accessibilityHint="Opens the supplier list"
+            />
+          ) : null}
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}

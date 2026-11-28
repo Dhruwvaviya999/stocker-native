@@ -356,7 +356,7 @@ describe('SuppliersScreen', () => {
     await renderWithProviders(<SuppliersScreen />);
     await screen.findByText('ABC Footwear');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByLabelText('New supplier')).toBeNull();
   });
 });
 
@@ -508,7 +508,7 @@ describe('PurchasesScreen', () => {
     await renderWithProviders(<PurchasesScreen />);
     await screen.findByText('PO-2026-000124');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByLabelText('New order')).toBeNull();
   });
 });
 

@@ -162,6 +162,7 @@ export default function AuditScreen() {
       <Header
         title="Activity log"
         subtitle={total === 0 ? undefined : `${String(total)} recorded`}
+        description="Who changed what in this company, and when."
         onBack={() => router.back()}
       />
 

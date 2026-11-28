@@ -32,6 +32,11 @@ module.exports = {
           subtle: semantic('primary-subtle'),
           pressed: semantic('primary-pressed'),
         },
+        info: {
+          DEFAULT: semantic('info'),
+          foreground: semantic('info-foreground'),
+          subtle: semantic('info-subtle'),
+        },
         success: {
           DEFAULT: semantic('success'),
           foreground: semantic('success-foreground'),

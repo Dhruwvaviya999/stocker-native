@@ -286,7 +286,7 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
             <Text variant="bodySm" tone="muted">
               Going to
             </Text>
-            <Badge label={LOCATION_LABEL[location]} tone="primary" size="md" />
+            <Badge label={LOCATION_LABEL[location]} tone="info" size="md" />
           </View>
         </Card>
 

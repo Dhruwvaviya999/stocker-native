@@ -41,10 +41,13 @@ const VARIANT: Record<ButtonVariant, VariantSpec> = {
     tone: 'primary',
     ink: 'primary',
   },
+  // Tinted, not solid. The brand accent is red too, so a solid red "Delete"
+  // would be indistinguishable from a solid red "Save" — the difference has to
+  // be in the shape of the fill, not only in the label.
   destructive: {
-    container: 'bg-destructive active:bg-destructive-pressed',
-    tone: 'onDestructive',
-    ink: 'destructiveForeground',
+    container: 'border border-destructive/40 bg-destructive-subtle active:bg-destructive/20',
+    tone: 'destructive',
+    ink: 'destructive',
   },
 };
 
@@ -83,6 +86,8 @@ export interface ButtonProps {
   rightIcon?: IoniconName;
   onPress?: () => void;
   className?: string;
+  /** Defaults to `label`. Set only when the visible label is a short form of a longer name. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
 }
 
@@ -97,6 +102,7 @@ export function Button({
   rightIcon,
   onPress,
   className,
+  accessibilityLabel,
   accessibilityHint,
 }: ButtonProps) {
   const colors = useThemeColors();
@@ -111,7 +117,7 @@ export function Button({
       disabled={blocked}
       hitSlop={dimensions.hitSlop}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: blocked, busy: loading }}
       className={cn(

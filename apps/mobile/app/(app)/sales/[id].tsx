@@ -2,7 +2,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { ErrorState, LoadingState } from '@/components/feedback';
+import { ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
@@ -108,6 +108,7 @@ function StockEventCard({ title, event, direction }: StockEventCardProps) {
  */
 export default function SaleDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const saleId = params.id;
 
@@ -311,7 +312,11 @@ export default function SaleDetailScreen() {
             <Button
               label="Confirm sale"
               leftIcon="checkmark-circle-outline"
-              onPress={() => confirm.mutate(sale.id)}
+              onPress={() =>
+                confirm.mutate(sale.id, {
+                  onSuccess: () => { toast.success('Sale confirmed', sale.salesOrderNumber); },
+                })
+              }
               loading={confirm.isPending}
               disabled={busy}
               fullWidth
@@ -397,7 +402,10 @@ export default function SaleDetailScreen() {
         loading={cancel.isPending}
         onCancel={() => { setConfirmingCancel(false); }}
         onConfirm={() => {
-          cancel.mutate(sale.id, { onSettled: () => { setConfirmingCancel(false); } });
+          cancel.mutate(sale.id, {
+            onSuccess: () => { toast.success('Sale cancelled', sale.salesOrderNumber); },
+            onSettled: () => { setConfirmingCancel(false); },
+          });
         }}
       />
     </Screen>

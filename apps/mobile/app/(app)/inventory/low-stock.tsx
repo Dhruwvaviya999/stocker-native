@@ -132,6 +132,7 @@ export default function LowStockScreen() {
       <Header
         title="Low stock"
         subtitle={total === 0 ? undefined : `${String(total)} needing attention`}
+        description="Items at or below their min stock. Tap one to open it and restock."
         onBack={() => router.back()}
       />
 

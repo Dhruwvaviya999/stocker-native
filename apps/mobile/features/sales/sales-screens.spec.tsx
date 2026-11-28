@@ -343,7 +343,7 @@ describe('SalesScreen', () => {
     await renderWithProviders(<SalesScreen />);
     await screen.findByText('SO-2026-000042');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByLabelText('New sale')).toBeNull();
   });
 });
 
@@ -915,7 +915,7 @@ describe('CustomersScreen', () => {
     await renderWithProviders(<CustomersScreen />);
     await screen.findByText('Priya Sharma');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByLabelText('New customer')).toBeNull();
   });
 });
 

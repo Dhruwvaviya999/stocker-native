@@ -9,6 +9,14 @@ import { useThemeColors } from '@/lib/theme';
 export interface HeaderProps {
   title: string;
   subtitle?: string;
+  /**
+   * One plain sentence saying what this screen is for and what to do on it.
+   *
+   * Full width, under the title row rather than beside it: the row is shared
+   * with the back button and actions, and a sentence squeezed into what is left
+   * of it would wrap after three words.
+   */
+  description?: string;
   onBack?: () => void;
   right?: ReactNode;
   large?: boolean;
@@ -16,18 +24,22 @@ export interface HeaderProps {
 }
 
 /** In-screen header — expo-router's native header is disabled app-wide. */
-export function Header({ title, subtitle, onBack, right, large = false, className }: HeaderProps) {
+export function Header({
+  title,
+  subtitle,
+  description,
+  onBack,
+  right,
+  large = false,
+  className,
+}: HeaderProps) {
   const colors = useThemeColors();
 
-  return (
-    <View
-      className={cn(
-        'min-h-touch-min flex-row items-center gap-3',
-        // Large headers float on the page; compact ones need a separating hairline.
-        large ? 'pb-4 pt-2' : 'border-b border-border py-3',
-        className,
-      )}
-    >
+  // Large headers float on the page; compact ones need a separating hairline.
+  const frame = large ? 'pb-4 pt-2' : 'border-b border-border py-3';
+
+  const row = (
+    <>
       {onBack ? (
         <Pressable
           onPress={onBack}
@@ -57,6 +69,23 @@ export function Header({ title, subtitle, onBack, right, large = false, classNam
       </View>
 
       {right ? <View className="shrink-0 flex-row items-center gap-2">{right}</View> : null}
+    </>
+  );
+
+  if (!description) {
+    return (
+      <View className={cn('min-h-touch-min flex-row items-center gap-3', frame, className)}>
+        {row}
+      </View>
+    );
+  }
+
+  return (
+    <View className={cn(frame, className)}>
+      <View className="min-h-touch-min flex-row items-center gap-3">{row}</View>
+      <Text variant="bodySm" tone="subtle" numberOfLines={2} className="mt-2">
+        {description}
+      </Text>
     </View>
   );
 }
