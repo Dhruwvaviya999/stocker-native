@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Pressable, View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { FormField, SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { Modal } from '@/components/overlay';
@@ -83,6 +83,9 @@ export function TaxonomyScreen({
   const colors = useThemeColors();
   const canCreate = useHasPermission(createPermission);
   const canUpdate = useHasPermission(updatePermission);
+  const toast = useToast();
+  // "category" -> "Category", for the start of a confirmation sentence.
+  const nounTitle = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
@@ -114,10 +117,23 @@ export function TaxonomyScreen({
     };
 
     if (editing === null) {
-      create.mutate(input, { onSuccess: () => setEditorOpen(false) });
+      create.mutate(input, {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(`${nounTitle} created`, input.name);
+        },
+      });
       return;
     }
-    update.mutate({ id: editing.id, ...input }, { onSuccess: () => setEditorOpen(false) });
+    update.mutate(
+      { id: editing.id, ...input },
+      {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(`${nounTitle} updated`, input.name);
+        },
+      },
+    );
   });
 
   const items = query.data?.items ?? [];
@@ -262,7 +278,15 @@ export function TaxonomyScreen({
               onPress={() =>
                 update.mutate(
                   { id: editing.id, isActive: !editing.isActive },
-                  { onSuccess: () => setEditorOpen(false) },
+                  {
+                    onSuccess: () => {
+                      setEditorOpen(false);
+                      toast.success(
+                        `${nounTitle} ${editing.isActive ? 'deactivated' : 'reactivated'}`,
+                        editing.name,
+                      );
+                    },
+                  },
                 )
               }
               accessibilityHint={

@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { ErrorBoundary, OfflineBannerHost } from '@/components/feedback';
+import { ErrorBoundary, OfflineBannerHost, ToastProvider } from '@/components/feedback';
 import { useAuthBootstrap, useSessionRevalidation } from '@/features/auth';
 import { markBoot } from '@/lib/boot-timing';
 import { NetworkStatusProvider } from '@/lib/network';
@@ -77,6 +77,9 @@ function RootNavigator() {
  *   ThemeProvider            palette for everything below.
  *   OfflineBannerHost        claims the top inset when offline, so it must sit
  *                            above the screens that would otherwise claim it.
+ *   ToastProvider            above the navigator so a confirmation survives the
+ *                            navigation that usually follows it; below the
+ *                            banner so a toast never covers it.
  */
 export default function RootLayout() {
   // Created inside the component (not at module scope) so Fast Refresh cannot
@@ -100,7 +103,9 @@ export default function RootLayout() {
               */}
               <ErrorBoundary label="the app">
                 <OfflineBannerHost>
-                  <RootNavigator />
+                  <ToastProvider>
+                    <RootNavigator />
+                  </ToastProvider>
                 </OfflineBannerHost>
               </ErrorBoundary>
             </ThemeProvider>

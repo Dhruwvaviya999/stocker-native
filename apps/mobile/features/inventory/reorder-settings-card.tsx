@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { useToast } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Button, Card, Text, ToggleRow } from '@/components/ui';
 import { useHasPermission } from '@/store/company-store';
@@ -86,6 +87,7 @@ export interface ReorderSettingsCardProps {
 export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
   const canEdit = useHasPermission('inventory:reorder_settings');
   const update = useUpdateReorderSettings(position.id);
+  const toast = useToast();
 
   const [editing, setEditing] = useState(false);
   const [point, setPoint] = useState(
@@ -128,7 +130,12 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
     setLocalError(null);
     update.mutate(
       { reorderPoint: parsedPoint.value, reorderTarget: parsedTarget.value },
-      { onSuccess: () => { setEditing(false); } },
+      {
+        onSuccess: () => {
+          setEditing(false);
+          toast.success('Min stock saved');
+        },
+      },
     );
   }
 

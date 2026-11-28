@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
@@ -57,6 +57,7 @@ function DetailRow({ icon, label, value }: DetailRowProps) {
  */
 export default function SupplierDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const supplierId = params.id;
 
@@ -123,7 +124,12 @@ export default function SupplierDetailScreen() {
           onSubmit={(input) => {
             save.mutate(
               { id: supplier.id, ...input },
-              { onSuccess: () => setEditing(false) },
+              {
+                onSuccess: () => {
+                  setEditing(false);
+                  toast.success('Supplier updated');
+                },
+              },
             );
           }}
         />
@@ -288,7 +294,11 @@ export default function SupplierDetailScreen() {
               // Reactivating goes straight through; only the removal asks.
               onPress={() => {
                 if (supplier.isActive) setConfirmingDeactivate(true);
-                else setStatus.mutate({ id: supplier.id, isActive: true });
+                else
+                  setStatus.mutate(
+                    { id: supplier.id, isActive: true },
+                    { onSuccess: () => { toast.success('Supplier reactivated'); } },
+                  );
               }}
               fullWidth
             />
@@ -311,7 +321,10 @@ export default function SupplierDetailScreen() {
         onConfirm={() => {
           setStatus.mutate(
             { id: supplier.id, isActive: false },
-            { onSettled: () => { setConfirmingDeactivate(false); } },
+            {
+              onSuccess: () => { toast.success('Supplier deactivated'); },
+              onSettled: () => { setConfirmingDeactivate(false); },
+            },
           );
         }}
       />

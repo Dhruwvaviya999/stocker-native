@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
-import { EmptyState, ErrorState, ListSkeleton, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
@@ -57,6 +57,7 @@ function DetailRow({ icon, label, value }: DetailRowProps) {
  */
 export default function CustomerDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const customerId = params.id;
 
@@ -117,7 +118,15 @@ export default function CustomerDetailScreen() {
           errorMessage={save.errorMessage}
           onCancel={() => setEditing(false)}
           onSubmit={(input) => {
-            save.mutate({ id: customer.id, ...input }, { onSuccess: () => setEditing(false) });
+            save.mutate(
+              { id: customer.id, ...input },
+              {
+                onSuccess: () => {
+                  setEditing(false);
+                  toast.success('Customer updated');
+                },
+              },
+            );
           }}
         />
       </Screen>
@@ -298,7 +307,11 @@ export default function CustomerDetailScreen() {
                */
               onPress={() => {
                 if (customer.isActive) setConfirmingDeactivate(true);
-                else setStatus.mutate({ id: customer.id, isActive: true });
+                else
+                  setStatus.mutate(
+                    { id: customer.id, isActive: true },
+                    { onSuccess: () => { toast.success('Customer reactivated'); } },
+                  );
               }}
               fullWidth
             />
@@ -335,7 +348,10 @@ export default function CustomerDetailScreen() {
         onConfirm={() => {
           setStatus.mutate(
             { id: customer.id, isActive: false },
-            { onSettled: () => { setConfirmingDeactivate(false); } },
+            {
+              onSuccess: () => { toast.success('Customer deactivated'); },
+              onSettled: () => { setConfirmingDeactivate(false); },
+            },
           );
         }}
       />

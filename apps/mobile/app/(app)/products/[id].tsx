@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Image, Pressable, ScrollView, View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
@@ -111,6 +111,7 @@ function VariantRow({ variant, divided, canEdit, onPress }: VariantRowProps) {
  */
 export default function ProductDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useThemeColors();
 
@@ -135,7 +136,12 @@ export default function ProductDetailScreen() {
     if (id === undefined) return;
     saveVariant.mutate(
       { ...draft, productId: id, ...(draft.id === undefined ? {} : { variantId: draft.id }) },
-      { onSuccess: () => setEditorOpen(false) },
+      {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(draft.id === undefined ? 'Variant added' : 'Variant updated');
+        },
+      },
     );
   };
 
@@ -317,7 +323,11 @@ export default function ProductDetailScreen() {
                 onPress={() => {
                   // Reactivating goes straight through; only the removal asks.
                   if (item.isActive) setConfirmingDeactivate(true);
-                  else setStatus.mutate({ id: item.id, isActive: true });
+                  else
+                    setStatus.mutate(
+                      { id: item.id, isActive: true },
+                      { onSuccess: () => { toast.success('Product reactivated'); } },
+                    );
                 }}
                 accessibilityHint={
                   item.isActive
@@ -350,7 +360,12 @@ export default function ProductDetailScreen() {
               onDeactivate: () =>
                 deactivateVariant.mutate(
                   { productId: id, variantId: editingVariant.id },
-                  { onSuccess: () => setEditorOpen(false) },
+                  {
+                    onSuccess: () => {
+                      setEditorOpen(false);
+                      toast.success('Variant deactivated');
+                    },
+                  },
                 ),
             }
           : {})}
@@ -375,7 +390,10 @@ export default function ProductDetailScreen() {
         onConfirm={() => {
           setStatus.mutate(
             { id: item.id, isActive: false },
-            { onSettled: () => { setConfirmingDeactivate(false); } },
+            {
+              onSuccess: () => { toast.success('Product deactivated'); },
+              onSettled: () => { setConfirmingDeactivate(false); },
+            },
           );
         }}
       />

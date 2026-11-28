@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 
-import { EmptyState } from '@/components/feedback';
+import { EmptyState, useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { ProductForm, useCreateProduct } from '@/features/catalog';
 import { useHasPermission } from '@/store/company-store';
@@ -9,6 +9,7 @@ const CREATE_PRODUCT = 'product:create';
 
 export default function NewProductScreen() {
   const router = useRouter();
+  const toast = useToast();
   const canCreate = useHasPermission(CREATE_PRODUCT);
   const createProduct = useCreateProduct();
 
@@ -41,6 +42,7 @@ export default function NewProductScreen() {
             onSuccess: (product) => {
               // `replace`, so backing out of the new product does not return to
               // an empty form that would create a duplicate.
+              toast.success('Product created', product.articleName);
               router.replace({ pathname: '/products/[id]', params: { id: product.id } });
             },
           });

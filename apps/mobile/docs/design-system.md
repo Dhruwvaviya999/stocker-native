@@ -222,6 +222,7 @@ shape, so there is nothing honest to draw ahead of it.
 | Offline, nothing cached | `OfflineEmptyState` | not an error; a network fact |
 | Showing cached data | `StaleNotice` | says how old it is rather than hiding it |
 | Result unknown | `UnknownResultNotice` | neither success nor failure is claimed |
+| Done, otherwise silent | `useToast().success` | a save that navigates away, a status change; not for flows that end on a result screen, never for form errors |
 
 ---
 
