@@ -29,11 +29,12 @@ import {
   CompanyMembership,
   type CompanyMembershipDocument,
 } from './schemas/company-membership.schema';
+import { Company, type CompanyDocument } from './schemas/company.schema';
 
 
 const MEMBER_NOT_FOUND_MESSAGE = 'Member not found in this company.';
 const SHARED_ACCOUNT_MESSAGE =
-  "This person's account is also used in another company, so its password cannot be reset from here.";
+  "This person's account is also used in another company, so only a platform administrator can reset its password.";
 const PLATFORM_ACCOUNT_MESSAGE = 'A platform administrator account cannot be reset from here.';
 const CANNOT_GRANT_ROLE_MESSAGE = 'You cannot grant a role higher than your own.';
 const SELF_MANAGEMENT_MESSAGE =
@@ -78,6 +79,8 @@ export class MembershipsService {
     private readonly membershipModel: Model<CompanyMembershipDocument>,
     @InjectModel(RefreshToken.name)
     private readonly refreshTokenModel: Model<RefreshTokenDocument>,
+    @InjectModel(Company.name)
+    private readonly companyModel: Model<CompanyDocument>,
     private readonly usersService: UsersService,
     private readonly companyUsers: CompanyUsersService,
     private readonly passwordService: PasswordService,
@@ -159,10 +162,19 @@ export class MembershipsService {
    *
    * The password belongs to the ACCOUNT, not the membership, so resetting it
    * here would also change how that person signs into any other company. An
-   * administrator of one tenant must not hold that power over another, so the
-   * reset is refused for an account with memberships elsewhere (and for
-   * platform accounts). Same actor-versus-target rules as a role change: not
+   * administrator of one tenant must not hold that power over another, so a
+   * company administrator is refused for an account with memberships
+   * elsewhere. The PLATFORM is not — a SUPER_ADMIN acting with no membership
+   * in this company: its authority already covers the whole account, and
+   * without it a shared account (or a company whose only ADMIN forgot their
+   * password) would have no way back in. A SUPER_ADMIN who IS a member here
+   * acts as that member, under the company's rules. A platform account is
+   * refused to everyone. Same actor-versus-target rules as a role change: not
    * yourself, and not anyone above your own role.
+   *
+   * A platform reset is marked as the platform's in the audit record, and for
+   * a shared account it is recorded in every company the account belongs to —
+   * see the notes above those calls.
    */
   async resetPassword(
     context: CompanyContext,
@@ -182,12 +194,39 @@ export class MembershipsService {
       throw forbidden(ErrorCode.PERMISSION_DENIED, PLATFORM_ACCOUNT_MESSAGE);
     }
 
+    /*
+     * ONE condition for both platform rules below — the shared-account bypass
+     * and the audit marker — so they cannot disagree: the platform is a
+     * SUPER_ADMIN acting here with no membership. (The guard only ever leaves
+     * the membership out for a SUPER_ADMIN; both halves are stated anyway.)
+     */
+    const actingAsPlatform =
+      actor.globalRole === GlobalRole.SUPER_ADMIN && context.membership === undefined;
+
+    /*
+     * The account's memberships in OTHER companies, read before anything is
+     * written. They decide the company-administrator refusal below, and for a
+     * platform reset they are where the extra audit records go. Reading them
+     * after the password changed would let a failed read turn a completed
+     * reset into an error — with those records missing.
+     */
     const elsewhere = await this.membershipModel
-      .exists({ user: user._id, company: { $ne: new Types.ObjectId(context.id) } })
+      .find({ user: user._id, company: { $ne: new Types.ObjectId(context.id) } })
       .exec();
-    if (elsewhere !== null) {
+
+    // Company administrators only: a tenant's authority stops at its own
+    // boundary, while the platform's already spans the account's other
+    // companies — and is the only authority that can reset a shared account.
+    if (!actingAsPlatform && elsewhere.length > 0) {
       throw forbidden(ErrorCode.PERMISSION_DENIED, SHARED_ACCOUNT_MESSAGE);
     }
+
+    const otherCompanies =
+      actingAsPlatform && elsewhere.length > 0
+        ? await this.companyModel
+            .find({ _id: { $in: elsewhere.map((other) => other.company) } })
+            .exec()
+        : [];
 
     const passwordHash = await this.passwordService.hash(dto.password);
     await this.usersService.setPasswordHash(user._id.toString(), passwordHash);
@@ -200,13 +239,77 @@ export class MembershipsService {
       .updateMany({ user: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } })
       .exec();
 
+    /*
+     * A SUPER_ADMIN with no membership here appears in no member list, so the
+     * company's administrators must be able to tell from the record alone that
+     * the platform reset this login, not one of them. `byPlatform` is absent
+     * rather than false on an ordinary reset, as `actorRole` is absent the
+     * other way round.
+     */
+    const target = `${auditText(user.name)} (${membership.username})`;
+
     await this.audit.record(context, actor, {
       action: AuditAction.MEMBER_PASSWORD_RESET,
       targetType: AuditTargetType.MEMBERSHIP,
       targetId: membership._id,
-      summary: `Reset the password of ${auditText(user.name)} (${membership.username})`,
-      metadata: { userId: user._id.toString(), username: membership.username },
+      summary: actingAsPlatform
+        ? `Platform administrator reset the password of ${target}`
+        : `Reset the password of ${target}`,
+      metadata: {
+        userId: user._id.toString(),
+        username: membership.username,
+        ...(actingAsPlatform ? { byPlatform: true } : {}),
+      },
     });
+
+    if (actingAsPlatform) {
+      await this.recordPlatformResetElsewhere(actor, user._id, user.name, elsewhere, otherCompanies);
+    }
+  }
+
+  /**
+   * A platform reset of a SHARED account changes its login, and ends its
+   * sessions, in every company it belongs to, not only the one the reset went
+   * through. Each of those companies' administrators would otherwise see a
+   * member's password stop working with nothing in their own trail — and the
+   * operator, by choosing the company to go through, would be choosing which
+   * tenant gets the record.
+   *
+   * So each other company gets the same record in its OWN terms: its
+   * membership as the target, its username, the platform marker. It never
+   * names the company the reset was done through, so one tenant does not learn
+   * where else the person works.
+   *
+   * Takes what `resetPassword` read BEFORE the password changed, so nothing
+   * here can fail after the fact: it only calls `AuditService.record`, which
+   * does not throw.
+   */
+  private async recordPlatformResetElsewhere(
+    actor: AuthUser,
+    userId: Types.ObjectId,
+    userName: string,
+    elsewhere: readonly CompanyMembershipDocument[],
+    companies: readonly CompanyDocument[],
+  ): Promise<void> {
+    const byId = new Map(companies.map((company) => [company._id.toString(), company]));
+
+    for (const other of elsewhere) {
+      const company = byId.get(other.company.toString());
+      if (company === undefined) continue;
+
+      // No membership: the platform acted, so the record has no actor role.
+      await this.audit.record(
+        { id: company._id.toString(), code: company.code, name: company.name },
+        actor,
+        {
+          action: AuditAction.MEMBER_PASSWORD_RESET,
+          targetType: AuditTargetType.MEMBERSHIP,
+          targetId: other._id,
+          summary: `Platform administrator reset the password of ${auditText(userName)} (${other.username})`,
+          metadata: { userId: userId.toString(), username: other.username, byPlatform: true },
+        },
+      );
+    }
   }
 
   /**

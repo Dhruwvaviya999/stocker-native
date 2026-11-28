@@ -87,7 +87,7 @@ that already committed.
 | Group | Actions |
 | --- | --- |
 | Company | `COMPANY_CREATED`, `COMPANY_UPDATED` |
-| Membership | `MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_DEACTIVATED`, `MEMBER_REACTIVATED`, `MEMBER_REMOVED` |
+| Membership | `MEMBER_ADDED`, `MEMBER_ROLE_CHANGED`, `MEMBER_DEACTIVATED`, `MEMBER_REACTIVATED`, `MEMBER_REMOVED`, `MEMBER_PASSWORD_RESET` |
 | Catalog | `CATEGORY_*`, `BRAND_*`, `PRODUCT_*`, `VARIANT_*` — each `CREATED` / `UPDATED` / `DEACTIVATED` / `REACTIVATED` |
 | Inventory | `INVENTORY_STOCK_IN`, `INVENTORY_STOCK_OUT`, `INVENTORY_TRANSFER`, `INVENTORY_ADJUSTMENT`, `INVENTORY_RETURN`, `INVENTORY_REORDER_SETTINGS_UPDATED` |
 | Purchasing | `SUPPLIER_*`, `PURCHASE_CREATED`, `PURCHASE_SUBMITTED`, `PURCHASE_CANCELLED`, `PURCHASE_RECEIVED` |
@@ -183,6 +183,20 @@ standing, not a gap.
 A platform operator acting inside a company is recorded by name, exactly like
 anybody else. Section 6: privileged access is the access most worth recording,
 and nothing hides the actor because of their global role.
+
+A password reset by a SUPER_ADMIN with no membership in the company is marked
+in the record itself as well: the `MEMBER_PASSWORD_RESET` summary reads
+"Platform administrator reset the password of …" and the metadata carries
+`byPlatform: true` (absent on a company administrator's reset). The operator is
+in no member list and a reset hands somebody that member's login, so the
+company's administrators must be able to tell from the trail alone that the
+platform did it, not one of them. The password itself is never recorded.
+
+A shared account's reset is recorded in every company the account belongs to,
+not only the one the operator went through: the new password works, and the
+old sessions end, in all of them. Each record uses that company's own
+membership and username and never names the company the reset went through, so
+one tenant does not learn where else the person works.
 
 They cannot READ the trail without a real membership — see "Permissions".
 

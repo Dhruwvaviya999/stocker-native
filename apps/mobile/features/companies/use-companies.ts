@@ -116,6 +116,46 @@ export function usePlatformCompanies(enabled: boolean): UseQueryResult<Company[]
   });
 }
 
+/**
+ * The members of any company, for a platform admin (SUPER_ADMIN), who belongs
+ * to none — so the company comes from the caller, not the active company.
+ * Same cache entry as `useCompanyMembers` for that id: it is the same list.
+ * Callers disable it for a suspended company, which the server refuses to
+ * everyone.
+ */
+export function usePlatformCompanyMembers(
+  companyId: string | undefined,
+  enabled: boolean,
+): UseQueryResult<CompanyMember[], Error> {
+  return useQuery({
+    queryKey: companyKeys.members(companyId ?? 'none'),
+    queryFn: ({ signal }) => fetchCompanyMembers(companyId ?? '', { signal }),
+    enabled: enabled && companyId !== undefined && companyId !== '',
+  });
+}
+
+/**
+ * Sets the password of a member of any company, for a platform admin: the way
+ * out when a company's only admin is locked out, or the account also signs in
+ * to another company and so is refused to that company's own admins.
+ *
+ * Refreshes the members list although a password is not on it: a platform
+ * admin sees a company rarely, so acting on it is the moment to update it.
+ */
+export function usePlatformResetMemberPassword(
+  companyId: string,
+): CompanyMutationResult<ResetMemberPasswordVariables, void> {
+  const queryClient = useQueryClient();
+
+  const mutation = useMutation<void, Error, ResetMemberPasswordVariables>({
+    mutationFn: ({ membershipId, password }) =>
+      resetCompanyMemberPassword(companyId, membershipId, password),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: companyKeys.members(companyId) }),
+  });
+
+  return { ...mutation, errorMessage: toErrorMessage(mutation.error) };
+}
+
 /** Creates a company and its first admin (SUPER_ADMIN only). */
 export function useCreateCompany(): CompanyMutationResult<CreateCompanyInput, CreatedCompany> {
   const queryClient = useQueryClient();
