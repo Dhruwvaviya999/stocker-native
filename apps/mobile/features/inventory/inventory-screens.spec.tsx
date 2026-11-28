@@ -1121,7 +1121,7 @@ describe('TransfersScreen actions', () => {
 
     await renderWithProviders(<TransfersScreen />);
     await screen.findByText('No numbered transfers yet');
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New transfer' })).toBeNull();
   });
 });
 

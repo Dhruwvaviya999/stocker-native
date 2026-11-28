@@ -144,11 +144,12 @@ export function TaxonomyScreen({
     <Screen scroll padded edges={['top', 'bottom']}>
       <Header
         title={title}
+        description={`Used to group and filter products. Tap a ${noun} to rename or deactivate it.`}
         onBack={onBack}
         right={
           canCreate ? (
             <Button
-              label="New"
+              label={`New ${noun}`}
               size="sm"
               leftIcon="add"
               onPress={() => open(null)}

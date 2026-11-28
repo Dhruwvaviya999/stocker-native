@@ -138,6 +138,7 @@ export default function ProductsScreen() {
           large
           title="Products"
           subtitle={query.isSuccess ? `${String(total)} in the catalog` : undefined}
+          description="Your articles with their sizes, colours and prices. Tap one for its details."
           right={
             <>
               {/*
@@ -152,7 +153,7 @@ export default function ProductsScreen() {
               />
               {canCreate ? (
                 <Button
-                  label="New"
+                  label="New product"
                   size="sm"
                   leftIcon="add"
                   onPress={() => router.push('/products/new')}

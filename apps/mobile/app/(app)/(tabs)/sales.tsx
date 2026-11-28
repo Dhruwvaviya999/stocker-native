@@ -1,4 +1,3 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
@@ -21,7 +20,6 @@ import {
 import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
-import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
@@ -41,7 +39,6 @@ const READ_CUSTOMERS = 'customer:read';
 export default function SalesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const colors = useThemeColors();
 
   const canCreate = useHasPermission(CREATE_SALE);
   const canReadCustomers = useHasPermission(READ_CUSTOMERS);
@@ -112,33 +109,31 @@ export default function SalesScreen() {
           large
           title="Sales"
           subtitle={query.isSuccess ? `${String(total)} sales` : undefined}
+          description="Sales to customers. Create a sale, confirm it, then fulfil it to take the stock out."
           right={
-            <View className="flex-row items-center gap-2">
-              {canReadCustomers ? (
-                <Pressable
-                  onPress={() => router.push('/customers')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Customers"
-                  accessibilityHint="Opens the customer list"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="people-outline" size={22} color={colors.foreground} />
-                </Pressable>
-              ) : null}
-              {canCreate ? (
-                <Button
-                  label="New"
-                  size="sm"
-                  leftIcon="add"
-                  onPress={() => router.push('/sales/new')}
-                  accessibilityHint="Opens the new sale form"
-                />
-              ) : null}
-            </View>
+            canCreate ? (
+              <Button
+                label="New sale"
+                size="sm"
+                leftIcon="add"
+                onPress={() => router.push('/sales/new')}
+                accessibilityHint="Opens the new sale form"
+              />
+            ) : null
           }
         />
 
         <View className="gap-3 pb-3">
+          {canReadCustomers ? (
+            <Button
+              label="Customers"
+              variant="secondary"
+              size="sm"
+              leftIcon="people-outline"
+              onPress={() => router.push('/customers')}
+              accessibilityHint="Opens the customer list"
+            />
+          ) : null}
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}

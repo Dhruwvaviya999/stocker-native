@@ -237,7 +237,7 @@ describe('ProductsScreen', () => {
     }
   });
 
-  it('offers New only to someone who may create', async () => {
+  it('offers New product only to someone who may create', async () => {
     signedIn(READ_ONLY);
     api.fetchProducts.mockResolvedValue(page([]));
 
@@ -246,16 +246,16 @@ describe('ProductsScreen', () => {
       expect(api.fetchProducts).toHaveBeenCalled();
     });
 
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New product' })).toBeNull();
   });
 
-  it('offers New to a manager', async () => {
+  it('offers New product to a manager', async () => {
     signedIn(MANAGE);
     api.fetchProducts.mockResolvedValue(page([]));
 
     await renderWithProviders(<ProductsScreen />);
 
-    expect(await screen.findByRole('button', { name: 'New' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'New product' })).toBeOnTheScreen();
   });
 
   it('debounces search into a single request', async () => {
@@ -850,7 +850,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     api.createCategory.mockResolvedValue({ ...CATEGORY, id: 'cat-2', name: 'Sandals' });
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.changeText(screen.getByLabelText('Name'), 'Sandals');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
@@ -863,7 +863,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     signedIn(FULL);
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(await screen.findByText('Name is required.')).toBeOnTheScreen();
@@ -889,7 +889,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     await renderWithProviders(<CategoriesScreen />);
     await screen.findByText('Shoes');
 
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New category' })).toBeNull();
   });
 
   it('lists brands on its own screen', async () => {
@@ -911,7 +911,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     );
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.changeText(screen.getByLabelText('Name'), 'Shoes');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 

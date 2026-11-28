@@ -86,6 +86,8 @@ export interface ButtonProps {
   rightIcon?: IoniconName;
   onPress?: () => void;
   className?: string;
+  /** Defaults to `label`. Set only when the visible label is a short form of a longer name. */
+  accessibilityLabel?: string;
   accessibilityHint?: string;
 }
 
@@ -100,6 +102,7 @@ export function Button({
   rightIcon,
   onPress,
   className,
+  accessibilityLabel,
   accessibilityHint,
 }: ButtonProps) {
   const colors = useThemeColors();
@@ -114,7 +117,7 @@ export function Button({
       disabled={blocked}
       hitSlop={dimensions.hitSlop}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: blocked, busy: loading }}
       className={cn(

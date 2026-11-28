@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { Button, Text } from '@/components/ui';
 import {
   EMPTY_INVENTORY_FILTERS,
   InventoryCard,
@@ -120,45 +120,46 @@ export default function InventoryScreen() {
           large
           title="Inventory"
           subtitle={query.isSuccess ? `${String(total)} stock positions` : undefined}
+          description="Live stock at Shop and Godown. Tap an item to stock in, stock out or transfer."
           right={
-            <>
-              <ScanIconButton
-                accessibilityLabel="Scan a barcode"
-                onPress={() =>
-                  router.push({ pathname: '/scan', params: { context: 'inventory' } })
-                }
-              />
-              {/*
-                Low stock, beside the history and the scanner rather than
-                buried in the filter sheet. "What needs reordering" is a
-                question people arrive at this tab already holding, and a
-                filter is somewhere you go once you are already looking.
-              */}
-              <Pressable
-                onPress={() => router.push('/inventory/low-stock')}
-                accessibilityRole="button"
-                accessibilityLabel="Low stock"
-                accessibilityHint="Opens the items at or below their min stock"
-                className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-              >
-                <Ionicons name="alert-circle-outline" size={22} color={colors.foreground} />
-              </Pressable>
-              {canViewHistory ? (
-                <Pressable
-                  onPress={() => router.push('/inventory/movements')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Movement history"
-                  accessibilityHint="Opens every recorded stock movement"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="time-outline" size={22} color={colors.foreground} />
-                </Pressable>
-              ) : null}
-            </>
+            <ScanIconButton
+              accessibilityLabel="Scan a barcode"
+              onPress={() =>
+                router.push({ pathname: '/scan', params: { context: 'inventory' } })
+              }
+            />
           }
         />
 
         <View className="gap-3 pb-3">
+          {/*
+            Low stock and history as LABELLED shortcuts rather than header
+            icons. "What needs reordering" is a question people arrive at this
+            tab already holding, and an unlabelled glyph makes a new user guess
+            which of three circles answers it.
+          */}
+          <View className="flex-row flex-wrap gap-2">
+            <Button
+              label="Low stock"
+              variant="secondary"
+              size="sm"
+              leftIcon="alert-circle-outline"
+              onPress={() => router.push('/inventory/low-stock')}
+              accessibilityHint="Opens the items at or below their min stock"
+            />
+            {canViewHistory ? (
+              <Button
+                label="History"
+                accessibilityLabel="Movement history"
+                variant="secondary"
+                size="sm"
+                leftIcon="time-outline"
+                onPress={() => router.push('/inventory/movements')}
+                accessibilityHint="Opens every recorded stock movement"
+              />
+            ) : null}
+          </View>
+
           {/*
             Scanning is the faster way in and searching is the fallback, so scan
             leads. It is a full-width button rather than only the header icon
@@ -323,7 +324,14 @@ export default function InventoryScreen() {
                       setSearchInput('');
                     },
                   }
-                : {})}
+                : {
+                    // Stock is booked in from a product, so an empty inventory
+                    // points at the place where the first step actually is.
+                    actionLabel: 'Go to products',
+                    onAction: () => {
+                      router.navigate('/products');
+                    },
+                  })}
             />
           }
           ListFooterComponent={
