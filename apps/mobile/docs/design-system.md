@@ -19,21 +19,30 @@ preview, where the surface behind it is neither theme (see
 | Ink | `foreground`, `muted`, `subtle` |
 | Lines | `border`, `border-strong` |
 | Overlay | `scrim` |
-| Accents | `primary`, `success`, `warning`, `destructive` — each with `-foreground` and `-subtle`; `primary` and `destructive` also have `-pressed` |
+| Accents | `primary`, `info`, `success`, `warning`, `destructive` — each with `-foreground` and `-subtle`; `primary` and `destructive` also have `-pressed` |
 
 Values live twice, deliberately: as CSS variables in `global.css` (what
 NativeWind classes read) and as TypeScript in `constants/colors.ts` (for the
 native props that cannot take a className — `ActivityIndicator.color`,
 `StatusBar`, `selectionColor`, navigation themes). **Keep them in sync.**
 
-`scripts/check-contrast.mjs` checks all 44 meaningful pairs against WCAG 2.1 AA
-in both themes. It currently passes 44/44; run it after any palette change.
+`scripts/check-contrast.mjs` checks all 50 meaningful pairs against WCAG 2.1 AA
+in both themes. It currently passes 50/50; run it after any palette change.
+
+### Red is the brand, never a status
+
+`primary` is the brand red (`#C81E3A` light, `#FF5A6B` dark): the action a
+screen exists for, the active tab, links, selection. It is **never** used to
+colour a state. A live, neutral state — an order placed, a sale confirmed, a
+location — uses `info` (blue), so that red on screen only ever means "do this"
+or "this is gone / dangerous".
 
 ### Dark mode is designed, not inverted
 
 Both palettes are authored. The accents are not the light values lightened:
-`primary` moves from `#3A4FCB` to `#7B8AF0` because a saturated blue that reads
-as confident on white reads as a hole on near-black.
+`info` moves from `#3A4FCB` to `#7B8AF0`, and `primary` from `#C81E3A` to
+`#FF5A6B`, because a saturated colour that reads as confident on white reads
+as a hole on near-black.
 
 ---
 
@@ -53,8 +62,8 @@ Eight sizes, and that is the whole ramp. Each is a `[size, lineHeight]` pair in
 | `label` | 13 / 16 | form labels, small captions with weight |
 | `caption` | 12 / 16 | metadata, timestamps, explanatory notes |
 
-Tone is separate from size: `default`, `muted`, `subtle`, `primary`, `success`,
-`warning`, `destructive`, `inverse`, `onDestructive`.
+Tone is separate from size: `default`, `muted`, `subtle`, `primary`, `info`,
+`success`, `warning`, `destructive`, `inverse`, `onDestructive`.
 
 **Not every heading is large and bold.** A screen with three `display` figures
 has no hierarchy at all.
@@ -122,6 +131,11 @@ Five variants, three sizes, one component (`components/ui/button.tsx`).
 | `ghost` | dismissal, cancellation, tertiary navigation |
 | `destructive` | removes, cancels or reverses something |
 
+`destructive` is **tinted, not solid** (red ink on `destructive-subtle` with a
+red hairline). The brand accent is red too, so a solid red "Delete" would be
+indistinguishable from a solid red "Save"; the fill style carries the
+difference.
+
 **Loading behaviour is part of the component**, not of each screen: `loading`
 disables the button, announces `busy` to assistive technology, and keeps the
 label mounted so the width does not jump. Every mutation button uses it.
@@ -138,7 +152,7 @@ a colour.
 | Meaning | Tone | Statuses |
 | --- | --- | --- |
 | Draft, not yet committed | `neutral` | `DRAFT` |
-| A live commitment | `primary` | `ORDERED`, `CONFIRMED` |
+| A live commitment | `info` | `PENDING`, `CONFIRMED` |
 | Needs attention | `warning` | `PARTIALLY_RECEIVED`, `LOW`, `RETURNED` |
 | Complete | `success` | `RECEIVED`, `FULFILLED`, `NORMAL` |
 | Undone or empty | `destructive` | `CANCELLED`, `OUT_OF_STOCK` |

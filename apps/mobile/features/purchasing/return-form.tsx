@@ -251,7 +251,7 @@ export function ReturnForm({ order, onDone }: ReturnFormProps) {
             <Text variant="bodySm" tone="muted">
               Leaving from
             </Text>
-            <Badge label={LOCATION_LABEL[location]} tone="primary" size="md" />
+            <Badge label={LOCATION_LABEL[location]} tone="info" size="md" />
           </View>
         </Card>
 

@@ -10,6 +10,7 @@ export type TextTone =
   | 'muted'
   | 'subtle'
   | 'primary'
+  | 'info'
   | 'success'
   | 'warning'
   | 'destructive'
@@ -55,6 +56,7 @@ const TONE: Record<TextTone, string> = {
   muted: 'text-muted',
   subtle: 'text-subtle',
   primary: 'text-primary',
+  info: 'text-info',
   success: 'text-success',
   warning: 'text-warning',
   destructive: 'text-destructive',

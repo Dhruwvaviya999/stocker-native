@@ -101,7 +101,7 @@ function contrastRatio(a, b) {
 
 const BACKDROPS = ['background', 'surface', 'surface-secondary'];
 const TEXT_TOKENS = ['foreground', 'muted', 'subtle'];
-const ACCENTS = ['primary', 'success', 'warning', 'destructive'];
+const ACCENTS = ['primary', 'info', 'success', 'warning', 'destructive'];
 
 function buildChecks() {
   const checks = [];

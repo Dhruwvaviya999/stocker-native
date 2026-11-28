@@ -25,6 +25,9 @@ export type ColorToken =
   | 'primaryForeground'
   | 'primarySubtle'
   | 'primaryPressed'
+  | 'info'
+  | 'infoForeground'
+  | 'infoSubtle'
   | 'success'
   | 'successForeground'
   | 'successSubtle'
@@ -53,10 +56,14 @@ export const lightColors: ColorPalette = {
   // Overlay scrim — dark in both themes, always used with an opacity modifier.
   scrim: '#0C0F14',
 
-  primary: '#3A4FCB',
+  primary: '#C81E3A',
   primaryForeground: '#FFFFFF',
-  primarySubtle: '#EEF1FE',
-  primaryPressed: '#2F3FA8',
+  primarySubtle: '#FDECEE',
+  primaryPressed: '#A3172F',
+
+  info: '#3A4FCB',
+  infoForeground: '#FFFFFF',
+  infoSubtle: '#EEF1FE',
 
   success: '#127A45',
   successForeground: '#FFFFFF',
@@ -86,10 +93,14 @@ export const darkColors: ColorPalette = {
 
   scrim: '#000000',
 
-  primary: '#7B8AF0',
+  primary: '#FF5A6B',
   primaryForeground: '#0C0F14',
-  primarySubtle: '#1A2036',
-  primaryPressed: '#96A2F5',
+  primarySubtle: '#301218',
+  primaryPressed: '#FF8290',
+
+  info: '#7B8AF0',
+  infoForeground: '#0C0F14',
+  infoSubtle: '#1A2036',
 
   success: '#3DBB74',
   successForeground: '#08130D',

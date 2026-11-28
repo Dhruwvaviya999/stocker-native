@@ -37,11 +37,18 @@
      inverts. Used with an opacity modifier, e.g. `bg-scrim/40`. */
   --color-scrim: 12 15 20;
 
-  /* Accent */
-  --color-primary: 58 79 203;
+  /* Accent — the brand red. For the action a screen exists for, the active
+     tab, links and selection. Never for a status: see `info`. */
+  --color-primary: 200 30 58;
   --color-primary-foreground: 255 255 255;
-  --color-primary-subtle: 238 241 254;
-  --color-primary-pressed: 47 63 168;
+  --color-primary-subtle: 253 236 238;
+  --color-primary-pressed: 163 23 47;
+
+  /* Info — a neutral, live state (an order placed, a sale confirmed, a
+     location). Blue, so that red only ever means "brand" or "danger". */
+  --color-info: 58 79 203;
+  --color-info-foreground: 255 255 255;
+  --color-info-subtle: 238 241 254;
 
   /* Status */
   --color-success: 18 122 69;
@@ -74,10 +81,14 @@
      scrim needs to go further to read as a separate layer. */
   --color-scrim: 0 0 0;
 
-  --color-primary: 123 138 240;
+  --color-primary: 255 90 107;
   --color-primary-foreground: 12 15 20;
-  --color-primary-subtle: 26 32 54;
-  --color-primary-pressed: 150 162 245;
+  --color-primary-subtle: 48 18 24;
+  --color-primary-pressed: 255 130 144;
+
+  --color-info: 123 138 240;
+  --color-info-foreground: 12 15 20;
+  --color-info-subtle: 26 32 54;
 
   --color-success: 61 187 116;
   --color-success-foreground: 8 19 13;
