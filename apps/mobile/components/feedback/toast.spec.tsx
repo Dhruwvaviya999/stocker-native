@@ -48,7 +48,9 @@ describe('Toast', () => {
     );
 
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
-    await fireEvent.press(await screen.findByLabelText('Product created. AB-101 is in the catalog'));
+    await fireEvent.press(
+      await screen.findByLabelText('Product created. AB-101 is in the catalog'),
+    );
 
     expect(screen.queryByText('Product created')).toBeNull();
   });

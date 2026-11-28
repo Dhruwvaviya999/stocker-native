@@ -114,7 +114,11 @@ export default function TabsLayout() {
         options={{
           title: 'Purchases',
           tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'receipt' : 'receipt-outline'} focused={focused} color={color} />
+            <TabIcon
+              name={focused ? 'receipt' : 'receipt-outline'}
+              focused={focused}
+              color={color}
+            />
           ),
         }}
       />
@@ -139,7 +143,11 @@ export default function TabsLayout() {
         options={{
           title: 'Settings',
           tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'settings' : 'settings-outline'} focused={focused} color={color} />
+            <TabIcon
+              name={focused ? 'settings' : 'settings-outline'}
+              focused={focused}
+              color={color}
+            />
           ),
         }}
       />

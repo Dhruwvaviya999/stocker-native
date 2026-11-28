@@ -191,7 +191,13 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
     // every form's submit button, and a toast over either hides the thing the
     // user is about to tap next.
     <View
-      style={{ position: 'absolute', top: insets.top + 8, left: 0, right: 0, pointerEvents: 'box-none' }}
+      style={{
+        position: 'absolute',
+        top: insets.top + 8,
+        left: 0,
+        right: 0,
+        pointerEvents: 'box-none',
+      }}
       className="px-gutter"
     >
       <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>
