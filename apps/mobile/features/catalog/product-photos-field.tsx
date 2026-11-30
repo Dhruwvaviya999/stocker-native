@@ -119,7 +119,7 @@ export function ProductPhotosField({ value, onChange, onBusyChange }: ProductPho
           {uploading ? (
             <View
               style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
-              className="items-center justify-center rounded-lg bg-surface-secondary"
+              className="items-center justify-center rounded-sm bg-surface-secondary"
               accessibilityLabel="Uploading photo"
             >
               <ActivityIndicator color={colors.primary} />

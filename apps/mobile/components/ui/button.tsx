@@ -65,14 +65,14 @@ type SizeSpec = {
 
 const SIZE: Record<ButtonSize, SizeSpec> = {
   sm: {
-    container: 'min-h-[36px] rounded-sm px-3',
+    container: 'min-h-[36px] rounded-full px-3',
     gap: 'gap-1.5',
     label: 'bodySm',
     icon: 16,
     hitSlop: (MIN_TOUCH_TARGET - 36) / 2,
   },
-  md: { container: 'min-h-[44px] rounded-md px-4', gap: 'gap-2', label: 'body', icon: 18 },
-  lg: { container: 'min-h-[52px] rounded-lg px-5', gap: 'gap-2', label: 'heading', icon: 20 },
+  md: { container: 'min-h-[44px] rounded-full px-4', gap: 'gap-2', label: 'body', icon: 18 },
+  lg: { container: 'min-h-[52px] rounded-full px-6', gap: 'gap-2', label: 'heading', icon: 20 },
 };
 
 export interface ButtonProps {

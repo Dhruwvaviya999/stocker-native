@@ -28,7 +28,7 @@ export function CredentialNotice({ name, companyCode, username }: CredentialNoti
       accessible
       accessibilityRole="summary"
       accessibilityLabel={`${name} signs in with company code ${companyCode} and username ${username}`}
-      className="gap-3 rounded-lg bg-success-subtle px-4 py-3"
+      className="gap-3 rounded-md bg-success-subtle px-4 py-3"
     >
       <View className="flex-row items-center gap-2">
         <Ionicons name="checkmark-circle-outline" size={ICON_SIZE} color={colors.success} />

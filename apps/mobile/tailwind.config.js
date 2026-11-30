@@ -61,13 +61,15 @@ module.exports = {
         'gutter-lg': '20px',
         'touch-min': '44px',
       },
+      // The Material 3 shape scale: extra-small, small, medium, large,
+      // extra-large. `rounded-full` is M3's "full" (pill). See the Radius
+      // section of docs/design-system.md for which component takes which.
       borderRadius: {
-        xs: '6px',
+        xs: '4px',
         sm: '8px',
-        md: '10px',
-        lg: '12px',
-        xl: '16px',
-        '2xl': '20px',
+        md: '12px',
+        lg: '16px',
+        xl: '28px',
       },
       fontSize: {
         // [size, lineHeight] — a deliberately small, readable type ramp.

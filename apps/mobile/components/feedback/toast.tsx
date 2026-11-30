@@ -207,7 +207,7 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
           accessibilityLabel={spoken}
           accessibilityHint="Dismisses this message"
           className={cn(
-            'min-h-touch-min flex-row items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 shadow-md',
+            'min-h-touch-min flex-row items-center gap-3 rounded-xs border border-border bg-surface px-4 py-3 shadow-md',
             'active:bg-surface-secondary',
           )}
         >

@@ -192,7 +192,7 @@ export default function ProductDetailScreen() {
 
       <View className="gap-6 pb-6">
         {item.isActive ? null : (
-          <View className="rounded-lg bg-surface-secondary px-4 py-3">
+          <View className="rounded-md bg-surface-secondary px-4 py-3">
             <Text variant="bodySm" tone="muted">
               This product is inactive. It stays in the catalog and in past records, but is not
               offered for sale.
@@ -218,7 +218,7 @@ export default function ProductDetailScreen() {
         ) : (
           <View
             style={{ height: IMAGE_SIZE }}
-            className="items-center justify-center rounded-xl bg-surface-secondary"
+            className="items-center justify-center rounded-md bg-surface-secondary"
           >
             <Ionicons name="image-outline" size={PLACEHOLDER_ICON_SIZE} color={colors.subtle} />
             <Text variant="caption" tone="subtle" className="mt-2">

@@ -86,7 +86,7 @@ export function InventoryAttentionCard({
       accessibilityLabel={`${title}. ${detail}`}
       accessibilityHint="Opens the low stock list"
       className={cn(
-        'min-h-touch-min flex-row items-center gap-3 rounded-lg border border-border px-3 py-3',
+        'min-h-touch-min flex-row items-center gap-3 rounded-md border border-border px-3 py-3',
         'active:bg-surface-secondary',
       )}
     >

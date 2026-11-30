@@ -146,7 +146,7 @@ export function ProductFilterSheet({
             </Text>
             <View
               accessibilityRole="radiogroup"
-              className="overflow-hidden rounded-lg border border-border"
+              className="overflow-hidden rounded-md border border-border"
             >
               {STATUS_OPTIONS.map((option, index) => (
                 <ChoiceRow
@@ -211,7 +211,7 @@ export function ProductFilterSheet({
             </Text>
             <View
               accessibilityRole="radiogroup"
-              className="overflow-hidden rounded-lg border border-border"
+              className="overflow-hidden rounded-md border border-border"
             >
               {PRODUCT_SORTS.map((sort: ProductSort, index) => (
                 <ChoiceRow

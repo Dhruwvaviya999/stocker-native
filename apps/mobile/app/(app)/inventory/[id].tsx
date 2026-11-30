@@ -71,7 +71,7 @@ function QuickAction({ kind, onPress }: QuickActionProps) {
       accessibilityLabel={config.title}
       accessibilityHint={config.description}
       className={cn(
-        'min-h-touch-min flex-1 items-center justify-center gap-1 rounded-lg border border-border py-3',
+        'min-h-touch-min flex-1 items-center justify-center gap-1 rounded-md border border-border py-3',
         'active:bg-surface-secondary',
       )}
     >

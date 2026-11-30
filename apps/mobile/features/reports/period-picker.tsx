@@ -103,7 +103,7 @@ export function PeriodPicker({ value, onChange }: PeriodPickerProps) {
               accessibilityState={{ selected }}
               accessibilityLabel={PRESET_LABEL[preset]}
               className={cn(
-                'min-h-touch-min justify-center rounded-full border px-4 py-2',
+                'min-h-touch-min justify-center rounded-sm border px-4 py-2',
                 selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
                 !selected && 'active:bg-surface-secondary',
               )}
@@ -125,7 +125,7 @@ export function PeriodPicker({ value, onChange }: PeriodPickerProps) {
           accessibilityState={{ selected: value.preset === 'CUSTOM' }}
           accessibilityLabel="Custom period"
           className={cn(
-            'min-h-touch-min flex-row items-center gap-1.5 rounded-full border px-4 py-2',
+            'min-h-touch-min flex-row items-center gap-1.5 rounded-sm border px-4 py-2',
             value.preset === 'CUSTOM'
               ? 'border-primary bg-primary-subtle'
               : 'border-border bg-surface active:bg-surface-secondary',

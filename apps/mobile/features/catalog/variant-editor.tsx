@@ -140,7 +140,7 @@ export function VariantEditor({
               accessible
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
-              className="rounded-lg bg-destructive-subtle px-4 py-3"
+              className="rounded-md bg-destructive-subtle px-4 py-3"
             >
               <Text variant="bodySm" tone="destructive">
                 {errorMessage}

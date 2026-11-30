@@ -14,8 +14,10 @@ export interface ChipProps {
 }
 
 /**
- * One selectable pill in a row of choices — filters and small option sets
+ * One selectable chip in a row of choices — filters and small option sets
  * (location, size type). Selection is announced through `accessibilityState`.
+ * 8px corners (M3 small), not a pill: pills are buttons, so a row of chips
+ * must not read as a row of buttons.
  */
 export function Chip({ label, selected, disabled = false, onPress, accessibilityLabel }: ChipProps) {
   return (
@@ -26,7 +28,7 @@ export function Chip({ label, selected, disabled = false, onPress, accessibility
       accessibilityState={{ selected, disabled }}
       accessibilityLabel={accessibilityLabel ?? label}
       className={cn(
-        'min-h-touch-min justify-center rounded-full border px-4 py-2',
+        'min-h-touch-min justify-center rounded-sm border px-4 py-2',
         selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
         !selected && !disabled && 'active:bg-surface-secondary',
         disabled && 'opacity-40',

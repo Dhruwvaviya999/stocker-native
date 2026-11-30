@@ -28,9 +28,9 @@ type SizeSpec = { container: string; icon: number; hitSlop: number };
 
 const SIZE: Record<IconButtonSize, SizeSpec> = {
   // 36px box + 4px slop on every edge reaches the 44px minimum touch target.
-  sm: { container: 'h-9 w-9 rounded-sm', icon: 18, hitSlop: 4 },
-  md: { container: 'h-11 w-11 rounded-md', icon: 20, hitSlop: 0 },
-  lg: { container: 'h-[52px] w-[52px] rounded-lg', icon: 22, hitSlop: 0 },
+  sm: { container: 'h-9 w-9 rounded-full', icon: 18, hitSlop: 4 },
+  md: { container: 'h-11 w-11 rounded-full', icon: 20, hitSlop: 0 },
+  lg: { container: 'h-[52px] w-[52px] rounded-full', icon: 22, hitSlop: 0 },
 };
 
 export interface IconButtonProps {

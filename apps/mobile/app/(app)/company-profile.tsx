@@ -113,7 +113,7 @@ export default function CompanyProfileScreen() {
                 accessible
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
-                className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+                className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
               >
                 <View className="pt-0.5">
                   <Ionicons
@@ -132,7 +132,7 @@ export default function CompanyProfileScreen() {
               <View
                 accessible
                 accessibilityLiveRegion="polite"
-                className="flex-row items-center gap-2 rounded-lg bg-success-subtle px-4 py-3"
+                className="flex-row items-center gap-2 rounded-md bg-success-subtle px-4 py-3"
               >
                 <Ionicons name="checkmark-circle-outline" size={ICON_SIZE} color={colors.success} />
                 <Text variant="bodySm" tone="success" className="flex-1">

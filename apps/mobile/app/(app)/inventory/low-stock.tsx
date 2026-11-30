@@ -39,7 +39,7 @@ function Chip({ label, selected, onPress }: ChipProps) {
       accessibilityState={{ selected }}
       accessibilityLabel={label}
       className={cn(
-        'min-h-touch-min justify-center rounded-full border px-3 py-1.5',
+        'min-h-touch-min justify-center rounded-sm border px-3 py-1.5',
         selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
       )}
     >

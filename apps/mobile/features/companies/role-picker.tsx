@@ -42,7 +42,7 @@ export function RolePicker({ value, onChange, disabled = false, label = 'Role' }
 
       <View
         accessibilityRole="radiogroup"
-        className="overflow-hidden rounded-lg border border-border"
+        className="overflow-hidden rounded-md border border-border"
       >
         {ASSIGNABLE_COMPANY_ROLES.map((role, index) => {
           const selected = role === value;

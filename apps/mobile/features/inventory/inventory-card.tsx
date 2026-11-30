@@ -78,7 +78,7 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
       ) : (
         <View
           style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
-          className="items-center justify-center rounded-lg bg-surface-secondary"
+          className="items-center justify-center rounded-sm bg-surface-secondary"
         >
           <Ionicons name="cube-outline" size={PLACEHOLDER_ICON_SIZE} color={colors.subtle} />
         </View>

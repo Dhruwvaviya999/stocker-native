@@ -46,7 +46,7 @@ function ToolbarButton({ label, icon, badge, onPress }: ToolbarButtonProps) {
       accessibilityRole="button"
       accessibilityLabel={label}
       className={cn(
-        'h-touch-min flex-row items-center gap-1.5 rounded-md border border-border-strong px-3',
+        'h-touch-min flex-row items-center gap-1.5 rounded-sm border border-border-strong px-3',
         'active:bg-surface-secondary',
       )}
     >

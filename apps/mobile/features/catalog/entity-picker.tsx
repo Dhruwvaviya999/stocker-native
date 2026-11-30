@@ -99,7 +99,7 @@ export function EntityPicker({
         accessibilityHint={`Opens the ${kind} picker`}
         accessibilityState={{ disabled }}
         className={cn(
-          'h-touch-min flex-row items-center justify-between gap-2 rounded-md border px-3',
+          'h-touch-min flex-row items-center justify-between gap-2 rounded-xs border px-3',
           hasError ? 'border-destructive' : 'border-border-strong',
           disabled ? 'bg-surface-secondary' : 'bg-surface',
         )}
@@ -166,7 +166,7 @@ export function EntityPicker({
             <ScrollView
               style={{ maxHeight: LIST_MAX_HEIGHT }}
               keyboardShouldPersistTaps="handled"
-              className="rounded-lg border border-border"
+              className="rounded-md border border-border"
             >
               <View accessibilityRole="radiogroup">
                 {options.map((option, index) => {

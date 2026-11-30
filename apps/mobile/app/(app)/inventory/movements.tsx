@@ -175,7 +175,7 @@ export default function MovementHistoryScreen() {
                 accessibilityState={{ selected }}
                 accessibilityLabel={MOVEMENT_RANGE_LABEL[option]}
                 className={cn(
-                  'min-h-touch-min justify-center rounded-full border px-4 py-2',
+                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
                   selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
                   !selected && 'active:bg-surface-secondary',
                 )}
@@ -212,7 +212,7 @@ export default function MovementHistoryScreen() {
                 accessibilityState={{ selected }}
                 accessibilityLabel={MOVEMENT_TYPE_LABEL[type]}
                 className={cn(
-                  'min-h-touch-min justify-center rounded-full border px-4 py-2',
+                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
                   selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
                   !selected && 'active:bg-surface-secondary',
                 )}

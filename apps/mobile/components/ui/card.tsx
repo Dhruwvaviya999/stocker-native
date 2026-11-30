@@ -47,7 +47,7 @@ export function Card({
   const spec = VARIANT[variant];
   // Deliberately no `overflow-hidden`: on iOS it clips the elevated variant's shadow.
   // Cards that need to clip full-bleed children can pass it through `className`.
-  const base = cn('rounded-lg', spec.container, PADDING[padding]);
+  const base = cn('rounded-md', spec.container, PADDING[padding]);
 
   if (onPress) {
     return (

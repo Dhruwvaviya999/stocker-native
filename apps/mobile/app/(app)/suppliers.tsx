@@ -119,7 +119,7 @@ export default function SuppliersScreen() {
                   accessibilityState={{ selected }}
                   accessibilityLabel={option.label}
                   className={cn(
-                    'h-touch-min justify-center rounded-md border px-3',
+                    'h-touch-min justify-center rounded-sm border px-3',
                     selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
                     !selected && 'active:bg-surface-secondary',
                   )}

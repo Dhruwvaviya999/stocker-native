@@ -98,17 +98,23 @@ Vertical rhythm is `gap-2` (8) inside a group, `gap-3`/`gap-4` between groups,
 
 ## Radius
 
-| Token | Value | Used on |
-| --- | --- | --- |
-| `xs` | 6 | skeleton bars, tiny marks |
-| `sm` | 8 | badges, small controls |
-| `md` | 10 | inputs, buttons |
-| `lg` | 12 | cards |
-| `xl` | 16 | dialogs, sheets |
-| `2xl` | 20 | large surfaces |
+The Material 3 shape scale. Each component takes the corner its M3
+counterpart uses, so shape tells you what a thing is before you read it.
 
-Pills (`rounded-full`) are for **filter chips only**. A screen where everything
-is a pill has no hierarchy either.
+| Token | Value | M3 name | Used on |
+| --- | --- | --- | --- |
+| `xs` | 4 | extra small | text fields and the pickers that look like them, toasts, skeleton text bars |
+| `sm` | 8 | small | chips (filters and option choices), thumbnails |
+| `md` | 12 | medium | cards, notices, bordered list boxes, picker rows, product images |
+| `lg` | 16 | large | reserved (M3 uses it for FABs and side sheets) |
+| `xl` | 28 | extra large | dialogs, the top corners of bottom sheets |
+| `full` | pill | full | buttons, icon buttons, search, segmented choices, badges, avatars, the active-tab pill |
+
+**Pills mean "press me" or "one of these".** Every button and icon button is a
+pill, and so is a segmented choice (equal-width options in a row, e.g. the
+transfer direction). **Chips are not pills**: a row of 8px filter chips never
+reads as a row of buttons. The text input's focus ring is `rounded-[6px]`, the
+4px field plus the 2px ring, so the two curves stay concentric.
 
 ---
 

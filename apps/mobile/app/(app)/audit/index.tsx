@@ -43,7 +43,7 @@ function Chip({ label, selected, onPress }: ChipProps) {
       accessibilityState={{ selected }}
       accessibilityLabel={label}
       className={cn(
-        'min-h-touch-min justify-center rounded-full border px-3 py-1.5',
+        'min-h-touch-min justify-center rounded-sm border px-3 py-1.5',
         selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
       )}
     >
@@ -198,7 +198,7 @@ export default function AuditScreen() {
                 ? 'More filters'
                 : `More filters, ${String(activeFilters)} applied`
             }
-            className="min-h-touch-min justify-center rounded-full border border-border bg-surface px-3 py-1.5"
+            className="min-h-touch-min justify-center rounded-sm border border-border bg-surface px-3 py-1.5"
           >
             <Text variant="caption" weight="medium" tone="muted">
               {activeFilters === 0 ? 'More filters' : `More filters · ${String(activeFilters)}`}

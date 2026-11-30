@@ -44,7 +44,8 @@ export function SearchInput({
     <View
       accessibilityRole="search"
       className={cn(
-        'h-touch-min flex-row items-center rounded-lg bg-surface-secondary px-3',
+        // M3 search bar: a pill with 16px ends, so the icon clears the curve.
+        'h-touch-min flex-row items-center rounded-full bg-surface-secondary px-4',
         className,
       )}
     >

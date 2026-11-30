@@ -49,7 +49,7 @@ function InlineError({ message }: { message: string }) {
       accessible
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+      className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
     >
       <View className="pt-0.5">
         <Ionicons name="alert-circle-outline" size={ERROR_ICON_SIZE} color={colors.destructive} />

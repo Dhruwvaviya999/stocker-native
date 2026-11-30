@@ -40,7 +40,7 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
 
         <View
           accessibilityViewIsModal
-          className="max-h-[85%] w-full overflow-hidden rounded-t-2xl bg-surface pt-3"
+          className="max-h-[85%] w-full overflow-hidden rounded-t-xl bg-surface pt-3"
           // Keeps the last line of content clear of the home indicator.
           style={{ paddingBottom: insets.bottom + spacing.xl }}
         >

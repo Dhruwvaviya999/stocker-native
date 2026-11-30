@@ -96,7 +96,7 @@ export function CustomerPicker({
         accessibilityValue={{ text: label }}
         accessibilityState={{ disabled }}
         className={cn(
-          'min-h-touch-min flex-row items-center justify-between rounded-md border px-3 py-2.5',
+          'min-h-touch-min flex-row items-center justify-between rounded-xs border px-3 py-2.5',
           error === undefined ? 'border-border' : 'border-destructive',
           disabled ? 'opacity-50' : 'active:bg-surface-secondary',
         )}

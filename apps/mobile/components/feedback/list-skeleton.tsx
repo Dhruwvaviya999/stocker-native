@@ -79,7 +79,7 @@ export function ListSkeleton({
               index === rows - 1 && 'border-b-0',
             )}
           >
-            <Skeleton className={cn('rounded-md', variant === 'card' ? 'h-10 w-10' : 'h-8 w-8')} />
+            <Skeleton className={cn('rounded-sm', variant === 'card' ? 'h-10 w-10' : 'h-8 w-8')} />
 
             <View className="flex-1 gap-2">
               {/*
@@ -91,7 +91,7 @@ export function ListSkeleton({
               <Skeleton className={cn('h-3 rounded-xs', index % 3 === 0 ? 'w-2/5' : 'w-1/3')} />
             </View>
 
-            {variant === 'card' ? <Skeleton className="h-5 w-14 rounded-sm" /> : null}
+            {variant === 'card' ? <Skeleton className="h-5 w-14 rounded-full" /> : null}
           </View>
         ))}
       </View>

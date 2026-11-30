@@ -258,7 +258,7 @@ export function TransferBatchForm({ onDone, onViewTransfers }: TransferBatchForm
                 accessibilityLabel={label}
                 accessibilityState={{ selected, checked: selected }}
                 className={cn(
-                  'min-h-touch-min flex-1 items-center justify-center rounded-md border px-3 py-2',
+                  'min-h-touch-min flex-1 items-center justify-center rounded-full border px-3 py-2',
                   selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
                   'active:opacity-70',
                 )}
@@ -347,7 +347,7 @@ export function TransferBatchForm({ onDone, onViewTransfers }: TransferBatchForm
 
       {mutation.isError ? (
         keyReused ? (
-          <View accessibilityRole="alert" className="gap-2 rounded-card bg-warning-subtle p-4">
+          <View accessibilityRole="alert" className="gap-2 rounded-md bg-warning-subtle p-4">
             <View className="flex-row items-center gap-2">
               <Ionicons name="alert-circle" size={16} color={colors.warning} />
               <Text variant="bodySm" weight="semibold" tone="warning">

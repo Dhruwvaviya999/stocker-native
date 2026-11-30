@@ -59,7 +59,8 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 ## UI
 
-- Mobile-first. Material 3 colour, violet brand accent. Light and dark mode both supported.
+- Mobile-first. Material 3 colour and shape, violet brand accent. Light and dark mode both supported.
+- Shape follows the M3 scale in `docs/design-system.md`: buttons are pills, chips 8px, cards 12px.
 - Colours only via the semantic tokens in `apps/mobile/global.css` (NativeWind classes).
 - `primary` (violet) is for actions and selection, never a status. Neutral live states
   (pending order, confirmed sale, a location) use `info`.

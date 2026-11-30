@@ -49,7 +49,7 @@ function InlineError({ message }: { message: string }) {
       accessible
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+      className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
     >
       <View className="pt-0.5">
         <Ionicons name="alert-circle-outline" size={ERROR_ICON_SIZE} color={colors.destructive} />
@@ -105,7 +105,7 @@ function UnitPicker({ value, onChange }: UnitPickerProps) {
               accessibilityLabel={PRODUCT_UNIT_LABEL[unit]}
               accessibilityState={{ selected, checked: selected }}
               className={cn(
-                'min-h-touch-min flex-row items-center gap-1.5 rounded-md border px-3 py-2',
+                'min-h-touch-min flex-row items-center gap-1.5 rounded-sm border px-3 py-2',
                 selected ? 'border-primary bg-primary/5' : 'border-border-strong',
                 'active:opacity-70',
               )}

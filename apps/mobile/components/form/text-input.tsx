@@ -111,10 +111,10 @@ export function TextInput({
       hint={hint}
       className={containerClassName}
     >
-      <View className={cn('rounded-lg border-2', ringClass)}>
+      <View className={cn('rounded-[6px] border-2', ringClass)}>
         <View
           className={cn(
-            'h-touch-min flex-row items-center rounded-md border px-3',
+            'h-touch-min flex-row items-center rounded-xs border px-3',
             disabled ? 'bg-surface-secondary' : 'bg-surface',
             boxBorderClass,
           )}

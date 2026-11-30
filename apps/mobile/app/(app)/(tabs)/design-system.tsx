@@ -406,7 +406,7 @@ export default function DesignSystemScreen() {
                 label="Custom control"
                 hint="Field supplies the label, hint and error slots for anything that is not a text input."
               >
-                <View className="min-h-touch-min justify-center rounded-md border border-border bg-surface-secondary px-3">
+                <View className="min-h-touch-min justify-center rounded-xs border border-border bg-surface-secondary px-3">
                   <Text variant="body" tone="muted">
                     Any child can live inside a Field
                   </Text>
@@ -561,7 +561,7 @@ export default function DesignSystemScreen() {
                   <Skeleton className="h-3 w-3/4 rounded-xs" />
                 </View>
               </View>
-              <Skeleton className="h-24 w-full rounded-lg" />
+              <Skeleton className="h-24 w-full rounded-md" />
             </Card>
 
             {/*

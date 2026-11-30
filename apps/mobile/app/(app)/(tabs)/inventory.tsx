@@ -256,7 +256,7 @@ export default function InventoryScreen() {
                 accessibilityState={{ selected }}
                 accessibilityLabel={STOCK_STATE_LABEL[state]}
                 className={cn(
-                  'h-touch-min flex-row items-center gap-1.5 rounded-md border px-3',
+                  'h-touch-min flex-row items-center gap-1.5 rounded-sm border px-3',
                   selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
                   !selected && 'active:bg-surface-secondary',
                 )}

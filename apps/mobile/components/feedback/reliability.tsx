@@ -142,7 +142,7 @@ export function UnknownResultNotice({
   return (
     <View
       accessibilityRole="alert"
-      className={cn('gap-2 rounded-card bg-warning-subtle p-4', className)}
+      className={cn('gap-2 rounded-md bg-warning-subtle p-4', className)}
     >
       <View className="flex-row items-center gap-2">
         <Ionicons name="help-circle" size={16} color={colors.warning} />
@@ -198,7 +198,7 @@ export function RefreshNotice({ message, tone = 'neutral', className }: RefreshN
       accessible
       accessibilityLabel={message}
       className={cn(
-        'flex-row items-center gap-2 rounded-card px-3 py-2',
+        'flex-row items-center gap-2 rounded-md px-3 py-2',
         warning ? 'bg-warning-subtle' : 'bg-surface-secondary',
         className,
       )}
