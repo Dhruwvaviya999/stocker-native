@@ -26,8 +26,8 @@ export const PURCHASE_STATUS_LABEL: Readonly<Record<PurchaseOrderStatus, string>
  * Semantic tones from the existing palette. No new colours.
  *
  * The progression reads as one: neutral while it is only a draft, info once
- * it is a live commitment (not primary: the brand accent is red, and a placed
- * order is not an alarm), warning while it is half-arrived and still needs
+ * it is a live commitment (not primary: the brand accent means "act", and a
+ * placed order is a state), warning while it is half-arrived and still needs
  * attention, success when it is complete, destructive when it was called off.
  */
 export const PURCHASE_STATUS_TONE: Readonly<Record<PurchaseOrderStatus, BadgeTone>> = {

@@ -59,9 +59,9 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 ## UI
 
-- Mobile-first. Dark theme with red accents. Light and dark mode both supported.
+- Mobile-first. Material 3 colour, violet brand accent. Light and dark mode both supported.
 - Colours only via the semantic tokens in `apps/mobile/global.css` (NativeWind classes).
-- `primary` (red) is for actions and selection, never a status. Neutral live states
+- `primary` (violet) is for actions and selection, never a status. Neutral live states
   (pending order, confirmed sale, a location) use `info`.
 
 ## Development

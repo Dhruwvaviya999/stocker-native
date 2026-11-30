@@ -42,78 +42,78 @@ export type ColorToken =
 export type ColorPalette = Record<ColorToken, string>;
 
 export const lightColors: ColorPalette = {
-  background: '#F7F8FA',
+  background: '#FAF5F8',
   surface: '#FFFFFF',
-  surfaceSecondary: '#F1F3F6',
+  surfaceSecondary: '#F1ECF0',
 
-  foreground: '#14181F',
-  muted: '#5C6672',
-  subtle: '#646D7B',
+  foreground: '#1C1B1E',
+  muted: '#48464C',
+  subtle: '#656269',
 
-  border: '#E4E7EC',
-  borderStrong: '#8A93A1',
+  border: '#E6E0E9',
+  borderStrong: '#79767D',
 
   // Overlay scrim — dark in both themes, always used with an opacity modifier.
-  scrim: '#0C0F14',
+  scrim: '#141315',
 
-  primary: '#C81E3A',
+  primary: '#6B47BB',
   primaryForeground: '#FFFFFF',
-  primarySubtle: '#FDECEE',
-  primaryPressed: '#A3172F',
+  primarySubtle: '#E9DDFF',
+  primaryPressed: '#7D5DC3',
 
-  info: '#3A4FCB',
+  info: '#00639A',
   infoForeground: '#FFFFFF',
-  infoSubtle: '#EEF1FE',
+  infoSubtle: '#DDEDFF',
 
-  success: '#127A45',
+  success: '#1A6C31',
   successForeground: '#FFFFFF',
-  successSubtle: '#E8F6EE',
+  successSubtle: '#D4F3D2',
 
-  warning: '#9A5B06',
+  warning: '#865300',
   warningForeground: '#FFFFFF',
-  warningSubtle: '#FDF3E4',
+  warningSubtle: '#FFE7CF',
 
-  destructive: '#C2321F',
+  destructive: '#BA1A1A',
   destructiveForeground: '#FFFFFF',
-  destructiveSubtle: '#FDEDEA',
-  destructivePressed: '#9E2819',
+  destructiveSubtle: '#FFE5E2',
+  destructivePressed: '#C23535',
 };
 
 export const darkColors: ColorPalette = {
-  background: '#0C0F14',
-  surface: '#14181F',
-  surfaceSecondary: '#1C222B',
+  background: '#141315',
+  surface: '#201F22',
+  surfaceSecondary: '#2B292C',
 
-  foreground: '#F2F4F7',
-  muted: '#9BA5B4',
-  subtle: '#838D9B',
+  foreground: '#E6E1E4',
+  muted: '#CAC5CC',
+  subtle: '#AEA9B1',
 
-  border: '#262D38',
-  borderStrong: '#5A6575',
+  border: '#48464C',
+  borderStrong: '#938F96',
 
   scrim: '#000000',
 
-  primary: '#FF5A6B',
-  primaryForeground: '#0C0F14',
-  primarySubtle: '#301218',
-  primaryPressed: '#FF8290',
+  primary: '#D0BCFF',
+  primaryForeground: '#3B098B',
+  primarySubtle: '#4D3F6F',
+  primaryPressed: '#BEA7F1',
 
-  info: '#7B8AF0',
-  infoForeground: '#0C0F14',
-  infoSubtle: '#1A2036',
+  info: '#96CCFF',
+  infoForeground: '#003353',
+  infoSubtle: '#243B50',
 
-  success: '#3DBB74',
-  successForeground: '#08130D',
-  successSubtle: '#12251A',
+  success: '#88D990',
+  successForeground: '#003913',
+  successSubtle: '#263F28',
 
-  warning: '#E0A03A',
-  warningForeground: '#180F02',
-  warningSubtle: '#2A1F0C',
+  warning: '#FFB960',
+  warningForeground: '#472A00',
+  warningSubtle: '#4D3413',
 
-  destructive: '#F07360',
-  destructiveForeground: '#1A0906',
-  destructiveSubtle: '#2C1512',
-  destructivePressed: '#F59182',
+  destructive: '#FFB4AB',
+  destructiveForeground: '#690005',
+  destructiveSubtle: '#552F2B',
+  destructivePressed: '#ED9E97',
 };
 
 export const palettes = {

@@ -19,87 +19,96 @@
  */
 :root {
   /* Surfaces */
-  --color-background: 247 248 250;
+  --color-background: 250 245 248;
   --color-surface: 255 255 255;
-  --color-surface-secondary: 241 243 246;
+  --color-surface-secondary: 241 236 240;
 
   /* Text */
-  --color-foreground: 20 24 31;
-  --color-muted: 92 102 114;
-  --color-subtle: 100 109 123;
+  --color-foreground: 28 27 30;
+  --color-muted: 72 70 76;
+  --color-subtle: 101 98 105;
 
   /* Lines */
-  --color-border: 228 231 236;
-  --color-border-strong: 138 147 161;
+  --color-border: 230 224 233;
+  --color-border-strong: 121 118 125;
 
   /* Overlay scrim. Deliberately dark in BOTH themes: a scrim must always dim
      what is behind it, so it cannot be derived from `foreground`, which
      inverts. Used with an opacity modifier, e.g. `bg-scrim/40`. */
-  --color-scrim: 12 15 20;
+  --color-scrim: 20 19 21;
 
-  /* Accent — the brand red. For the action a screen exists for, the active
-     tab, links and selection. Never for a status: see `info`. */
-  --color-primary: 200 30 58;
+  /* Accent — the brand violet. For the action a screen exists for, the active
+     tab, links and selection. Never for a status: see `info`.
+
+     Every colour here is a Material 3 tone, from HCT tonal palettes
+     (@material/material-color-utilities). Accents use tone 40 in light and 80
+     in dark, solid-fill ink 100 / 20, `-pressed` is the M3 pressed state layer
+     (12% of the ink over the fill). Hues: primary 300 (violet), info 248,
+     success 150, warning 70, destructive 25 (the M3 error palette). Neutrals
+     are hue 300 at chroma 3. `-subtle` fills use a softer chroma (22, primary
+     32) than M3 containers so a list of status badges stays calm. */
+  --color-primary: 107 71 187;
   --color-primary-foreground: 255 255 255;
-  --color-primary-subtle: 253 236 238;
-  --color-primary-pressed: 163 23 47;
+  --color-primary-subtle: 233 221 255;
+  --color-primary-pressed: 125 93 195;
 
   /* Info — a neutral, live state (an order placed, a sale confirmed, a
-     location). Blue, so that red only ever means "brand" or "danger". */
-  --color-info: 58 79 203;
+     location). Azure, kept well clear of the violet brand so a live state is
+     never mistaken for an action. Red only ever means "danger". */
+  --color-info: 0 99 154;
   --color-info-foreground: 255 255 255;
-  --color-info-subtle: 238 241 254;
+  --color-info-subtle: 221 237 255;
 
   /* Status */
-  --color-success: 18 122 69;
+  --color-success: 26 108 49;
   --color-success-foreground: 255 255 255;
-  --color-success-subtle: 232 246 238;
+  --color-success-subtle: 212 243 210;
 
-  --color-warning: 154 91 6;
+  --color-warning: 134 83 0;
   --color-warning-foreground: 255 255 255;
-  --color-warning-subtle: 253 243 228;
+  --color-warning-subtle: 255 231 207;
 
-  --color-destructive: 194 50 31;
+  --color-destructive: 186 26 26;
   --color-destructive-foreground: 255 255 255;
-  --color-destructive-subtle: 253 237 234;
-  --color-destructive-pressed: 158 40 25;
+  --color-destructive-subtle: 255 229 226;
+  --color-destructive-pressed: 194 53 53;
 }
 
 .dark:root {
-  --color-background: 12 15 20;
-  --color-surface: 20 24 31;
-  --color-surface-secondary: 28 34 43;
+  --color-background: 20 19 21;
+  --color-surface: 32 31 34;
+  --color-surface-secondary: 43 41 44;
 
-  --color-foreground: 242 244 247;
-  --color-muted: 155 165 180;
-  --color-subtle: 131 141 155;
+  --color-foreground: 230 225 228;
+  --color-muted: 202 197 204;
+  --color-subtle: 174 169 177;
 
-  --color-border: 38 45 56;
-  --color-border-strong: 90 101 117;
+  --color-border: 72 70 76;
+  --color-border-strong: 147 143 150;
 
   /* Pure black in dark mode: the surfaces behind are already dark, so the
      scrim needs to go further to read as a separate layer. */
   --color-scrim: 0 0 0;
 
-  --color-primary: 255 90 107;
-  --color-primary-foreground: 12 15 20;
-  --color-primary-subtle: 48 18 24;
-  --color-primary-pressed: 255 130 144;
+  --color-primary: 208 188 255;
+  --color-primary-foreground: 59 9 139;
+  --color-primary-subtle: 77 63 111;
+  --color-primary-pressed: 190 167 241;
 
-  --color-info: 123 138 240;
-  --color-info-foreground: 12 15 20;
-  --color-info-subtle: 26 32 54;
+  --color-info: 150 204 255;
+  --color-info-foreground: 0 51 83;
+  --color-info-subtle: 36 59 80;
 
-  --color-success: 61 187 116;
-  --color-success-foreground: 8 19 13;
-  --color-success-subtle: 18 37 26;
+  --color-success: 136 217 144;
+  --color-success-foreground: 0 57 19;
+  --color-success-subtle: 38 63 40;
 
-  --color-warning: 224 160 58;
-  --color-warning-foreground: 24 15 2;
-  --color-warning-subtle: 42 31 12;
+  --color-warning: 255 185 96;
+  --color-warning-foreground: 71 42 0;
+  --color-warning-subtle: 77 52 19;
 
-  --color-destructive: 240 115 96;
-  --color-destructive-foreground: 26 9 6;
-  --color-destructive-subtle: 44 21 18;
-  --color-destructive-pressed: 245 145 130;
+  --color-destructive: 255 180 171;
+  --color-destructive-foreground: 105 0 5;
+  --color-destructive-subtle: 85 47 43;
+  --color-destructive-pressed: 237 158 151;
 }

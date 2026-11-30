@@ -29,20 +29,31 @@ native props that cannot take a className — `ActivityIndicator.color`,
 `scripts/check-contrast.mjs` checks all 50 meaningful pairs against WCAG 2.1 AA
 in both themes. It currently passes 50/50; run it after any palette change.
 
-### Red is the brand, never a status
+### Violet is the brand, never a status
 
-`primary` is the brand red (`#C81E3A` light, `#FF5A6B` dark): the action a
+`primary` is the brand violet (`#6B47BB` light, `#D0BCFF` dark): the action a
 screen exists for, the active tab, links, selection. It is **never** used to
 colour a state. A live, neutral state — an order placed, a sale confirmed, a
-location — uses `info` (blue), so that red on screen only ever means "do this"
-or "this is gone / dangerous".
+location — uses `info` (azure). The status hues are taken: green adds, red
+removes or warns of danger, blue moves, amber needs attention. Violet is the
+one hue left that none of them use, so the brand is never mistaken for a state.
+
+### Material 3 colour
+
+Every value is a Material 3 tone from an HCT tonal palette
+(`@material/material-color-utilities`), so lightness steps are perceptually
+even across hues. Accents are tone 40 in light and tone 80 in dark, with ink
+at 100 / 20. `-pressed` is the M3 pressed state layer. Neutrals carry a faint
+violet tint (hue 300, chroma 3). The `-subtle` fills are softer than M3
+containers (chroma 22, primary 32) so a list full of status badges stays calm.
+The full recipe is in the comment above `--color-primary` in `global.css`.
 
 ### Dark mode is designed, not inverted
 
-Both palettes are authored. The accents are not the light values lightened:
-`info` moves from `#3A4FCB` to `#7B8AF0`, and `primary` from `#C81E3A` to
-`#FF5A6B`, because a saturated colour that reads as confident on white reads
-as a hole on near-black.
+Both palettes are authored. Dark accents are lighter, less saturated tones
+(`primary` `#6B47BB` → `#D0BCFF`, `info` `#00639A` → `#96CCFF`), because a
+saturated colour that reads as confident on white reads as a hole on
+near-black. Solid fills take dark ink in dark mode.
 
 ---
 
