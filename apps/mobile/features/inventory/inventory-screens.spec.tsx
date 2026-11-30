@@ -78,7 +78,7 @@ let mockPickerWording: { addedLabel?: string; emptyDescription?: string } = {};
  * the wording it was given, which the real one shows on an added variant and
  * on an empty catalog.
  */
-jest.mock('@/features/purchasing', () => {
+jest.mock('@/features/purchasing/variant-picker', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
   const picks = [
     { variantId: 'var-1', sku: 'AIR-1024-9-BLACK', articleNo: 'AIR-1024', articleName: 'Nike Air Max', size: '9', color: 'Black', sizeType: 'BIG', purchasePricePaise: 300000 },

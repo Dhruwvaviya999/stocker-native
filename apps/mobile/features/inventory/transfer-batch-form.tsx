@@ -6,7 +6,12 @@ import { RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Button, Card, Text } from '@/components/ui';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
-import { VariantPicker, type PickedVariant } from '@/features/purchasing';
+// The module, not the `@/features/purchasing` barrel. That barrel re-exports the
+// receive and return forms, which import `@/features/inventory`, and the PO form,
+// which imports `@/features/scanner` (whose scan result imports inventory too).
+// The inventory barrel exports this file, so going through the purchasing barrel
+// makes a require cycle at app start. Importing `@/features/scanner` here would too.
+import { VariantPicker, type PickedVariant } from '@/features/purchasing/variant-picker';
 import { normalizeError, unknownResultAdvice } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useMutationGate } from '@/lib/network';
