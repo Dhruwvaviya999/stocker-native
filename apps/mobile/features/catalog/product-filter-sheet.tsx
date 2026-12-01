@@ -1,5 +1,5 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { TextInput } from '@/components/form';
@@ -97,13 +97,20 @@ export function ProductFilterSheet({
   const [maxPrice, setMaxPrice] = useState('');
 
   // Re-seeded whenever the sheet opens, so a cancelled edit is discarded and a
-  // filter changed elsewhere is picked up.
-  useEffect(() => {
-    if (!visible) return;
-    setDraft(filters);
-    setMinPrice(filters.minPricePaise === null ? '' : paiseToInput(filters.minPricePaise));
-    setMaxPrice(filters.maxPricePaise === null ? '' : paiseToInput(filters.maxPricePaise));
-  }, [visible, filters]);
+  // filter changed elsewhere is picked up. Done during render on the change,
+  // not in an effect, so the sheet never paints the stale draft first.
+  const [seeded, setSeeded] = useState<{ visible: boolean; filters: ProductFilters }>({
+    visible: false,
+    filters,
+  });
+  if (seeded.visible !== visible || seeded.filters !== filters) {
+    setSeeded({ visible, filters });
+    if (visible) {
+      setDraft(filters);
+      setMinPrice(filters.minPricePaise === null ? '' : paiseToInput(filters.minPricePaise));
+      setMaxPrice(filters.maxPricePaise === null ? '' : paiseToInput(filters.maxPricePaise));
+    }
+  }
 
   const apply = (): void => {
     onApply({

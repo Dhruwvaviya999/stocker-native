@@ -185,8 +185,7 @@ On Android the wrapper also does three things for you:
   scroll does not flash a ripple on the row under the finger.
 
 Importing `Pressable` from `react-native` anywhere else is an error: ESLint
-flags it, and `components/pressable-guard.spec.ts` checks every source folder
-(`expo lint` only lints app/ and components/).
+flags it, and `components/pressable-guard.spec.ts` checks it from the tests.
 
 ---
 

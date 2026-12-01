@@ -2,9 +2,8 @@
  * Every tap in the app goes through the design system's Pressable, which adds
  * the Material 3 ripple on Android.
  *
- * ESLint flags a raw `Pressable` import from react-native, but `expo lint` only
- * lints app/ and components/. This guard reads every source folder, so a raw
- * import in features/ or lib/ fails the test suite instead.
+ * ESLint flags a raw `Pressable` import from react-native. This guard checks
+ * the same thing from the test suite, so it also holds in a run that skips lint.
  */
 
 /*

@@ -61,10 +61,13 @@ export function useRefreshHandle(refetch: () => Promise<unknown>): RefreshHandle
 
   // The reason for the notice has gone away; so should the notice. Doing this
   // from the live status rather than on a timer means it disappears exactly
-  // when it stops being true.
-  useEffect(() => {
+  // when it stops being true. Adjusted during render on the change of status,
+  // not by a setState inside an effect.
+  const [lastState, setLastState] = useState(status.state);
+  if (status.state !== lastState) {
+    setLastState(status.state);
     if (status.state === 'online') setNotice(null);
-  }, [status.state]);
+  }
 
   const onRefresh = useCallback(() => {
     if (inFlight.current) return;

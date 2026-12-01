@@ -1,5 +1,5 @@
 import { CameraView, useCameraPermissions, type BarcodeType } from 'expo-camera';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Linking, Platform, type AppStateStatus, type StyleProp, type ViewStyle } from 'react-native';
 
 import { getAppStateStatus, subscribeToAppState } from '@/lib/app-state';
@@ -228,14 +228,16 @@ export function BarcodeCamera({
   torch = false,
   style,
 }: BarcodeCameraProps) {
+  // The latest props, for the stable native callbacks below. Written after each
+  // commit; a ref is never written during render.
   const onScanRef = useRef(onScan);
-  onScanRef.current = onScan;
-
   const onErrorRef = useRef(onError);
-  onErrorRef.current = onError;
-
   const scanningRef = useRef(scanning);
-  scanningRef.current = scanning;
+  useLayoutEffect(() => {
+    onScanRef.current = onScan;
+    onErrorRef.current = onError;
+    scanningRef.current = scanning;
+  });
 
   const handleBarcodeScanned = useCallback((result: { type: string; data: string }): void => {
     // The first and cheapest gate. A native decoder can deliver a frame that

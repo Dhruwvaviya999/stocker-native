@@ -12,7 +12,6 @@ import {
   ScannerSheet,
   type BarcodeLookup,
 } from '@/features/scanner';
-import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
 

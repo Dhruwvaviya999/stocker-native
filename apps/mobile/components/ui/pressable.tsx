@@ -78,7 +78,7 @@ export function withoutPressedClasses(className: string): string {
  *
  * Every tappable thing in the app goes through this one, so a tap always
  * answers with a ripple (ESLint flags a raw import, and a Jest guard checks
- * every folder). iOS and web have no ripple: there, the `active:` classes the
+ * it too). iOS and web have no ripple: there, the `active:` classes the
  * components carry are the pressed state, and this renders the plain Pressable.
  */
 export function Pressable({

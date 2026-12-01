@@ -20,7 +20,7 @@ import {
   type UseMutationResult,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { invalidateReportsAfter } from '@/features/reports/use-reports';
 import { getUserMessage, normalizeError } from '@/lib/api';
@@ -153,22 +153,23 @@ export interface IdempotencyKeyHandle {
  * THIS IS THE WHOLE MECHANISM. A key minted inside the mutation function would
  * be different on every attempt, so the retry after a timeout would book the
  * stock a second time — precisely what idempotency exists to prevent. Holding it
- * in a ref means the first attempt and the fifth carry the same key, and the
- * server replays instead of repeating.
+ * in state means the first attempt and the fifth carry the same key, and the
+ * server replays instead of repeating. State rather than a ref because the key is
+ * read during render: renewing it re-renders, so the next attempt carries the
+ * new key.
  *
  * `renew` is deliberately manual. Rotating automatically on success would be
  * wrong for a screen that stays open: the user's next tap is a NEW intent only
  * if they meant it to be, and the form is the only thing that knows.
  */
 export function useIdempotencyKey(operation: string): IdempotencyKeyHandle {
-  const keyRef = useRef<string>('');
-  if (keyRef.current === '') keyRef.current = createIdempotencyKey(operation);
+  const [key, setKey] = useState(() => createIdempotencyKey(operation));
 
   const renew = useCallback(() => {
-    keyRef.current = createIdempotencyKey(operation);
+    setKey(createIdempotencyKey(operation));
   }, [operation]);
 
-  return { current: keyRef.current, renew };
+  return { current: key, renew };
 }
 
 /* -------------------------------------------------------------------------- */
