@@ -8,6 +8,9 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 - pnpm only. Never npm or yarn. Run `pnpm typecheck` and `pnpm lint` before calling work done.
 - MongoDB must be a replica set (stock writes use transactions). `docker compose up -d --wait`.
+- Two databases: `stocker_dev` for development (`pnpm dev:api`, every seed and script; set in
+  `apps/api/.env`) and `stocker` for the real shop data (`pnpm start:api`, which loads
+  `apps/api/.env.production` with `NODE_ENV=production`). Never seed or experiment against `stocker`.
 
 ## Multi-tenancy
 

@@ -13,6 +13,7 @@
     "api": "pnpm --filter @stocker/api",
     "dev:mobile": "pnpm --filter @stocker/mobile start",
     "dev:api": "pnpm --filter @stocker/api start:dev",
+    "start:api": "pnpm --filter @stocker/api start:main",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
     "lint": "pnpm -r lint",
