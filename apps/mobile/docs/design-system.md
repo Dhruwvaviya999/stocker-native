@@ -120,7 +120,8 @@ reads as a row of buttons. The text input's focus ring is `rounded-[6px]`, the
 
 ## Elevation
 
-Used sparingly and on purpose: bottom sheets, dialogs and the offline banner.
+Used sparingly and on purpose: bottom sheets, dialogs, the offline banner and
+the floating action button.
 **Cards are flat** — a list of twelve shadowed cards is visual noise that makes
 the one card that matters no easier to find.
 
@@ -129,7 +130,8 @@ the one card that matters no easier to find.
 ## Icons
 
 Ionicons, outline style, throughout. No emoji, no second icon set, no ad-hoc
-SVG. Sizes: 16 (inline), 18–20 (row and button), 22–26 (empty states, dialogs).
+SVG. Sizes: 16 (inline), 18–20 (row and button), 22–26 (empty states, dialogs,
+the FAB).
 
 Every icon-only control has an `accessibilityLabel` and a 44pt target — use
 `IconButton`, which enforces both.
@@ -149,13 +151,80 @@ Five variants, three sizes, one component (`components/ui/button.tsx`).
 | `destructive` | removes, cancels or reverses something |
 
 `destructive` is **tinted, not solid** (red ink on `destructive-subtle` with a
-red hairline). The brand accent is red too, so a solid red "Delete" would be
-indistinguishable from a solid red "Save"; the fill style carries the
-difference.
+red hairline). A destructive action must never out-shout the action the screen
+exists for, so the difference is carried by the shape of the fill, not only by
+its hue.
 
 **Loading behaviour is part of the component**, not of each screen: `loading`
 disables the button, announces `busy` to assistive technology, and keeps the
 label mounted so the width does not jump. Every mutation button uses it.
+
+---
+
+## Pressed state
+
+Every tap answers. `Pressable` from `@/components/ui` wraps React Native's and
+adds the Material 3 ripple on Android, drawn in the content colour of the
+surface at 12%: `primaryForeground` on a solid primary fill, `primary` on a
+tonal one (chips, segments, the FAB, ghost buttons), `destructive` on a
+destructive control, and the default `foreground` on plain surfaces. Scrims
+and backdrops pass `ripple="none"`: they dismiss rather than act. Camera
+chrome uses `OVERLAY_RIPPLE`, white, because the scrim behind it does not flip
+with the theme.
+
+On Android the wrapper also does three things for you:
+
+- **Rounded corners clip the ripple.** React Native draws the ripple as a
+  rectangle, so a view with a `rounded-*` class gets `overflow: hidden` and a
+  foreground ripple, which the corner clip applies to. Don't give such a view
+  children that deliberately hang over its edge.
+- **The ripple is the pressed state.** `active:` classes are dropped while a
+  ripple is drawn, so the state layer is not painted twice. iOS and web have no
+  ripple; there the `active:` classes are the pressed state.
+- **A 100 ms press delay** (Android's tap timeout), so a touch that starts a
+  scroll does not flash a ripple on the row under the finger.
+
+Importing `Pressable` from `react-native` anywhere else is an error: ESLint
+flags it, and `components/pressable-guard.spec.ts` checks every source folder
+(`expo lint` only lints app/ and components/).
+
+---
+
+## Chips and segmented buttons
+
+Two controls, two jobs:
+
+| Control | For | Example |
+| --- | --- | --- |
+| `Chip` | filters that can be switched off again (none selected is a valid state, even when only one can be on), or one-of-a-set picks inside a form (`role="radio"`) | stock state, order status, supplier status, product unit |
+| `SegmentedButtons` | exactly one of two to five options, always one selected, that switches a view or sets a value | All / Active / Inactive, transfer direction, report sort and grouping |
+
+Both follow M3: a **chip** is at least 32px tall with 8px corners, inside a
+44px box so its touch target always reaches 44px (React Native never extends a
+touch area past the parent), outlined when off and tonal with a leading
+checkmark when on. **Segmented buttons** are one pill-shaped outline split
+into segments, equal widths by default (`width="hug"` sizes them to their
+labels, for compact slots); the selected one is tonal, with a checkmark when
+there are three segments or fewer. Neither has a line limit or a fixed height,
+so labels wrap and grow with the system text size rather than being cut off.
+Selection is always announced (`selected`, and `checked` for radios), never
+shown in colour alone.
+
+---
+
+## Floating action button
+
+A list screen's one create action (New product, New order, New sale, New
+customer, New supplier, New transfer) is a `Fab`: the M3 extended FAB, tonal,
+bottom right, with its label, so it reads as an action rather than a bare plus.
+Render it as the last child of the screen's root view, pass `aboveTabBar` on a
+tab screen, and add `FAB_CLEARANCE` to the list's bottom padding so the last
+row can scroll clear of it. Show it only to roles that may create (the screen's
+`canCreate`). It hides while the keyboard is up.
+
+The FAB sits in a layer that starts just below the top of the screen, so screen
+readers reach it right after the header and before the list. Empty states on
+these screens do not repeat the create action; the FAB is always there.
 
 ---
 

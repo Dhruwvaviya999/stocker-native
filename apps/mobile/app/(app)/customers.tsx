@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, FlatList, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Fab, FAB_CLEARANCE, SegmentedButtons } from '@/components/ui';
 import {
   CustomerCard,
   EMPTY_CUSTOMER_FILTERS,
@@ -15,7 +15,6 @@ import {
   type Customer,
   type CustomerFilters,
 } from '@/features/sales';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -24,10 +23,10 @@ import { useHasPermission } from '@/store/company-store';
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const CREATE_CUSTOMER = 'customer:create';
 
-const STATUS_FILTERS: readonly { key: string; label: string; value: boolean | null }[] = [
-  { key: 'all', label: 'All', value: null },
-  { key: 'active', label: 'Active', value: true },
-  { key: 'inactive', label: 'Inactive', value: false },
+const STATUS_FILTERS: readonly { label: string; value: boolean | null }[] = [
+  { label: 'All', value: null },
+  { label: 'Active', value: true },
+  { label: 'Inactive', value: false },
 ];
 
 /**
@@ -100,6 +99,9 @@ export default function CustomersScreen() {
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.isActive !== null;
 
+  // Room for the last row to scroll clear of the New customer button floating over the list.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
+
   const clearAll = useCallback(() => {
     setFilters(EMPTY_CUSTOMER_FILTERS);
     setSearchInput('');
@@ -113,17 +115,6 @@ export default function CustomersScreen() {
           subtitle={query.isSuccess ? `${String(total)} on file` : undefined}
           description="Who you sell to. Open a customer to see what they have bought."
           onBack={() => router.back()}
-          right={
-            canCreate ? (
-              <Button
-                label="New customer"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/customers/new')}
-                accessibilityHint="Opens the new customer form"
-              />
-            ) : undefined
-          }
         />
 
         <View className="flex-row items-center gap-2 pb-3">
@@ -136,32 +127,12 @@ export default function CustomersScreen() {
           </View>
         </View>
 
-        <View className="flex-row gap-2 pb-3">
-          {STATUS_FILTERS.map((option) => {
-            const selected = filters.isActive === option.value;
-            return (
-              <Pressable
-                key={option.key}
-                onPress={() => setFilters((current) => ({ ...current, isActive: option.value }))}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={option.label}
-                className={cn(
-                  'min-h-touch-min flex-1 items-center justify-center rounded-full border px-3 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View className="pb-3">
+          <SegmentedButtons
+            options={STATUS_FILTERS}
+            value={filters.isActive}
+            onChange={(isActive) => setFilters((current) => ({ ...current, isActive }))}
+          />
         </View>
       </View>
 
@@ -215,7 +186,9 @@ export default function CustomersScreen() {
           }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            customers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            customers.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
@@ -228,9 +201,7 @@ export default function CustomersScreen() {
               }
               {...(hasFiltersOrSearch
                 ? { actionLabel: 'Clear filters', onAction: clearAll }
-                : canCreate
-                  ? { actionLabel: 'New customer', onAction: () => router.push('/customers/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -240,6 +211,15 @@ export default function CustomersScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New customer"
+          icon="add"
+          onPress={() => router.push('/customers/new')}
+          accessibilityHint="Opens the new customer form"
         />
       ) : null}
     </View>

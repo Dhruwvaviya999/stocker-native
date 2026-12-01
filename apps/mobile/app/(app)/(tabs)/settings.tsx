@@ -2,10 +2,10 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { Header, Screen } from '@/components/layout';
-import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Pressable, Text } from '@/components/ui';
 import { useLogout, type AuthUser } from '@/features/auth';
 import { COMPANY_ROLE_LABEL, type CompanyMembership } from '@/features/companies';
 import { cn } from '@/lib/cn';

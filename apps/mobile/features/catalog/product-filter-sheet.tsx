@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Button, Text } from '@/components/ui';
+import { Button, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 

@@ -1,11 +1,11 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header } from '@/components/layout';
-import { IconButton, Text } from '@/components/ui';
+import { Chip, IconButton, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_MOVEMENT_FILTERS,
   getStockErrorMessage,
@@ -22,7 +22,6 @@ import {
   type MovementFilters,
   type MovementType,
 } from '@/features/inventory';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 
 const TYPE_OPTIONS: readonly MovementType[] = [
@@ -168,26 +167,14 @@ export default function MovementHistoryScreen() {
           {MOVEMENT_RANGES.map((option) => {
             const selected = range === option;
             return (
-              <Pressable
+              <Chip
                 key={option}
-                onPress={() => { setRange(option); }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={MOVEMENT_RANGE_LABEL[option]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {MOVEMENT_RANGE_LABEL[option]}
-                </Text>
-              </Pressable>
+                label={MOVEMENT_RANGE_LABEL[option]}
+                selected={selected}
+                onPress={() => {
+                  setRange(option);
+                }}
+              />
             );
           })}
         </ScrollView>
@@ -201,30 +188,16 @@ export default function MovementHistoryScreen() {
           {TYPE_OPTIONS.map((type) => {
             const selected = filters.type === type;
             return (
-              <Pressable
+              <Chip
                 key={type}
+                label={MOVEMENT_TYPE_LABEL[type]}
+                selected={selected}
                 onPress={() => {
                   // Tapping the active chip clears it — a filter you cannot
                   // turn off without hunting for a "clear" button is a trap.
                   setFilters((current) => ({ ...current, type: selected ? null : type }));
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={MOVEMENT_TYPE_LABEL[type]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {MOVEMENT_TYPE_LABEL[type]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>

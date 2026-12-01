@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Controller, useForm } from 'react-hook-form';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { FormField } from '@/components/form';
-import { Button, Card, Text } from '@/components/ui';
+import { Button, Card, Chip, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
@@ -25,7 +25,6 @@ import {
 import { VariantEditor, type VariantDraft } from './variant-editor';
 
 const ERROR_ICON_SIZE = 18;
-const CHECK_ICON_SIZE = 18;
 
 /** A variant being assembled before the product exists. */
 export interface PendingVariant extends VariantDraft {
@@ -84,8 +83,6 @@ interface UnitPickerProps {
 }
 
 function UnitPicker({ value, onChange }: UnitPickerProps) {
-  const colors = useThemeColors();
-
   return (
     <View className="gap-1.5">
       <Text variant="label" tone="muted" weight="medium">
@@ -95,30 +92,15 @@ function UnitPicker({ value, onChange }: UnitPickerProps) {
         </Text>
       </Text>
       <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
-        {PRODUCT_UNIT_OPTIONS.map((unit) => {
-          const selected = unit === value;
-          return (
-            <Pressable
-              key={unit}
-              onPress={() => onChange(unit)}
-              accessibilityRole="radio"
-              accessibilityLabel={PRODUCT_UNIT_LABEL[unit]}
-              accessibilityState={{ selected, checked: selected }}
-              className={cn(
-                'min-h-touch-min flex-row items-center gap-1.5 rounded-sm border px-3 py-2',
-                selected ? 'border-primary bg-primary/5' : 'border-border-strong',
-                'active:opacity-70',
-              )}
-            >
-              {selected ? (
-                <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-              ) : null}
-              <Text variant="bodySm" weight={selected ? 'semibold' : 'regular'}>
-                {PRODUCT_UNIT_LABEL[unit]}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {PRODUCT_UNIT_OPTIONS.map((unit) => (
+          <Chip
+            key={unit}
+            role="radio"
+            label={PRODUCT_UNIT_LABEL[unit]}
+            selected={unit === value}
+            onPress={() => onChange(unit)}
+          />
+        ))}
       </View>
     </View>
   );

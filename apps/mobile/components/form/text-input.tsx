@@ -1,7 +1,6 @@
 import type { ComponentRef, Ref } from 'react';
 import { useState } from 'react';
 import {
-  Pressable,
   TextInput as RNTextInput,
   View,
   type TextInputProps as RNTextInputProps,
@@ -9,6 +8,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Field } from '@/components/form/field';
+import { Pressable } from '@/components/ui';
 import { MIN_TOUCH_TARGET } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';

@@ -26,3 +26,11 @@ export const OVERLAY_INK = '#FFFFFF';
 
 /** A hairline of dark behind a white mark, for light-on-light shelves. */
 export const OVERLAY_INK_OUTLINE = 'rgba(0, 0, 0, 0.45)';
+
+/**
+ * The Android ripple for chrome on the scrim. The design system's ripple is
+ * drawn in a themed ink, which is near-black in the light theme and would
+ * vanish on the scrim, so this one is the overlay ink, a little stronger than
+ * the usual 12% to read over a moving camera image.
+ */
+export const OVERLAY_RIPPLE = { color: 'rgba(255, 255, 255, 0.24)', borderless: false } as const;

@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { Button, Card, Divider, Text } from '@/components/ui';
+import { Button, Card, Divider, Pressable, Text } from '@/components/ui';
 import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Modal as RNModal, Pressable, ScrollView, View } from 'react-native';
+import { Modal as RNModal, ScrollView, View } from 'react-native';
 
-import { IconButton, Text } from '@/components/ui';
+import { IconButton, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 export interface ModalProps {
@@ -43,6 +43,8 @@ export function Modal({
             accessibilityRole="button"
             accessibilityLabel="Close"
             onPress={onClose}
+            // A scrim dismisses rather than acts, so it gets no ripple.
+            ripple="none"
             className="absolute inset-0 bg-scrim/40 active:bg-scrim/50"
           />
         ) : (

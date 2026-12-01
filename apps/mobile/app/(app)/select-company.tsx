@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState } from '@/components/feedback';
 import { Screen } from '@/components/layout';
-import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Pressable, Text } from '@/components/ui';
 import { useLogout } from '@/features/auth';
 import {
   COMPANY_ROLE_LABEL,

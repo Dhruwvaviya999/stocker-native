@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 

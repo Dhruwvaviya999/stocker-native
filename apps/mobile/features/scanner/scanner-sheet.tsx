@@ -1,14 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 
 import { ScannerView } from './scanner-view';
 import type { ScannerState } from './scanner-machine';
 import { isOperable, SCAN_CONTEXT_TITLE, type BarcodeLookup, type ScanContext } from './types';
 import { useScanner } from './use-scanner';
-import { OVERLAY_INK } from './overlay-ink';
+import { OVERLAY_INK, OVERLAY_RIPPLE } from './overlay-ink';
 
 /**
  * The scanner as a full-screen overlay, hosted by the screen that wants it.
@@ -99,6 +99,7 @@ export function ScannerSheet({
           </Text>
           <Pressable
             onPress={onClose}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="button"
             accessibilityLabel="Close scanner"
             className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary/20"

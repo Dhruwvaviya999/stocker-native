@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Badge, Text } from '@/components/ui';
+import { Badge, Pressable, Text } from '@/components/ui';
 import { EMPTY_PRODUCT_FILTERS, useProduct, useProductList } from '@/features/catalog';
 import type { ProductListItem, ProductVariant } from '@/features/catalog';
 import { formatPaise } from '@/lib/format';

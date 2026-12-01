@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { InventoryAttentionCard } from '@/features/inventory';
 import { NotificationBell } from '@/features/notifications';
-import { Card, Divider, Text, type IoniconName } from '@/components/ui';
+import { Card, Divider, type IoniconName, Pressable, Text } from '@/components/ui';
 import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   ActivityList,

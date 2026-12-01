@@ -1,13 +1,12 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, FlatList, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Button, Chip, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_INVENTORY_FILTERS,
   InventoryCard,
@@ -19,15 +18,11 @@ import {
   type StockState,
 } from '@/features/inventory';
 import { ScanButton, ScanIconButton } from '@/features/scanner';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
-import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 import { SizeTypeChips } from '@/features/catalog/size-type-chips';
-
-const TOOLBAR_ICON_SIZE = 18;
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const VIEW_HISTORY = 'inventory:history';
@@ -49,7 +44,6 @@ const STOCK_OUT = 'inventory:stock_out';
 export default function InventoryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const colors = useThemeColors();
   const canViewHistory = useHasPermission(VIEW_HISTORY);
   const canStockIn = useHasPermission(STOCK_IN);
   const canStockOut = useHasPermission(STOCK_OUT);
@@ -245,35 +239,17 @@ export default function InventoryScreen() {
           {(['in_stock', 'out'] as const).map((state) => {
             const selected = filters.stockState === state;
             return (
-              <Pressable
+              <Chip
                 key={state}
+                label={STOCK_STATE_LABEL[state]}
+                selected={selected}
+                icon={state === 'out' ? 'alert-circle-outline' : 'checkmark-circle-outline'}
                 onPress={() => {
                   // Tapping the active chip clears it. A filter you cannot turn
                   // off without hunting for a "clear" button is a trap.
                   setStockState(selected ? null : state);
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={STOCK_STATE_LABEL[state]}
-                className={cn(
-                  'h-touch-min flex-row items-center gap-1.5 rounded-sm border px-3',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Ionicons
-                  name={state === 'out' ? 'alert-circle-outline' : 'checkmark-circle-outline'}
-                  size={TOOLBAR_ICON_SIZE}
-                  color={selected ? colors.primary : colors.foreground}
-                />
-                <Text
-                  variant="bodySm"
-                  weight="medium"
-                  tone={selected ? 'primary' : 'default'}
-                >
-                  {STOCK_STATE_LABEL[state]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
 

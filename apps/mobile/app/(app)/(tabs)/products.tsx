@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Badge, Button, Text } from '@/components/ui';
+import { Badge, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import {
   countActiveFilters,
   EMPTY_PRODUCT_FILTERS,
@@ -130,6 +130,8 @@ export default function ProductsScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = activeFilterCount > 0 || debouncedSearch !== '';
+  // Lets the last row scroll clear of the New product button.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -151,15 +153,6 @@ export default function ProductsScreen() {
                 accessibilityLabel="Scan to find a product"
                 onPress={() => router.push({ pathname: '/scan', params: { context: 'lookup' } })}
               />
-              {canCreate ? (
-                <Button
-                  label="New product"
-                  size="sm"
-                  leftIcon="add"
-                  onPress={() => router.push('/products/new')}
-                  accessibilityHint="Opens the new product form"
-                />
-              ) : null}
             </>
           }
         />
@@ -245,7 +238,9 @@ export default function ProductsScreen() {
             <RefreshControl refreshing={reliability.refreshing} onRefresh={reliability.onRefresh} />
           }
           contentContainerStyle={
-            products.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            products.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
@@ -266,9 +261,7 @@ export default function ProductsScreen() {
                       setSearchInput('');
                     },
                   }
-                : canCreate
-                  ? { actionLabel: 'Add product', onAction: () => router.push('/products/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -287,6 +280,16 @@ export default function ProductsScreen() {
         onClose={() => setFilterOpen(false)}
         onApply={setFilters}
       />
+
+      {canCreate ? (
+        <Fab
+          label="New product"
+          icon="add"
+          aboveTabBar
+          accessibilityHint="Opens the new product form"
+          onPress={() => router.push('/products/new')}
+        />
+      ) : null}
     </View>
   );
 }

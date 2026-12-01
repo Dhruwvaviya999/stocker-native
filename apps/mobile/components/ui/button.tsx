@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 
 import type { ColorToken } from '@/constants/colors';
 import { MIN_TOUCH_TARGET } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
+import { Pressable } from './pressable';
 import { Text, type TextTone, type TextVariant } from './text';
 
 export type IoniconName = keyof typeof Ionicons.glyphMap;
@@ -20,6 +21,7 @@ type VariantSpec = {
   ink: ColorToken;
 };
 
+// The Android ripple is drawn in `ink`: M3 state layers use the content colour.
 const VARIANT: Record<ButtonVariant, VariantSpec> = {
   primary: {
     container: 'bg-primary active:bg-primary-pressed',
@@ -116,6 +118,7 @@ export function Button({
       onPress={onPress}
       disabled={blocked}
       hitSlop={dimensions.hitSlop}
+      ripple={spec.ink}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}

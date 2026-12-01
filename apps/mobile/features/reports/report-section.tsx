@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
-import { Card, Text, type IoniconName } from '@/components/ui';
+import { Card, type IoniconName, Pressable, Text } from '@/components/ui';
 
 import { getReportErrorMessage } from './reports-errors';
 

@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { ActivityIndicator, Pressable } from 'react-native';
+import { ActivityIndicator } from 'react-native';
 
 import type { ColorToken } from '@/constants/colors';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
 import type { IoniconName } from './button';
+import { Pressable } from './pressable';
 
 export type IconButtonVariant = 'ghost' | 'outline' | 'solid' | 'destructive';
 export type IconButtonSize = 'sm' | 'md' | 'lg';
@@ -65,6 +66,7 @@ export function IconButton({
       onPress={onPress}
       disabled={blocked}
       hitSlop={dimensions.hitSlop}
+      ripple={spec.ink}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: blocked, busy: loading }}

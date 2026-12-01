@@ -16,8 +16,21 @@ export type { CardPadding, CardProps, CardVariant } from './card';
 export { Divider } from './divider';
 export type { DividerOrientation, DividerProps } from './divider';
 
+export { Fab, FAB_CLEARANCE } from './fab';
+export type { FabProps } from './fab';
+
 export { IconButton } from './icon-button';
 export type { IconButtonProps, IconButtonSize, IconButtonVariant } from './icon-button';
+
+export { Pressable } from './pressable';
+export type { PressableProps } from './pressable';
+
+export { SegmentedButtons } from './segmented-buttons';
+export type {
+  SegmentedButtonsProps,
+  SegmentedButtonsSize,
+  SegmentedOption,
+} from './segmented-buttons';
 
 export { ToggleRow } from './toggle-row';
 export type { ToggleRowProps } from './toggle-row';

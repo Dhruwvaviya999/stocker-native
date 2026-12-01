@@ -1,12 +1,9 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Button, Text } from '@/components/ui';
-import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
+import { Button, Chip, Text } from '@/components/ui';
 
 import {
   customRange,
@@ -62,7 +59,6 @@ function toDayInput(date: Date): string {
  * rather than in the head of whoever reads the screen.
  */
 export function PeriodPicker({ value, onChange }: PeriodPickerProps) {
-  const colors = useThemeColors();
   const [open, setOpen] = useState(false);
   const [fromText, setFromText] = useState(() => toDayInput(value.from));
   const [toText, setToText] = useState(() =>
@@ -96,54 +92,22 @@ export function PeriodPicker({ value, onChange }: PeriodPickerProps) {
           const selected = value.preset === preset;
 
           return (
-            <Pressable
+            <Chip
               key={preset}
+              label={PRESET_LABEL[preset]}
+              selected={selected}
               onPress={() => onChange(resolvePreset(preset))}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              accessibilityLabel={PRESET_LABEL[preset]}
-              className={cn(
-                'min-h-touch-min justify-center rounded-sm border px-4 py-2',
-                selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                !selected && 'active:bg-surface-secondary',
-              )}
-            >
-              <Text
-                variant="label"
-                weight={selected ? 'semibold' : 'medium'}
-                tone={selected ? 'primary' : 'muted'}
-              >
-                {PRESET_LABEL[preset]}
-              </Text>
-            </Pressable>
+            />
           );
         })}
 
-        <Pressable
-          onPress={() => setOpen(true)}
-          accessibilityRole="button"
-          accessibilityState={{ selected: value.preset === 'CUSTOM' }}
+        <Chip
+          label="Custom"
           accessibilityLabel="Custom period"
-          className={cn(
-            'min-h-touch-min flex-row items-center gap-1.5 rounded-sm border px-4 py-2',
-            value.preset === 'CUSTOM'
-              ? 'border-primary bg-primary-subtle'
-              : 'border-border bg-surface active:bg-surface-secondary',
-          )}
-        >
-          <Ionicons
-            name="calendar-outline"
-            size={14}
-            color={value.preset === 'CUSTOM' ? colors.primary : colors.muted}
-          />
-          <Text
-            variant="label"
-            weight={value.preset === 'CUSTOM' ? 'semibold' : 'medium'}
-            tone={value.preset === 'CUSTOM' ? 'primary' : 'muted'}
-          >
-            Custom
-          </Text>
-        </Pressable>
+          icon="calendar-outline"
+          selected={value.preset === 'CUSTOM'}
+          onPress={() => setOpen(true)}
+        />
       </ScrollView>
 
       {/* Always shown, so the chart above is never unlabelled about WHEN. */}

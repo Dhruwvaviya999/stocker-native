@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { Chip, Pressable, Text } from '@/components/ui';
 import {
   AUDIT_ACTION_LABEL,
   AUDIT_ACTION_OPTIONS,
@@ -28,31 +28,6 @@ import { getUserMessage, normalizeError } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
-
-interface ChipProps {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}
-
-function Chip({ label, selected, onPress }: ChipProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      accessibilityLabel={label}
-      className={cn(
-        'min-h-touch-min justify-center rounded-sm border px-3 py-1.5',
-        selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-      )}
-    >
-      <Text variant="caption" weight="medium" tone={selected ? 'primary' : 'muted'}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 /** A section heading, or one event. Flattened so one FlatList renders both. */
 type FeedEntry =
@@ -191,6 +166,7 @@ export default function AuditScreen() {
             onPress={() => {
               setShowFilters((open) => !open);
             }}
+            hitSlop={{ top: 6, bottom: 6 }}
             accessibilityRole="button"
             accessibilityState={{ expanded: showFilters }}
             accessibilityLabel={
@@ -198,9 +174,9 @@ export default function AuditScreen() {
                 ? 'More filters'
                 : `More filters, ${String(activeFilters)} applied`
             }
-            className="min-h-touch-min justify-center rounded-sm border border-border bg-surface px-3 py-1.5"
+            className="min-h-8 flex-row items-center rounded-sm border border-border-strong bg-surface px-4 py-1 active:bg-surface-secondary"
           >
-            <Text variant="caption" weight="medium" tone="muted">
+            <Text variant="label" weight="medium" tone="muted">
               {activeFilters === 0 ? 'More filters' : `More filters · ${String(activeFilters)}`}
             </Text>
           </Pressable>

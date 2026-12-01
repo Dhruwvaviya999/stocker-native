@@ -1,13 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { FormField, SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { Modal } from '@/components/overlay';
-import { Badge, Button, Card, Text } from '@/components/ui';
+import { Badge, Button, Card, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';

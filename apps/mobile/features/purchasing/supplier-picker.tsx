@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';

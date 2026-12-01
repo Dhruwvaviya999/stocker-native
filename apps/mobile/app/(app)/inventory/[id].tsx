@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
 import {
   getStockErrorMessage,
   LOCATION_LABEL,

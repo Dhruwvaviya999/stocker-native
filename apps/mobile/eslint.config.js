@@ -45,6 +45,27 @@ module.exports = [
     },
   },
 
+  {
+    // Every tap answers with the Material 3 ripple, which lives in the design
+    // system's Pressable. Tests may still mock or render the raw one.
+    files: ['**/*.ts', '**/*.tsx'],
+    ignores: ['components/ui/pressable.tsx', '**/*.spec.ts', '**/*.spec.tsx'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'react-native',
+              importNames: ['Pressable'],
+              message: "Import Pressable from '@/components/ui' so the tap gets the M3 ripple.",
+            },
+          ],
+        },
+      ],
+    },
+  },
+
   // Must stay last so it wins: turns off the stylistic rules Prettier owns.
   prettierConfig,
 ];

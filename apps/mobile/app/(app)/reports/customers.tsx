@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, Text } from '@/components/ui';
+import { Card, SegmentedButtons, Text } from '@/components/ui';
 import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   defaultRange,
@@ -20,7 +20,6 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
@@ -203,32 +202,17 @@ export default function CustomerReportScreen() {
             emptyTitle="No named customers bought in this period"
             emptyDescription="Sales without a customer are counted above but cannot be ranked."
             action={
-              <View className="flex-row overflow-hidden rounded-full border border-border">
-                {(['subtotal', 'orders', 'units'] as const).map((option) => {
-                  const selected = sortBy === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => setSortBy(option)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`Sort by ${SORT_LABEL[option].toLowerCase()}`}
-                      className={cn(
-                        'min-h-touch-min justify-center px-3 py-1.5',
-                        selected ? 'bg-primary-subtle' : 'active:bg-surface-secondary',
-                      )}
-                    >
-                      <Text
-                        variant="caption"
-                        weight={selected ? 'semibold' : 'medium'}
-                        tone={selected ? 'primary' : 'muted'}
-                      >
-                        {SORT_LABEL[option]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <SegmentedButtons
+                width="hug"
+                size="sm"
+                options={(['subtotal', 'orders', 'units'] as const).map((option) => ({
+                  value: option,
+                  label: SORT_LABEL[option],
+                  accessibilityLabel: `Sort by ${SORT_LABEL[option].toLowerCase()}`,
+                }))}
+                value={sortBy}
+                onChange={setSortBy}
+              />
             }
           >
             <RankingList rows={rows} />

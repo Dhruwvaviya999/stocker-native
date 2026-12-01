@@ -1,6 +1,8 @@
-import { Pressable, View, type ViewProps } from 'react-native';
+import { View, type ViewProps } from 'react-native';
 
 import { cn } from '@/lib/cn';
+
+import { Pressable } from './pressable';
 
 export type CardVariant = 'elevated' | 'outlined' | 'flat';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';

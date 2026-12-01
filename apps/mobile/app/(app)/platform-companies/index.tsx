@@ -2,13 +2,13 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { FormField } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { Modal } from '@/components/overlay';
-import { Avatar, Badge, Button, Card, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Pressable, Text } from '@/components/ui';
 import {
   createCompanySchema,
   CredentialNotice,

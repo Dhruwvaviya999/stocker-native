@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, ScrollView, View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
 import {
   formatPaise,
   PRODUCT_UNIT_LABEL,

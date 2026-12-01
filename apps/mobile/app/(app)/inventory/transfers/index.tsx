@@ -12,7 +12,7 @@ import {
   StaleNotice,
 } from '@/components/feedback';
 import { Header } from '@/components/layout';
-import { Button } from '@/components/ui';
+import { Fab, FAB_CLEARANCE } from '@/components/ui';
 import {
   getStockErrorMessage,
   TransferRecordRow,
@@ -76,6 +76,9 @@ export default function TransfersScreen() {
     }
   }, [query]);
 
+  // Room for the last row to scroll clear of the New transfer button floating over the list.
+  const fabClearance = canTransfer ? FAB_CLEARANCE : 0;
+
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
       <View className="px-gutter">
@@ -88,17 +91,6 @@ export default function TransfersScreen() {
           }
           description="Stock moved between Shop and Godown, one record per transfer."
           onBack={goBack}
-          right={
-            canTransfer ? (
-              <Button
-                label="New transfer"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/inventory/transfers/new')}
-                accessibilityHint="Starts a transfer of several items"
-              />
-            ) : undefined
-          }
         />
       </View>
 
@@ -143,7 +135,9 @@ export default function TransfersScreen() {
             <RefreshControl refreshing={reliability.refreshing} onRefresh={reliability.onRefresh} />
           }
           contentContainerStyle={
-            transfers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            transfers.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             // Not "no transfers": a company that moved stock before transfers
@@ -166,6 +160,15 @@ export default function TransfersScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canTransfer ? (
+        <Fab
+          label="New transfer"
+          icon="add"
+          onPress={() => router.push('/inventory/transfers/new')}
+          accessibilityHint="Starts a transfer of several items"
         />
       ) : null}
     </View>

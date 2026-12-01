@@ -1,11 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { Chip, Text } from '@/components/ui';
 import {
   EMPTY_LOW_STOCK_FILTERS,
   getStockErrorMessage,
@@ -24,31 +24,6 @@ import { useReliableQuery } from '@/lib/query';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 const STATE_OPTIONS: readonly PersistedStockState[] = ['LOW', 'OUT_OF_STOCK'];
-
-interface ChipProps {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}
-
-function Chip({ label, selected, onPress }: ChipProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected }}
-      accessibilityLabel={label}
-      className={cn(
-        'min-h-touch-min justify-center rounded-sm border px-3 py-1.5',
-        selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-      )}
-    >
-      <Text variant="caption" weight="medium" tone={selected ? 'primary' : 'muted'}>
-        {label}
-      </Text>
-    </Pressable>
-  );
-}
 
 /**
  * Everything that needs attention, emptiest first.

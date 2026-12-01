@@ -19,7 +19,19 @@ import {
 import { Field, FormField, SearchInput, TextInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { BottomSheet, ConfirmDialog, Modal } from '@/components/overlay';
-import { Avatar, Badge, Button, Card, Divider, IconButton, Text } from '@/components/ui';
+import {
+  Avatar,
+  Badge,
+  Button,
+  Card,
+  Chip,
+  Divider,
+  Fab,
+  FAB_CLEARANCE,
+  IconButton,
+  SegmentedButtons,
+  Text,
+} from '@/components/ui';
 import { INITIAL_NETWORK_STATUS } from '@/lib/network';
 import { emailSchema, nonNegativeInt, requiredString, z, zodResolver } from '@/lib/validation';
 
@@ -134,6 +146,29 @@ function Row({ children }: { children: ReactNode }) {
   return <View className="flex-row flex-wrap items-center gap-3">{children}</View>;
 }
 
+const UNIT_DEMO = [
+  { value: 'PAIR', label: 'Pair' },
+  { value: 'PIECE', label: 'Piece' },
+  { value: 'BOX', label: 'Box' },
+] as const;
+
+const STATUS_DEMO = [
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+  { value: 'all', label: 'All' },
+] as const;
+
+const DIRECTION_DEMO = [
+  { value: 0, label: 'Shop → Godown' },
+  { value: 1, label: 'Godown → Shop' },
+] as const;
+
+const SORT_DEMO = [
+  { value: 'subtotal', label: 'Subtotal', accessibilityLabel: 'Sort by subtotal' },
+  { value: 'orders', label: 'Orders', accessibilityLabel: 'Sort by orders' },
+  { value: 'units', label: 'Units', accessibilityLabel: 'Sort by units' },
+] as const;
+
 export default function DesignSystemScreen() {
   const [lastAction, setLastAction] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -154,6 +189,11 @@ export default function DesignSystemScreen() {
   const [modalVisible, setModalVisible] = useState(false);
   const [confirmVisible, setConfirmVisible] = useState(false);
   const [sheetVisible, setSheetVisible] = useState(false);
+  const [places, setPlaces] = useState<ReadonlySet<string>>(() => new Set(['Shop']));
+  const [unit, setUnit] = useState<(typeof UNIT_DEMO)[number]['value']>('PAIR');
+  const [status, setStatus] = useState<(typeof STATUS_DEMO)[number]['value']>('active');
+  const [direction, setDirection] = useState<(typeof DIRECTION_DEMO)[number]['value']>(0);
+  const [sort, setSort] = useState<(typeof SORT_DEMO)[number]['value']>('subtotal');
 
   // Uses the shared schema rather than a local regex, so there is exactly one
   // definition of "a valid email address" in the app.
@@ -171,7 +211,8 @@ export default function DesignSystemScreen() {
           subtitle="Every primitive in the Stocker design system, rendered live."
         />
 
-        <View className="gap-6 pb-6">
+        {/* Bottom padding clears the floating action button demonstrated below. */}
+        <View className="gap-6" style={{ paddingBottom: FAB_CLEARANCE }}>
           <Section
             title="Typography"
             description="One ramp, used everywhere. Size, weight and tone are the only levers."
@@ -458,6 +499,67 @@ export default function DesignSystemScreen() {
                 <Badge label="In stock" tone="success" icon="checkmark-circle" />
                 <Badge label="Offline" tone="destructive" icon="cloud-offline-outline" />
               </Row>
+            </Card>
+          </Section>
+
+          <Section
+            title="Chips and segmented buttons"
+            description="Chips filter a list and combine freely; segmented buttons pick exactly one option. A selected chip or segment shows a checkmark, so the state reads in shape as well as colour."
+          >
+            <Card variant="outlined" padding="lg" className="gap-4">
+              <GroupLabel>Filter chips</GroupLabel>
+              <Row>
+                {['Shop', 'Godown'].map((place) => (
+                  <Chip
+                    key={place}
+                    label={place}
+                    icon="business-outline"
+                    selected={places.has(place)}
+                    onPress={() =>
+                      setPlaces((current) => {
+                        const next = new Set(current);
+                        if (next.has(place)) next.delete(place);
+                        else next.add(place);
+                        return next;
+                      })
+                    }
+                  />
+                ))}
+                <Chip label="Disabled" selected={false} disabled onPress={() => undefined} />
+              </Row>
+
+              <Divider />
+
+              <GroupLabel>Radio chips, one of a set</GroupLabel>
+              <Row>
+                {UNIT_DEMO.map((option) => (
+                  <Chip
+                    key={option.value}
+                    role="radio"
+                    label={option.label}
+                    selected={unit === option.value}
+                    onPress={() => setUnit(option.value)}
+                  />
+                ))}
+              </Row>
+
+              <Divider />
+
+              <GroupLabel>Segmented buttons</GroupLabel>
+              <SegmentedButtons options={STATUS_DEMO} value={status} onChange={setStatus} />
+              <SegmentedButtons
+                role="radio"
+                options={DIRECTION_DEMO}
+                value={direction}
+                onChange={setDirection}
+              />
+              <SegmentedButtons
+                width="hug"
+                size="sm"
+                options={SORT_DEMO}
+                value={sort}
+                onChange={setSort}
+              />
             </Card>
           </Section>
 
@@ -823,6 +925,9 @@ export default function DesignSystemScreen() {
           />
         </View>
       </BottomSheet>
+
+      {/* A list screen's one create action, floating above the tab bar. */}
+      <Fab label="New item" icon="add" aboveTabBar onPress={() => setLastAction('New item')} />
     </>
   );
 }

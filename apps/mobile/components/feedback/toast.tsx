@@ -9,10 +9,10 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AccessibilityInfo, Animated, Easing, Pressable, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text, type IoniconName } from '@/components/ui';
+import { Pressable, Text, type IoniconName } from '@/components/ui';
 import type { ColorToken } from '@/constants/colors';
 import { duration } from '@/constants/theme';
 import { cn } from '@/lib/cn';

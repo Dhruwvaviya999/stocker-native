@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
-import { Button, Card, Text } from '@/components/ui';
+import { Button, Card, Pressable, SegmentedButtons, Text } from '@/components/ui';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
 // The module, not the `@/features/purchasing` barrel. That barrel re-exports the
 // receive and return forms, which import `@/features/inventory`, and the PO form,
@@ -246,35 +246,19 @@ export function TransferBatchForm({ onDone, onViewTransfers }: TransferBatchForm
         <Text variant="label" tone="muted" weight="semibold" className="uppercase">
           Direction
         </Text>
-        <View className="flex-row gap-2" accessibilityRole="radiogroup">
-          {DIRECTIONS.map((option, index) => {
-            const selected = index === direction;
-            const label = `${LOCATION_LABEL[option.from]} → ${LOCATION_LABEL[option.to]}`;
-            return (
-              <Pressable
-                key={label}
-                onPress={() => {
-                  if (index === direction) return;
-                  changed();
-                  setDirection(index);
-                }}
-                disabled={busy}
-                accessibilityRole="radio"
-                accessibilityLabel={label}
-                accessibilityState={{ selected, checked: selected }}
-                className={cn(
-                  'min-h-touch-min flex-1 items-center justify-center rounded-full border px-3 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
-                  'active:opacity-70',
-                )}
-              >
-                <Text variant="bodySm" weight={selected ? 'semibold' : 'regular'}>
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedButtons
+          role="radio"
+          options={DIRECTIONS.map((option, index) => ({
+            value: index,
+            label: `${LOCATION_LABEL[option.from]} → ${LOCATION_LABEL[option.to]}`,
+          }))}
+          value={direction}
+          onChange={(index) => {
+            changed();
+            setDirection(index);
+          }}
+          disabled={busy}
+        />
       </View>
 
       <View className="gap-2">

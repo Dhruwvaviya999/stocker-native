@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, Text } from '@/components/ui';
+import { Card, SegmentedButtons, Text } from '@/components/ui';
 import {
   defaultRange,
   formatCompactPaise,
@@ -19,7 +19,6 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
@@ -213,32 +212,17 @@ export default function ProductReportScreen() {
             emptyTitle="Nothing sold in this period"
             emptyDescription="Fulfil a sale to see what is moving."
             action={
-              <View className="flex-row overflow-hidden rounded-full border border-border">
-                {(['product', 'variant'] as const).map((option) => {
-                  const selected = groupBy === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => setGroupBy(option)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={option === 'product' ? 'By article' : 'By variant'}
-                      className={cn(
-                        'min-h-touch-min justify-center px-3 py-1.5',
-                        selected ? 'bg-primary-subtle' : 'active:bg-surface-secondary',
-                      )}
-                    >
-                      <Text
-                        variant="caption"
-                        weight={selected ? 'semibold' : 'medium'}
-                        tone={selected ? 'primary' : 'muted'}
-                      >
-                        {option === 'product' ? 'Article' : 'Variant'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <SegmentedButtons
+                width="hug"
+                size="sm"
+                options={(['product', 'variant'] as const).map((option) => ({
+                  value: option,
+                  label: option === 'product' ? 'Article' : 'Variant',
+                  accessibilityLabel: option === 'product' ? 'By article' : 'By variant',
+                }))}
+                value={groupBy}
+                onChange={setGroupBy}
+              />
             }
           >
             <RankingList rows={rows} />

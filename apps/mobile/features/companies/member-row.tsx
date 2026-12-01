@@ -1,6 +1,6 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Avatar, Badge, Text } from '@/components/ui';
+import { Avatar, Badge, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 import { COMPANY_ROLE_LABEL, type CompanyMember } from './types';

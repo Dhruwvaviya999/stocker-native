@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Modal as RNModal, Pressable, ScrollView, View } from 'react-native';
+import { Modal as RNModal, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 import { spacing } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 
@@ -35,6 +35,8 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           accessibilityRole="button"
           accessibilityLabel="Close"
           onPress={onClose}
+          // A scrim dismisses rather than acts, so it gets no ripple.
+          ripple="none"
           className="absolute inset-0 bg-scrim/40 active:bg-scrim/50"
         />
 

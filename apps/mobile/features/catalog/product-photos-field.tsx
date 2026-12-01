@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as ImagePicker from 'expo-image-picker';
 import { useState } from 'react';
-import { ActivityIndicator, Image, Pressable, View } from 'react-native';
+import { ActivityIndicator, Image, View } from 'react-native';
 
-import { Button, Text } from '@/components/ui';
+import { Button, Pressable, Text } from '@/components/ui';
 import { useThemeColors } from '@/lib/theme';
 
 import { MAX_PRODUCT_PHOTOS, photoUploadMessage, uploadProductPhoto } from './photo-upload';

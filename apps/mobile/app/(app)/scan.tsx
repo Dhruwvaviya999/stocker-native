@@ -1,11 +1,11 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text } from '@/components/ui';
-import { OVERLAY_INK } from '@/features/scanner';
+import { Pressable, Text } from '@/components/ui';
+import { OVERLAY_INK, OVERLAY_RIPPLE } from '@/features/scanner';
 import {
   isScanContext,
   ScanResultPanel,
@@ -120,6 +120,7 @@ export default function ScanScreen() {
         </Text>
         <Pressable
           onPress={goBack}
+          android_ripple={OVERLAY_RIPPLE}
           accessibilityRole="button"
           accessibilityLabel="Close scanner"
           className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary/20"

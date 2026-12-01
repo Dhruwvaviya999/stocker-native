@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 import { useThemeColors } from '@/lib/theme';
 
 import { useUnreadNotificationCount } from './use-notifications';

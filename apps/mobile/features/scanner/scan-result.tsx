@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { LoadingState } from '@/components/feedback';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
 import { formatPaise } from '@/lib/format';
 import { LOCATION_LABEL, useVariantPositions, type Inventory } from '@/features/inventory';
 import { useThemeColors } from '@/lib/theme';

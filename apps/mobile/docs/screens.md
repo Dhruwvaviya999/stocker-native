@@ -26,7 +26,7 @@ Conventions used below:
 | --- | --- | --- | --- | --- | --- | --- |
 | Dashboard | What needs attention today | Open the area that needs it | KPI skeletons | Per-card empty text | Per-card retry | Sections compose from held permissions |
 | Inventory | What is in stock, where | Stock in / Stock out | Skeleton | "No stock recorded yet" / "No matching stock" | Retry | Operations gated per permission |
-| Products | The catalog | New product | Skeleton | "No products yet" + create | Retry | Create hidden without `product:create` |
+| Products | The catalog | New product | Skeleton | "No products yet" (create is the FAB) | Retry | Create hidden without `product:create` |
 | Purchases | Orders and their state | New order | Skeleton | "No purchase orders yet" | Retry | Create hidden without `purchase:create` |
 | Sales | Sales and their state | New sale | Skeleton | "No sales yet" | Retry | Create hidden without `sale:create` |
 | Settings | Company, account, appearance | — | — | — | — | Rows gated per permission |

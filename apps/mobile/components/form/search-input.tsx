@@ -1,6 +1,7 @@
-import { Pressable, TextInput as RNTextInput, View } from 'react-native';
+import { TextInput as RNTextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
+import { Pressable } from '@/components/ui';
 import { MIN_TOUCH_TARGET } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';

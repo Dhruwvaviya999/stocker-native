@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Button, Chip, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_PURCHASE_FILTERS,
   getPurchasingErrorMessage,
@@ -17,7 +17,6 @@ import {
   type PurchaseOrderFilters,
   type PurchaseOrderListItem,
 } from '@/features/purchasing';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -96,6 +95,8 @@ export default function PurchasesScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.status !== null;
+  // Lets the last row scroll clear of the New order button.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -105,17 +106,6 @@ export default function PurchasesScreen() {
           title="Purchases"
           subtitle={query.isSuccess ? `${String(total)} purchase orders` : undefined}
           description="Orders to your suppliers. Create an order, submit it, then receive stock as it arrives."
-          right={
-            canCreate ? (
-              <Button
-                label="New order"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/purchases/new')}
-                accessibilityHint="Opens the new purchase order form"
-              />
-            ) : null
-          }
         />
 
         <View className="gap-3 pb-3">
@@ -151,29 +141,15 @@ export default function PurchasesScreen() {
           {PURCHASE_STATUSES.map((status) => {
             const selected = filters.status === status;
             return (
-              <Pressable
+              <Chip
                 key={status}
+                label={PURCHASE_STATUS_LABEL[status]}
+                selected={selected}
                 onPress={() => {
                   // Tapping the active chip clears it.
                   setFilters((current) => ({ ...current, status: selected ? null : status }));
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={PURCHASE_STATUS_LABEL[status]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {PURCHASE_STATUS_LABEL[status]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
@@ -245,7 +221,9 @@ export default function PurchasesScreen() {
           }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            orders.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            orders.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
@@ -266,9 +244,7 @@ export default function PurchasesScreen() {
                       setSearchInput('');
                     },
                   }
-                : canCreate
-                  ? { actionLabel: 'New purchase order', onAction: () => router.push('/purchases/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -278,6 +254,16 @@ export default function PurchasesScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New order"
+          icon="add"
+          aboveTabBar
+          accessibilityHint="Opens the new purchase order form"
+          onPress={() => router.push('/purchases/new')}
         />
       ) : null}
     </View>

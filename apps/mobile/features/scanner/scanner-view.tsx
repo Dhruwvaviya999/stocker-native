@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text as RNText, View } from 'react-native';
+import { ActivityIndicator, Text as RNText, View } from 'react-native';
 
 import { LoadingState } from '@/components/feedback';
+import { Pressable } from '@/components/ui';
 import { typography } from '@/constants/theme';
 
 import { BarcodeCamera, CAMERA_SUPPORTED } from './camera';
@@ -10,7 +11,7 @@ import { ManualBarcodeEntry } from './manual-barcode-entry';
 import { ScanFrame } from './scan-frame';
 import { CameraPermissionNotice, ScanNotice } from './scan-states';
 import type { ScannerState } from './scanner-machine';
-import { OVERLAY_INK } from './overlay-ink';
+import { OVERLAY_INK, OVERLAY_RIPPLE } from './overlay-ink';
 import { SCAN_CONTEXT_HINT, type ScanContext } from './types';
 import type { UseScannerApi } from './use-scanner';
 
@@ -338,6 +339,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
         <View className="absolute bottom-4 left-0 right-0 flex-row items-center justify-between px-gutter">
           <Pressable
             onPress={scanner.toggleTorch}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="switch"
             accessibilityLabel="Flashlight"
             accessibilityState={{ checked: scanner.torch }}
@@ -353,6 +355,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
 
           <Pressable
             onPress={() => setManualOpen(true)}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="button"
             accessibilityLabel="Enter barcode manually"
             accessibilityHint="Opens a field to type the barcode digits"

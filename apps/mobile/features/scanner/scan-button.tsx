@@ -1,7 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Pressable } from 'react-native';
 
-import { Button, type ButtonProps } from '@/components/ui';
+import { Button, type ButtonProps, Pressable } from '@/components/ui';
 import { useThemeColors } from '@/lib/theme';
 
 /**

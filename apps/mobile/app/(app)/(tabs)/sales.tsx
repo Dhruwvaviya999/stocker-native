@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View, RefreshControl } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Button, Chip, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_SALE_FILTERS,
   getSalesErrorMessage,
@@ -17,7 +17,6 @@ import {
   type SaleFilters,
   type SaleListItem,
 } from '@/features/sales';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -96,6 +95,8 @@ export default function SalesScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.status !== null;
+  // Lets the last row scroll clear of the New sale button.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   const clearAll = useCallback(() => {
     setFilters(EMPTY_SALE_FILTERS);
@@ -110,17 +111,6 @@ export default function SalesScreen() {
           title="Sales"
           subtitle={query.isSuccess ? `${String(total)} sales` : undefined}
           description="Sales to customers. Create a sale, confirm it, then fulfil it to take the stock out."
-          right={
-            canCreate ? (
-              <Button
-                label="New sale"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/sales/new')}
-                accessibilityHint="Opens the new sale form"
-              />
-            ) : null
-          }
         />
 
         <View className="gap-3 pb-3">
@@ -156,29 +146,15 @@ export default function SalesScreen() {
           {SALE_STATUSES.map((status) => {
             const selected = filters.status === status;
             return (
-              <Pressable
+              <Chip
                 key={status}
+                label={SALE_STATUS_LABEL[status]}
+                selected={selected}
                 onPress={() => {
                   // Tapping the active chip clears it.
                   setFilters((current) => ({ ...current, status: selected ? null : status }));
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={SALE_STATUS_LABEL[status]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-sm border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {SALE_STATUS_LABEL[status]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
@@ -247,7 +223,9 @@ export default function SalesScreen() {
           }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            sales.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            sales.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
@@ -262,9 +240,7 @@ export default function SalesScreen() {
               }
               {...(hasFiltersOrSearch
                 ? { actionLabel: 'Clear filters', onAction: clearAll }
-                : canCreate
-                  ? { actionLabel: 'New sale', onAction: () => router.push('/sales/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -274,6 +250,16 @@ export default function SalesScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New sale"
+          icon="add"
+          aboveTabBar
+          accessibilityHint="Opens the new sale form"
+          onPress={() => router.push('/sales/new')}
         />
       ) : null}
     </View>

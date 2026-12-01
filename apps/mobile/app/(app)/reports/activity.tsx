@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Button, SegmentedButtons, Text } from '@/components/ui';
 import {
   ACTIVITY_KIND_LABEL,
   ACTIVITY_KINDS,
@@ -18,7 +18,6 @@ import {
   type ActivityKind,
   type ReportRange,
 } from '@/features/reports';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 
@@ -133,34 +132,15 @@ export default function ActivityReportScreen() {
         <PeriodPicker value={range} onChange={changeRange} />
       </View>
 
-      <View className="flex-row gap-2 px-gutter pb-3 pt-3">
-        {[null, ...ACTIVITY_KINDS].map((option) => {
-          const selected = kind === option;
-          const label = option === null ? 'All' : ACTIVITY_KIND_LABEL[option];
-
-          return (
-            <Pressable
-              key={label}
-              onPress={() => changeKind(option)}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              accessibilityLabel={label}
-              className={cn(
-                'min-h-touch-min flex-1 items-center justify-center rounded-full border px-3 py-2',
-                selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                !selected && 'active:bg-surface-secondary',
-              )}
-            >
-              <Text
-                variant="label"
-                weight={selected ? 'semibold' : 'medium'}
-                tone={selected ? 'primary' : 'muted'}
-              >
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
+      <View className="px-gutter pb-3 pt-3">
+        <SegmentedButtons
+          options={[null, ...ACTIVITY_KINDS].map((option) => ({
+            value: option,
+            label: option === null ? 'All' : ACTIVITY_KIND_LABEL[option],
+          }))}
+          value={kind}
+          onChange={changeKind}
+        />
       </View>
 
       <View className="gap-4 px-gutter pb-8">
