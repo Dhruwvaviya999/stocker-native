@@ -241,6 +241,11 @@ On Android the wrapper also does three things for you:
 - **A 100 ms press delay** (Android's tap timeout), so a touch that starts a
   scroll does not flash a ripple on the row under the finger.
 
+On web it does one: **`hitSlop` works there too.** react-native-web ignores the
+prop, so the wrapper draws it as an invisible box reaching that far past each
+edge, and a click on the box presses the control. A 28px icon button is a 44px
+target on every platform, and nothing visible changes.
+
 Importing `Pressable` from `react-native` anywhere else is an error: ESLint
 flags it, and `components/pressable-guard.spec.ts` checks it from the tests.
 
@@ -356,9 +361,8 @@ shape, so there is nothing honest to draw ahead of it.
 Stock out) beside the quantity, each shown only to callers who hold that
 permission and never on a row whose variant has left the catalog. They are
 outline `IconButton`s at the `xs` size: 28px circles 16px apart, each a 44pt
-touch target on iOS and Android. On web, where react-native-web ignores
-hitSlop, the target is the drawn 28px, the same limit `sm` IconButtons and
-chips have there. The row and each action name the item, its variant (size,
+touch target on every platform (on web, `Pressable` draws the slop that
+react-native-web ignores). The row and each action name the item, its variant (size,
 colour and size type, or the SKU when it has neither) and the location: "Stock
 in, Nike Air Max, size 9, Black, BIG at Shop".
 
@@ -419,9 +423,9 @@ platform's reduce-motion setting and stays still when it is on.
 
 - Every interactive control has a role and an accessible name.
 - Nothing is distinguishable by colour alone.
-- Touch targets are at least 44pt (`min-h-touch-min`). A smaller control that
-  gets there through `hitSlop` does so on iOS and Android only: react-native-web
-  ignores hitSlop, so on web its target is what is drawn.
+- Touch targets are at least 44pt (`min-h-touch-min`). A smaller control may
+  get there through `hitSlop`, on web too: `Pressable` draws the slop there,
+  because react-native-web ignores the prop.
 - Decorative icons are hidden from the accessibility tree.
 - A row or card that reads as one thing is one element (pressable, or
   `accessible`) labelled as one thing, rather than being announced as four

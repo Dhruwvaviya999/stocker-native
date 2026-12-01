@@ -14,8 +14,8 @@ const WEEKDAY_INITIALS = Array.from({ length: DAYS_IN_WEEK }, (_, index) =>
 /**
  * The day's 40px circle plus 2px of slop reaches the 44px touch target. The
  * circle and its 44px cell are px, not rem (h-10 is 35pt on native), so this
- * holds on iOS and Android. Web ignores hitSlop, so there the target is the
- * 40px circle itself.
+ * holds on iOS and Android, and on web, where Pressable draws the slop that
+ * react-native-web ignores.
  */
 const DAY_HIT_SLOP = 2;
 
