@@ -73,8 +73,8 @@ export default function TabsLayout() {
           elevation: 0,
         },
         tabBarLabelStyle: {
-          fontSize: typography.label.fontSize,
-          fontWeight: typography.label.fontWeight,
+          fontSize: typography.labelMd.fontSize,
+          fontWeight: typography.labelMd.fontWeight,
         },
       }}
     >

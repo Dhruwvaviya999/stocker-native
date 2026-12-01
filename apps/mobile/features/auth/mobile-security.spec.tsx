@@ -180,9 +180,11 @@ describe('persisted cache contents', () => {
   it('never writes stock availability, whatever else it writes', async () => {
     // The figure a stock operation form calls "available". Restored from disk
     // it is how somebody confidently ships stock that is not there.
+    // A fractional figure as the marker: the record also holds millisecond
+    // timestamps, and a whole number like 999 turns up inside one now and then.
     const client = new QueryClient();
     client.setQueryData(inventoryKeys.positions('company-a', 'var-1'), [
-      { id: 'inv-1', quantity: 999, location: 'SHOP' },
+      { id: 'inv-1', quantity: 4242.5, location: 'SHOP' },
     ]);
     client.setQueryData(catalogKeys.productList('company-a', {}), { items: [{ id: 'p1' }] });
 
@@ -190,7 +192,7 @@ describe('persisted cache contents', () => {
 
     const stored = await dumpAsyncStorage();
     expect(stored).toContain('p1');
-    expect(stored).not.toContain('999');
+    expect(stored).not.toContain('4242.5');
   });
 
   it('writes nothing at all for a company with nothing eligible', async () => {

@@ -25,8 +25,7 @@ const VARIANT_SIZE: Record<TextVariant, string> = {
   display: 'text-display',
   title: 'text-title',
   heading: 'text-heading',
-  // The ramp has no separate subheading step — it is body size carried by weight.
-  subheading: 'text-body',
+  subheading: 'text-subheading',
   body: 'text-body',
   bodySm: 'text-body-sm',
   label: 'text-label',
@@ -34,10 +33,12 @@ const VARIANT_SIZE: Record<TextVariant, string> = {
 };
 
 const VARIANT_WEIGHT: Record<TextVariant, TextWeight> = {
-  display: 'bold',
-  title: 'bold',
-  heading: 'semibold',
-  subheading: 'semibold',
+  // Material 3 weights: regular for headlines and titles, medium for the
+  // smaller titles and labels. Emphasis beyond that is a deliberate `weight`.
+  display: 'regular',
+  title: 'regular',
+  heading: 'medium',
+  subheading: 'medium',
   body: 'regular',
   bodySm: 'regular',
   label: 'medium',

@@ -34,19 +34,23 @@ export const radius = {
 } as const;
 
 /**
- * Type ramp. Sizes stay deliberately restrained — an inventory app is read all
- * day, so hierarchy comes from weight and colour more than from size.
+ * Type ramp: the Material 3 type scale, mirroring `fontSize` in
+ * tailwind.config.js (the M3 role of each step is beside it). Sizes stay
+ * restrained — an inventory app is read all day, so hierarchy comes from
+ * weight and colour more than from size.
  */
 export const typography = {
-  display: { fontSize: 28, lineHeight: 34, fontWeight: '700' },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '700' },
-  heading: { fontSize: 17, lineHeight: 22, fontWeight: '600' },
-  subheading: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
-  body: { fontSize: 15, lineHeight: 21, fontWeight: '400' },
-  bodySm: { fontSize: 14, lineHeight: 20, fontWeight: '400' },
-  label: { fontSize: 13, lineHeight: 16, fontWeight: '500' },
-  caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' },
-  button: { fontSize: 15, lineHeight: 20, fontWeight: '600' },
+  display: { fontSize: 28, lineHeight: 36, fontWeight: '400' }, // Headline Medium
+  title: { fontSize: 22, lineHeight: 28, fontWeight: '400' }, // Title Large
+  heading: { fontSize: 16, lineHeight: 24, fontWeight: '500' }, // Title Medium
+  subheading: { fontSize: 14, lineHeight: 20, fontWeight: '500' }, // Title Small
+  body: { fontSize: 16, lineHeight: 24, fontWeight: '400' }, // Body Large
+  bodySm: { fontSize: 14, lineHeight: 20, fontWeight: '400' }, // Body Medium
+  label: { fontSize: 14, lineHeight: 20, fontWeight: '500' }, // Label Large
+  /** Label Medium: the navigation bar's tab labels. */
+  labelMd: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
+  caption: { fontSize: 12, lineHeight: 16, fontWeight: '400' }, // Body Small
+  button: { fontSize: 14, lineHeight: 20, fontWeight: '500' }, // Label Large
 } as const;
 
 /**

@@ -69,11 +69,11 @@ const SIZE: Record<ButtonSize, SizeSpec> = {
   sm: {
     container: 'min-h-[36px] rounded-full px-3',
     gap: 'gap-1.5',
-    label: 'bodySm',
+    label: 'label',
     icon: 16,
     hitSlop: (MIN_TOUCH_TARGET - 36) / 2,
   },
-  md: { container: 'min-h-[44px] rounded-full px-4', gap: 'gap-2', label: 'body', icon: 18 },
+  md: { container: 'min-h-[44px] rounded-full px-4', gap: 'gap-2', label: 'label', icon: 18 },
   lg: { container: 'min-h-[52px] rounded-full px-6', gap: 'gap-2', label: 'heading', icon: 20 },
 };
 
@@ -141,7 +141,7 @@ export function Button({
       {/* Kept mounted while loading so the button never changes width. */}
       <View className={cn('flex-row items-center', dimensions.gap, loading && 'opacity-0')}>
         {leftIcon ? <Ionicons name={leftIcon} size={dimensions.icon} color={ink} /> : null}
-        <Text variant={dimensions.label} weight="semibold" tone={spec.tone} numberOfLines={1}>
+        <Text variant={dimensions.label} weight="medium" tone={spec.tone} numberOfLines={1}>
           {label}
         </Text>
         {rightIcon ? <Ionicons name={rightIcon} size={dimensions.icon} color={ink} /> : null}

@@ -72,14 +72,16 @@ module.exports = {
         xl: '28px',
       },
       fontSize: {
-        // [size, lineHeight] — a deliberately small, readable type ramp.
-        display: ['28px', '34px'],
-        title: ['22px', '28px'],
-        heading: ['17px', '22px'],
-        body: ['15px', '21px'],
-        'body-sm': ['14px', '20px'],
-        label: ['13px', '16px'],
-        caption: ['12px', '16px'],
+        // The Material 3 type scale: size, line height and tracking per role.
+        // The names are the app's; the M3 role each one is sits beside it.
+        display: ['28px', { lineHeight: '36px', letterSpacing: '0px' }], // Headline Medium
+        title: ['22px', { lineHeight: '28px', letterSpacing: '0px' }], // Title Large
+        heading: ['16px', { lineHeight: '24px', letterSpacing: '0.15px' }], // Title Medium
+        subheading: ['14px', { lineHeight: '20px', letterSpacing: '0.1px' }], // Title Small
+        body: ['16px', { lineHeight: '24px', letterSpacing: '0.5px' }], // Body Large
+        'body-sm': ['14px', { lineHeight: '20px', letterSpacing: '0.25px' }], // Body Medium
+        label: ['14px', { lineHeight: '20px', letterSpacing: '0.1px' }], // Label Large
+        caption: ['12px', { lineHeight: '16px', letterSpacing: '0.4px' }], // Body Small
       },
     },
   },

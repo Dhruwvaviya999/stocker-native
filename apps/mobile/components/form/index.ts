@@ -7,5 +7,8 @@ export type { TextInputProps } from '@/components/form/text-input';
 export { SearchInput } from '@/components/form/search-input';
 export type { SearchInputProps } from '@/components/form/search-input';
 
+export { DateRangeCalendar } from '@/components/form/date-range-calendar';
+export type { DateRangeCalendarProps } from '@/components/form/date-range-calendar';
+
 export { FormField } from '@/components/form/form-field';
 export type { FormFieldProps } from '@/components/form/form-field';

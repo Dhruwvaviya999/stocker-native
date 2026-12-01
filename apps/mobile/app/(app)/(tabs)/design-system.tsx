@@ -16,7 +16,7 @@ import {
   SuccessState,
   UnknownResultNotice,
 } from '@/components/feedback';
-import { Field, FormField, SearchInput, TextInput } from '@/components/form';
+import { DateRangeCalendar, Field, FormField, SearchInput, TextInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { BottomSheet, ConfirmDialog, Modal } from '@/components/overlay';
 import {
@@ -194,6 +194,8 @@ export default function DesignSystemScreen() {
   const [status, setStatus] = useState<(typeof STATUS_DEMO)[number]['value']>('active');
   const [direction, setDirection] = useState<(typeof DIRECTION_DEMO)[number]['value']>(0);
   const [sort, setSort] = useState<(typeof SORT_DEMO)[number]['value']>('subtotal');
+  const [rangeStart, setRangeStart] = useState<Date | null>(null);
+  const [rangeEnd, setRangeEnd] = useState<Date | null>(null);
 
   // Uses the shared schema rather than a local regex, so there is exactly one
   // definition of "a valid email address" in the app.
@@ -397,6 +399,20 @@ export default function DesignSystemScreen() {
                 <IconButton icon="refresh" accessibilityLabel="Refreshing" loading />
                 <IconButton icon="copy-outline" accessibilityLabel="Copy, disabled" disabled />
               </Row>
+            </Card>
+          </Section>
+
+          <Section title="Date range" description="The custom period of a report: tap the first day, then the last.">
+            <Card variant="outlined" padding="lg">
+              <DateRangeCalendar
+                start={rangeStart}
+                end={rangeEnd}
+                maxDate={new Date(sampleUpdatedAt)}
+                onChange={(start, end) => {
+                  setRangeStart(start);
+                  setRangeEnd(end);
+                }}
+              />
             </Card>
           </Section>
 

@@ -62,32 +62,32 @@ export function SupplierPicker({
 
   return (
     <View className="gap-1.5">
-      <Text variant="label" weight="medium" tone="muted">
-        Supplier <Text tone="destructive">*</Text>
-      </Text>
-
       <Pressable
         onPress={() => setOpen(true)}
         disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel="Choose supplier"
         accessibilityState={{ disabled }}
+        // M3 filled dropdown field: the label sits inside, above the value.
         className={cn(
-          'min-h-touch-min flex-row items-center justify-between rounded-xs border px-3 py-2.5',
-          error === undefined ? 'border-border' : 'border-destructive',
-          disabled ? 'opacity-50' : 'active:bg-surface-secondary',
+          'min-h-14 flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-4 py-2',
+          error === undefined ? 'border-border-strong' : 'border-destructive',
+          disabled && 'opacity-50',
         )}
       >
-        <Text
-          variant="body"
-          tone={value === null ? 'subtle' : 'default'}
-          numberOfLines={1}
-          className="flex-1"
-        >
-          {valueName !== undefined && valueName !== null && valueName !== ''
-            ? valueName
-            : 'Select a supplier'}
-        </Text>
+        <View className="flex-1">
+          <Text variant="caption" tone={error === undefined ? 'muted' : 'destructive'}>
+            Supplier{' '}
+            <Text variant="caption" tone="destructive">
+              *
+            </Text>
+          </Text>
+          <Text variant="body" tone={value === null ? 'subtle' : 'default'} numberOfLines={1}>
+            {valueName !== undefined && valueName !== null && valueName !== ''
+              ? valueName
+              : 'Select a supplier'}
+          </Text>
+        </View>
         <Ionicons name="chevron-down" size={18} color={colors.subtle} />
       </Pressable>
 

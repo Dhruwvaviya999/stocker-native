@@ -59,25 +59,46 @@ near-black. Solid fills take dark ink in dark mode.
 
 ## Type
 
-Eight sizes, and that is the whole ramp. Each is a `[size, lineHeight]` pair in
-`tailwind.config.js` and a `variant` on `<Text>`.
+The Material 3 type scale. Eight steps, each a `variant` on `<Text>` and a
+size, line height and letter spacing in `tailwind.config.js` (mirrored in
+`constants/theme.ts` for native props). The names are the app's; the M3 role
+each one is follows. The font is the system's: Roboto on Android, SF on iOS.
 
-| Variant | Size / line | Used for |
-| --- | --- | --- |
-| `display` | 28 / 34 | one number a screen exists to show — a stock quantity |
-| `title` | 22 / 28 | a screen title in a large header |
-| `heading` | 17 / 22 | a card or section heading |
-| `subheading` | — | a secondary heading inside a card |
-| `body` | 15 / 21 | ordinary prose |
-| `bodySm` | 14 / 20 | dense rows, secondary lines |
-| `label` | 13 / 16 | form labels, small captions with weight |
-| `caption` | 12 / 16 | metadata, timestamps, explanatory notes |
+| Variant | M3 role | Size / line | Weight | Used for |
+| --- | --- | --- | --- | --- |
+| `display` | Headline Medium | 28 / 36 | 400 | one number a screen exists to show — a stock quantity |
+| `title` | Title Large | 22 / 28 | 400 | a screen title in a large header |
+| `heading` | Title Medium | 16 / 24 | 500 | a card or section heading |
+| `subheading` | Title Small | 14 / 20 | 500 | a secondary heading inside a card |
+| `body` | Body Large | 16 / 24 | 400 | ordinary prose, field values |
+| `bodySm` | Body Medium | 14 / 20 | 400 | dense rows, secondary lines |
+| `label` | Label Large | 14 / 20 | 500 | button labels, chips, small captions with weight |
+| `caption` | Body Small | 12 / 16 | 400 | metadata, timestamps, explanatory notes |
 
-Tone is separate from size: `default`, `muted`, `subtle`, `primary`, `info`,
-`success`, `warning`, `destructive`, `inverse`, `onDestructive`.
+Tab labels use M3 Label Medium (12 / 16, 500). Tone is separate from size:
+`default`, `muted`, `subtle`, `primary`, `info`, `success`, `warning`,
+`destructive`, `inverse`, `onDestructive`.
 
 **Not every heading is large and bold.** A screen with three `display` figures
-has no hierarchy at all.
+has no hierarchy at all. Weights beyond the scale's are a deliberate `weight`.
+
+---
+
+## Text fields and date picking
+
+**`TextInput` is the M3 filled text field**: a 56px tinted box with an
+underline, the label resting inside it and floating to the top when the field
+is focused or holds a value. Hint and error sit below (from `Field`); an error
+turns the underline and label red. Filled rather than outlined because an
+outlined field's floating label must cut its outline in the colour of whatever
+is behind it, and forms here sit on cards and tinted screens alike. The
+pickers that open a list (category, brand, supplier, customer) use the same
+filled box with their label inside, so a form reads as one set of fields.
+
+**Dates are picked, never typed.** `DateRangeCalendar` is the M3 range picker:
+a month grid where the first tap picks the first day and the second the last,
+the days between sit on a tonal band, today is outlined and days after
+`maxDate` are disabled. Every day is a button named with its full date.
 
 ---
 
@@ -103,7 +124,7 @@ counterpart uses, so shape tells you what a thing is before you read it.
 
 | Token | Value | M3 name | Used on |
 | --- | --- | --- | --- |
-| `xs` | 4 | extra small | text fields and the pickers that look like them, toasts, skeleton text bars |
+| `xs` | 4 | extra small | the top corners of filled text fields and pickers, toasts, skeleton text bars |
 | `sm` | 8 | small | chips (filters and option choices), thumbnails |
 | `md` | 12 | medium | cards, notices, bordered list boxes, picker rows, product images |
 | `lg` | 16 | large | reserved (M3 uses it for FABs and side sheets) |

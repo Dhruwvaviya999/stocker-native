@@ -82,15 +82,6 @@ export function EntityPicker({
 
   return (
     <View className="w-full">
-      <Text variant="label" tone="muted" weight="medium" className="mb-1.5">
-        {label}
-        {required ? (
-          <Text variant="label" tone="destructive" weight="medium">
-            {' *'}
-          </Text>
-        ) : null}
-      </Text>
-
       <Pressable
         onPress={() => setOpen(true)}
         disabled={disabled}
@@ -98,20 +89,22 @@ export function EntityPicker({
         accessibilityLabel={label}
         accessibilityHint={`Opens the ${kind} picker`}
         accessibilityState={{ disabled }}
+        // M3 filled dropdown field: the label sits inside, above the value.
         className={cn(
-          'h-touch-min flex-row items-center justify-between gap-2 rounded-xs border px-3',
+          'min-h-14 flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-4 py-2',
           hasError ? 'border-destructive' : 'border-border-strong',
-          disabled ? 'bg-surface-secondary' : 'bg-surface',
+          disabled && 'opacity-60',
         )}
       >
-        <Text
-          variant="body"
-          tone={displayName === null ? 'subtle' : 'default'}
-          numberOfLines={1}
-          className="flex-1"
-        >
-          {displayName ?? `Select a ${kind}`}
-        </Text>
+        <View className="flex-1">
+          <Text variant="caption" tone={hasError ? 'destructive' : 'muted'}>
+            {label}
+            {required ? <Text variant="caption" tone="destructive">{' *'}</Text> : null}
+          </Text>
+          <Text variant="body" tone={displayName === null ? 'subtle' : 'default'} numberOfLines={1}>
+            {displayName ?? `Select a ${kind}`}
+          </Text>
+        </View>
         <Ionicons name="chevron-down" size={CHEVRON_SIZE} color={colors.subtle} />
       </Pressable>
 
