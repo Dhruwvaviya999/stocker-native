@@ -31,9 +31,9 @@ const SIZE: Record<IconButtonSize, SizeSpec> = {
   // For dense rows. 28px box + 8px slop on every edge reaches the 44px minimum
   // touch target; px, not rem, so it is exact on native too. Two side by side or
   // stacked need 16px between them (both slops), or their touch areas overlap,
-  // and 8px of padding in their parent, so the slop stays inside it. hitSlop is
-  // native-only (react-native-web ignores it), so on web the target is the drawn
-  // 28px: the same limit sm and chips have there.
+  // and 8px of padding in their parent, so the slop stays inside it. On web,
+  // where react-native-web ignores hitSlop, Pressable draws the slop instead, so
+  // the target is 44 there too.
   xs: { container: 'h-[28px] w-[28px] rounded-full', icon: 18, hitSlop: 8 },
   // 36px box + 4px slop on every edge reaches the 44px minimum touch target.
   // Every size is px: a rem class (h-9) is 14/16 of that on native, under 44.

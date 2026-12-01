@@ -190,8 +190,9 @@ Contributors must follow these:
    `px-gutter`); `p-gutter-lg` is 20px. Where two sizes must line up on a phone, use a px value
    (`gap-[8px]`). Do not invent arbitrary offsets.
 3. **44px minimum touch target** on anything interactive — `min-h-touch-min`, an explicit
-   height, or a `hitSlop` that gets it there (on iOS and Android: react-native-web ignores
-   `hitSlop`). This is an accessibility floor, not a suggestion.
+   height, or a `hitSlop` that gets it there (on web too: `Pressable` from `@/components/ui`
+   draws the slop, which react-native-web ignores). This is an accessibility floor, not a
+   suggestion.
 4. **Every interactive element needs an accessibility role and label**: `accessibilityRole`,
    plus an `accessibilityLabel` or readable text children, plus `accessibilityState` for
    disabled / busy / selected / checked. An icon-only control without a label is unusable with

@@ -6,10 +6,15 @@
  */
 
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Keyboard } from 'react-native';
+import { Keyboard, Platform, StyleSheet, type ViewStyle } from 'react-native';
 
 import { Chip, Fab, Pressable, SegmentedButtons, Text } from '@/components/ui';
-import { hasRoundedCorners, rippleConfig, withoutPressedClasses } from '@/components/ui/pressable';
+import {
+  hasRoundedCorners,
+  hitSlopInsets,
+  rippleConfig,
+  withoutPressedClasses,
+} from '@/components/ui/pressable';
 import { renderWithProviders } from '@/test-utils';
 
 /*
@@ -42,6 +47,94 @@ describe('Pressable on Android', () => {
     expect(
       withoutPressedClasses('bg-primary active:bg-primary-pressed px-4 active:opacity-70'),
     ).toBe('bg-primary px-4');
+  });
+});
+
+/*
+ * react-native-web ignores `hitSlop`, so on web the wrapper draws the slop as a
+ * box. These run the real web branch by switching Platform.OS, as the toast
+ * spec does.
+ */
+describe('Pressable hit slop on web', () => {
+  let platform: jest.ReplaceProperty<typeof Platform.OS> | undefined;
+
+  afterEach(() => {
+    platform?.restore();
+    platform = undefined;
+  });
+
+  type Element = ReturnType<typeof screen.getByRole>;
+
+  /** Views under `root` drawn `inset` points past the top of their parent. */
+  function slopAreas(root: Element, inset: number): Element[] {
+    const found: Element[] = [];
+    const visit = (node: Element) => {
+      for (const child of node.children) {
+        if (typeof child === 'string') continue;
+        const style = StyleSheet.flatten(child.props.style as never) as ViewStyle | undefined;
+        if (style?.position === 'absolute' && style.top === -inset) found.push(child);
+        visit(child);
+      }
+    };
+    visit(root);
+    return found;
+  }
+
+  it('reads hitSlop as four edges, and nothing to extend as null', () => {
+    expect(hitSlopInsets(8)).toEqual({ top: 8, left: 8, bottom: 8, right: 8 });
+    expect(hitSlopInsets({ top: 6, bottom: 6 })).toEqual({ top: 6, left: 0, bottom: 6, right: 0 });
+    expect(hitSlopInsets(0)).toBeNull();
+    expect(hitSlopInsets(null)).toBeNull();
+    expect(hitSlopInsets(undefined)).toBeNull();
+  });
+
+  it('draws the slop past each edge, and a press on it presses the control', async () => {
+    platform = jest.replaceProperty(Platform, 'OS', 'web');
+    const onPress = jest.fn();
+    await renderWithProviders(
+      <Pressable hitSlop={8} onPress={onPress} accessibilityRole="button" accessibilityLabel="Add">
+        <Text>+</Text>
+      </Pressable>,
+    );
+
+    const button = await screen.findByRole('button', { name: 'Add' });
+    const areas = slopAreas(button, 8);
+    expect(areas).toHaveLength(1);
+    expect(StyleSheet.flatten(areas[0]!.props.style as never)).toMatchObject({
+      position: 'absolute',
+      top: -8,
+      left: -8,
+      bottom: -8,
+      right: -8,
+    });
+
+    await fireEvent.press(areas[0]!);
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a render-function child working', async () => {
+    platform = jest.replaceProperty(Platform, 'OS', 'web');
+    await renderWithProviders(
+      <Pressable hitSlop={4} accessibilityRole="button" accessibilityLabel="Edit">
+        {({ pressed }) => <Text>{pressed ? 'Pressing' : 'Edit'}</Text>}
+      </Pressable>,
+    );
+
+    const button = await screen.findByRole('button', { name: 'Edit' });
+    expect(screen.getByText('Edit')).toBeTruthy();
+    expect(slopAreas(button, 4)).toHaveLength(1);
+  });
+
+  it('leaves iOS to the native hitSlop and draws nothing', async () => {
+    await renderWithProviders(
+      <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Add">
+        <Text>+</Text>
+      </Pressable>,
+    );
+
+    const button = await screen.findByRole('button', { name: 'Add' });
+    expect(slopAreas(button, 8)).toHaveLength(0);
+    expect(button.props.hitSlop).toBe(8);
   });
 });
 
