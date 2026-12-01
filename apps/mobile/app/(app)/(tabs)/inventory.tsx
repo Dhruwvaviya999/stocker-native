@@ -153,7 +153,6 @@ export default function InventoryScreen() {
           large
           title="Inventory"
           subtitle={query.isSuccess ? `${String(total)} stock positions` : undefined}
-          description="Live stock at Shop and Godown. Tap an item to stock in, stock out or transfer."
           right={
             <ScanIconButton
               accessibilityLabel="Scan a barcode"
@@ -289,7 +288,7 @@ export default function InventoryScreen() {
         the business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="stock" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -302,7 +301,7 @@ export default function InventoryScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="stock" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -326,11 +325,6 @@ export default function InventoryScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'file-tray-outline'}
               title={hasFiltersOrSearch ? 'No matching stock' : 'No stock recorded yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : 'Stock appears here once something has been booked in. Open a product and use Stock in.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',

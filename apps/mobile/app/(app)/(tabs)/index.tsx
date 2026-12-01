@@ -294,7 +294,6 @@ export default function DashboardScreen() {
             large
             title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
             subtitle={activeCompany?.company.name ?? undefined}
-            description="How the business is doing, what needs attention, and what happened recently."
           />
         </View>
         {/*
@@ -444,7 +443,6 @@ export default function DashboardScreen() {
             isEmpty={trendPoints.every((point) => point.values[0] === 0)}
             emptyIcon="trending-up-outline"
             emptyTitle="No sales yet"
-            emptyDescription="Once sales are fulfilled in this period, the trend will appear here."
           >
             <Card padding="md">
               <TrendChart
@@ -532,7 +530,6 @@ export default function DashboardScreen() {
             isEmpty={productRows.length === 0}
             emptyIcon="cube-outline"
             emptyTitle="Nothing sold yet"
-            emptyDescription="The best sellers for this period will be listed here."
           >
             <RankingList rows={productRows} />
           </ReportSection>
@@ -552,7 +549,6 @@ export default function DashboardScreen() {
             isEmpty={activity.data?.items.length === 0}
             emptyIcon="time-outline"
             emptyTitle="Nothing happened yet"
-            emptyDescription="Sales, deliveries and stock changes will appear here as they happen."
             action={
               <Pressable
                 onPress={() => router.push('/reports/activity')}

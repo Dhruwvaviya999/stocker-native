@@ -234,7 +234,7 @@ export default function MovementHistoryScreen() {
         the business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="the movement history" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -248,7 +248,7 @@ export default function MovementHistoryScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="the movement history" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -271,11 +271,6 @@ export default function MovementHistoryScreen() {
             <EmptyState
               icon="time-outline"
               title={hasFilters ? 'No matching movements' : 'No movements yet'}
-              description={
-                hasFilters
-                  ? 'Try a different filter, or clear them.'
-                  : 'Every stock change will be recorded here.'
-              }
               {...(hasFilters
                 ? {
                     actionLabel: 'Clear filters',

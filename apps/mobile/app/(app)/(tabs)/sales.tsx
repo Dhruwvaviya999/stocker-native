@@ -110,7 +110,6 @@ export default function SalesScreen() {
           large
           title="Sales"
           subtitle={query.isSuccess ? `${String(total)} sales` : undefined}
-          description="Sales to customers. Create a sale, confirm it, then fulfil it to take the stock out."
         />
 
         <View className="gap-3 pb-3">
@@ -191,7 +190,7 @@ export default function SalesScreen() {
         the business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="sales" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -205,7 +204,7 @@ export default function SalesScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="sales" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -231,13 +230,6 @@ export default function SalesScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'cart-outline'}
               title={hasFiltersOrSearch ? 'No matching sales' : 'No sales yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Record your first sale to start moving stock out.'
-                    : 'Ask a colleague to record a sale.'
-              }
               {...(hasFiltersOrSearch
                 ? { actionLabel: 'Clear filters', onAction: clearAll }
                 : {})}

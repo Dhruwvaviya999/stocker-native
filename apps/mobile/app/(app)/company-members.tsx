@@ -152,7 +152,6 @@ export default function CompanyMembersScreen() {
         <EmptyState
           icon="lock-closed-outline"
           title="Not available"
-          description="Only company administrators can manage members."
         />
       </Screen>
     );
@@ -196,7 +195,6 @@ export default function CompanyMembersScreen() {
           <EmptyState
             icon="people-outline"
             title="No members yet"
-            description="Create a user and give them a role."
           />
         ) : null}
 

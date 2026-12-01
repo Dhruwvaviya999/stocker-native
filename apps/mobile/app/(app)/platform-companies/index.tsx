@@ -119,11 +119,7 @@ export default function PlatformCompaniesScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="Companies" onBack={goBack} />
-        <EmptyState
-          icon="lock-closed-outline"
-          title="Not available"
-          description="Only platform administrators can manage companies."
-        />
+        <EmptyState icon="lock-closed-outline" title="Not available" />
       </Screen>
     );
   }
@@ -178,11 +174,7 @@ export default function PlatformCompaniesScreen() {
         ) : null}
 
         {companies.data && companies.data.length === 0 ? (
-          <EmptyState
-            icon="business-outline"
-            title="No companies yet"
-            description="Create the first company and its administrator."
-          />
+          <EmptyState icon="business-outline" title="No companies yet" />
         ) : null}
 
         <Button

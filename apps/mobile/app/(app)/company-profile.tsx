@@ -77,11 +77,7 @@ export default function CompanyProfileScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="Company" onBack={() => router.back()} />
-        <EmptyState
-          icon="business-outline"
-          title="No company selected"
-          description="Choose a company first."
-        />
+        <EmptyState icon="business-outline" title="No company selected" />
       </Screen>
     );
   }

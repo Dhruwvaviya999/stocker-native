@@ -200,7 +200,6 @@ export default function CustomerReportScreen() {
             isEmpty={rows.length === 0}
             emptyIcon="people-outline"
             emptyTitle="No named customers bought in this period"
-            emptyDescription="Sales without a customer are counted above but cannot be ranked."
             action={
               <SegmentedButtons
                 width="hug"

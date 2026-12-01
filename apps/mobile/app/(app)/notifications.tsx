@@ -144,16 +144,11 @@ export default function NotificationsScreen() {
         }}
         ListEmptyComponent={
           reliable.offlineWithoutData ? (
-            <OfflineEmptyState subject="notifications" onRetry={reliable.onRefresh} />
+            <OfflineEmptyState onRetry={reliable.onRefresh} />
           ) : (
             <EmptyState
               icon="notifications-off-outline"
               title={filters.unreadOnly ? 'Nothing unread' : 'No notifications'}
-              description={
-                filters.unreadOnly
-                  ? 'Everything here has been read.'
-                  : 'Low-stock and out-of-stock alerts will appear here. Set a reorder point on a stock position to start getting them.'
-              }
             />
           )
         }

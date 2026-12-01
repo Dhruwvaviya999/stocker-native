@@ -38,8 +38,6 @@ export interface VariantPickerProps {
    * wording; another form (a transfer) says what "added" means there.
    */
   addedLabel?: string;
-  /** What to say when the catalog has no products yet. Defaults to purchasing's. */
-  emptyDescription?: string;
 }
 
 /**
@@ -62,7 +60,6 @@ export function VariantPicker({
   onPick,
   excludeVariantIds = [],
   addedLabel = 'On order',
-  emptyDescription = 'Add products to the catalog before raising a purchase order.',
 }: VariantPickerProps) {
   const colors = useThemeColors();
   const [search, setSearch] = useState('');
@@ -178,7 +175,6 @@ export function VariantPicker({
                   <EmptyState
                     icon="cube-outline"
                     title="No active variants"
-                    description="Every variant of this product is inactive."
                   />
                 }
               />
@@ -234,7 +230,6 @@ export function VariantPicker({
               <EmptyState
                 icon="search-outline"
                 title={debouncedSearch === '' ? 'No products yet' : 'No matching products'}
-                description={debouncedSearch === '' ? emptyDescription : 'Try a different search.'}
               />
             }
           />

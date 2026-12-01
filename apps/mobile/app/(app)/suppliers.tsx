@@ -160,13 +160,6 @@ export default function SuppliersScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'people-outline'}
               title={hasFiltersOrSearch ? 'No matching suppliers' : 'No suppliers yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Add the businesses you buy stock from to start raising purchase orders.'
-                    : 'Ask a manager to add suppliers.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',

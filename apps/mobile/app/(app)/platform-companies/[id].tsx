@@ -116,11 +116,7 @@ export default function PlatformCompanyScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="Company" onBack={goBack} />
-        <EmptyState
-          icon="lock-closed-outline"
-          title="Not available"
-          description="Only platform administrators can manage companies."
-        />
+        <EmptyState icon="lock-closed-outline" title="Not available" />
       </Screen>
     );
   }
@@ -152,11 +148,7 @@ export default function PlatformCompanyScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="Company" onBack={goBack} />
-        <EmptyState
-          icon="business-outline"
-          title="Company not found"
-          description="Go back and choose a company from the list."
-        />
+        <EmptyState icon="business-outline" title="Company not found" />
       </Screen>
     );
   }
@@ -165,11 +157,7 @@ export default function PlatformCompanyScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title={company.name} subtitle={company.code} onBack={goBack} />
-        <EmptyState
-          icon="pause-circle-outline"
-          title="Company suspended"
-          description="A suspended company's users can't be managed, password resets included, until the company is reactivated."
-        />
+        <EmptyState icon="pause-circle-outline" title="Company suspended" />
       </Screen>
     );
   }
@@ -211,11 +199,7 @@ export default function PlatformCompanyScreen() {
         ) : null}
 
         {members.data && members.data.length === 0 ? (
-          <EmptyState
-            icon="people-outline"
-            title="No members"
-            description="This company has no users yet."
-          />
+          <EmptyState icon="people-outline" title="No members" />
         ) : null}
       </View>
 

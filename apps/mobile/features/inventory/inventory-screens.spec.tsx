@@ -70,7 +70,7 @@ jest.mock('@/features/inventory/api', () => ({
 }));
 
 /** The wording the transfer form last handed the shared picker. */
-let mockPickerWording: { addedLabel?: string; emptyDescription?: string } = {};
+let mockPickerWording: { addedLabel?: string } = {};
 
 /*
  * The real picker searches the catalog; here it offers two fixed variants, so
@@ -90,15 +90,13 @@ jest.mock('@/features/purchasing/variant-picker', () => {
       onPick,
       excludeVariantIds = [],
       addedLabel,
-      emptyDescription,
     }: {
       visible: boolean;
       onPick: (picked: unknown) => void;
       excludeVariantIds?: readonly string[];
       addedLabel?: string;
-      emptyDescription?: string;
     }) => {
-      mockPickerWording = { addedLabel, emptyDescription };
+      mockPickerWording = { addedLabel };
       return visible
         ? picks
             .filter((pick) => !excludeVariantIds.includes(pick.variantId))
@@ -1078,11 +1076,6 @@ describe('TransfersScreen', () => {
     await renderWithProviders(<TransfersScreen />);
 
     expect(await screen.findByText('No numbered transfers yet')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Transfers now get a number and are listed here. Earlier transfers are in Movement history.',
-      ),
-    ).toBeTruthy();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Movement history' }));
 
@@ -1573,10 +1566,7 @@ describe('NewTransferScreen', () => {
     await renderWithProviders(<NewTransferScreen />);
     await fireEvent.press(screen.getByRole('button', { name: 'Add item' }));
 
-    expect(mockPickerWording).toEqual({
-      addedLabel: 'Added',
-      emptyDescription: 'Add products to the catalog before moving stock.',
-    });
+    expect(mockPickerWording).toEqual({ addedLabel: 'Added' });
   });
 
   it('goes to the transfers list when opened from a link, with nothing to go back to', async () => {

@@ -17,11 +17,7 @@ export default function NewProductScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="New product" onBack={() => router.back()} />
-        <EmptyState
-          icon="lock-closed-outline"
-          title="Not available"
-          description="Only managers and administrators can add products."
-        />
+        <EmptyState icon="lock-closed-outline" title="Not available" />
       </Screen>
     );
   }

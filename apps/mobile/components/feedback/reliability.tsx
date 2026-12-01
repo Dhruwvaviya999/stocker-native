@@ -78,8 +78,6 @@ export function StaleNotice({ updatedAt, label = 'Offline', className }: StaleNo
 /* -------------------------------------------------------------------------- */
 
 export interface OfflineEmptyStateProps {
-  /** What could not be loaded, e.g. "products". Used in the sentence. */
-  subject: string;
   onRetry?: () => void;
   className?: string;
 }
@@ -91,12 +89,11 @@ export interface OfflineEmptyStateProps {
  * ask" are different facts, and confusing them is how somebody concludes the
  * catalog is empty and starts creating duplicates of everything in it.
  */
-export function OfflineEmptyState({ subject, onRetry, className }: OfflineEmptyStateProps) {
+export function OfflineEmptyState({ onRetry, className }: OfflineEmptyStateProps) {
   return (
     <EmptyState
       icon="cloud-offline-outline"
       title="You're offline"
-      description={`There is no saved copy of ${subject} on this device yet. Reconnect to load it.`}
       {...(onRetry === undefined ? {} : { actionLabel: 'Try again', onAction: onRetry })}
       {...(className === undefined ? {} : { className })}
     />

@@ -223,7 +223,6 @@ export default function CustomerDetailScreen() {
                 <EmptyState
                   icon="cart-outline"
                   title="Nothing bought yet"
-                  description="Every sale recorded against this customer will appear here."
                 />
               ) : null}
 

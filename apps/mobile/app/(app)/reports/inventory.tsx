@@ -240,7 +240,6 @@ export default function InventoryReportScreen() {
           isEmpty={stockedRows.length === 0}
           emptyIcon="file-tray-outline"
           emptyTitle="No stock on hand"
-          emptyDescription="Receive a delivery or book stock in to see it here."
         >
           <RankingList rows={stockedRows} />
         </ReportSection>

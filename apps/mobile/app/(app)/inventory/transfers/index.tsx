@@ -107,7 +107,7 @@ export default function TransfersScreen() {
       ) : null}
 
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="the transfers" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -121,7 +121,7 @@ export default function TransfersScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="the transfers" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -145,7 +145,6 @@ export default function TransfersScreen() {
             <EmptyState
               icon="swap-horizontal"
               title="No numbered transfers yet"
-              description="Transfers now get a number and are listed here. Earlier transfers are in Movement history."
               actionLabel="Movement history"
               // `dismissTo`, not `push`: Transfers is opened from Movement
               // history, so this returns to it instead of stacking a second

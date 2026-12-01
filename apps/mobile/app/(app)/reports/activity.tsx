@@ -153,7 +153,6 @@ export default function ActivityReportScreen() {
           isEmpty={feed.data?.items.length === 0}
           emptyIcon="time-outline"
           emptyTitle="Nothing happened in this period"
-          emptyDescription="Sales, deliveries and stock changes will appear here as they happen."
         >
           <ActivityList entries={feed.data?.items ?? []} onOpen={open} showDates />
         </ReportSection>

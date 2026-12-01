@@ -147,11 +147,6 @@ export function EntityPicker({
             <EmptyState
               icon="pricetag-outline"
               title={search === '' ? `No ${kind}s yet` : 'No matches'}
-              description={
-                search === ''
-                  ? `Create a ${kind} first, then come back.`
-                  : 'Try a different search.'
-              }
             />
           ) : null}
 

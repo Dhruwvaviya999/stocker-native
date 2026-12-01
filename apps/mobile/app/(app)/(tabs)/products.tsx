@@ -140,7 +140,6 @@ export default function ProductsScreen() {
           large
           title="Products"
           subtitle={query.isSuccess ? `${String(total)} in the catalog` : undefined}
-          description="Your articles with their sizes, colours and prices. Tap one for its details."
           right={
             <>
               {/*
@@ -208,7 +207,7 @@ export default function ProductsScreen() {
         business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="products" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -221,7 +220,7 @@ export default function ProductsScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="products" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -246,13 +245,6 @@ export default function ProductsScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'cube-outline'}
               title={hasFiltersOrSearch ? 'No matching products' : 'No products yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Add your first product to start building the catalog.'
-                    : 'Ask a manager to add products to this catalog.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',

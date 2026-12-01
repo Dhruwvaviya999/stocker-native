@@ -408,7 +408,6 @@ export function TransferBatchForm({ onDone, onViewTransfers }: TransferBatchForm
         onPick={addLine}
         excludeVariantIds={lines.map((line) => line.variantId)}
         addedLabel="Added"
-        emptyDescription="Add products to the catalog before moving stock."
       />
     </View>
   );

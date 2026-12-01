@@ -105,7 +105,6 @@ export default function PurchasesScreen() {
           large
           title="Purchases"
           subtitle={query.isSuccess ? `${String(total)} purchase orders` : undefined}
-          description="Orders to your suppliers. Create an order, submit it, then receive stock as it arrives."
         />
 
         <View className="gap-3 pb-3">
@@ -189,7 +188,7 @@ export default function PurchasesScreen() {
         the business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="purchase orders" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -203,7 +202,7 @@ export default function PurchasesScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="purchase orders" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -229,13 +228,6 @@ export default function PurchasesScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'receipt-outline'}
               title={hasFiltersOrSearch ? 'No matching orders' : 'No purchase orders yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Raise your first purchase order to start bringing stock in.'
-                    : 'Ask a manager to raise a purchase order.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',

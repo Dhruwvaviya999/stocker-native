@@ -23,7 +23,6 @@ export default function EditProductScreen() {
         <EmptyState
           icon="lock-closed-outline"
           title="Not available"
-          description="Only managers and administrators can edit products."
         />
       </Screen>
     );

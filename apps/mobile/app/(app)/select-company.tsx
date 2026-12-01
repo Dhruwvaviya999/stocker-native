@@ -103,7 +103,6 @@ export default function SelectCompanyScreen() {
         <EmptyState
           icon="business-outline"
           title="Platform admin"
-          description="You manage companies rather than working inside one."
           actionLabel="Manage companies"
           onAction={() => router.push('/platform-companies')}
         />
@@ -125,7 +124,6 @@ export default function SelectCompanyScreen() {
         <EmptyState
           icon="business-outline"
           title="No companies yet"
-          description="Your account is not a member of any company. Ask an administrator to add you, then sign in again."
           actionLabel="Sign out"
           onAction={() => logout.mutate()}
         />

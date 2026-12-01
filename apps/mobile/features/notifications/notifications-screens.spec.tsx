@@ -271,15 +271,12 @@ describe('NotificationsScreen', () => {
     });
   });
 
-  it('says why the list is empty, and what makes it fill up', async () => {
+  it('says the list is empty', async () => {
     api.fetchNotifications.mockResolvedValue(page([]));
 
     await renderWithProviders(<NotificationsScreen />);
 
     expect(await screen.findByText('No notifications')).toBeTruthy();
-    // The second half matters: an empty list is only reassuring if somebody has
-    // set a threshold.
-    expect(screen.getByText(/Set a reorder point/i)).toBeTruthy();
   });
 });
 
@@ -386,13 +383,12 @@ describe('LowStockScreen', () => {
     expect(mockPush).toHaveBeenCalledWith('/inventory/inv-shop');
   });
 
-  it('says whether an empty list means "all fine" or "nothing is being watched"', async () => {
+  it('says nothing is running low when the list is empty', async () => {
     inventoryApi.fetchLowStock.mockResolvedValue(page([]));
 
     await renderWithProviders(<LowStockScreen />);
 
     expect(await screen.findByText('Nothing is running low')).toBeTruthy();
-    expect(screen.getByText(/Set a reorder point/i)).toBeTruthy();
   });
 
   it('offers nothing that would order stock', async () => {

@@ -26,11 +26,7 @@ export default function NewTransferScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="New transfer" onBack={goBack} />
-        <EmptyState
-          icon="lock-closed-outline"
-          title="Not available"
-          description="Only managers and administrators can move stock between locations."
-        />
+        <EmptyState icon="lock-closed-outline" title="Not available" />
       </Screen>
     );
   }

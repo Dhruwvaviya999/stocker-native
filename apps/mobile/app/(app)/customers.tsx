@@ -154,7 +154,7 @@ export default function CustomersScreen() {
         the business rather than a fact about the network.
       */}
       {query.isPending && reliability.isOffline ? (
-        <OfflineEmptyState subject="customers" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isError && !reliability.offlineWithoutData ? (
@@ -168,7 +168,7 @@ export default function CustomersScreen() {
       ) : null}
 
       {query.isError && reliability.offlineWithoutData ? (
-        <OfflineEmptyState subject="customers" onRetry={reliability.onRefresh} />
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -194,11 +194,6 @@ export default function CustomersScreen() {
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'people-outline'}
               title={hasFiltersOrSearch ? 'No matching customers' : 'No customers yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : 'Sales can be recorded without one — add a customer only when the name is worth keeping.'
-              }
               {...(hasFiltersOrSearch
                 ? { actionLabel: 'Clear filters', onAction: clearAll }
                 : {})}

@@ -181,11 +181,6 @@ export function TaxonomyScreen({
           <EmptyState
             icon="pricetag-outline"
             title={search === '' ? `No ${nounPlural} yet` : 'No matches'}
-            description={
-              search === ''
-                ? `Add a ${noun} so products can be filed under it.`
-                : 'Try a different search.'
-            }
             {...(canCreate && search === ''
               ? { actionLabel: `Add ${noun}`, onAction: () => open(null) }
               : {})}

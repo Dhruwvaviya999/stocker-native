@@ -220,10 +220,9 @@ describe('StaleNotice', () => {
 describe('OfflineEmptyState', () => {
   it('says the network failed, never that the data is empty', async () => {
     const retry = jest.fn();
-    await renderWithProviders(<OfflineEmptyState subject="products" onRetry={retry} />);
+    await renderWithProviders(<OfflineEmptyState onRetry={retry} />);
 
     expect(screen.getByText("You're offline")).toBeTruthy();
-    expect(screen.getByText(/no saved copy of products/)).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText('Try again'));
     expect(retry).toHaveBeenCalledTimes(1);

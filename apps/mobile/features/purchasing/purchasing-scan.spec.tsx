@@ -915,7 +915,7 @@ describe('the picker in another form', () => {
     expect(within(row).queryByText('On order')).toBeNull();
   });
 
-  it('says what an empty catalog means for the form using it', async () => {
+  it('says the catalog is empty, without talking about purchase orders', async () => {
     signedIn(MANAGER);
     catalogApi.fetchProducts.mockResolvedValue(page([]));
 
@@ -924,14 +924,11 @@ describe('the picker in another form', () => {
         visible
         onClose={jest.fn()}
         onPick={jest.fn()}
-        emptyDescription="Add products to the catalog before moving stock."
       />,
     );
     queryClient = rendered.queryClient;
 
-    expect(
-      await screen.findByText('Add products to the catalog before moving stock.'),
-    ).toBeTruthy();
+    expect(await screen.findByText('No products yet')).toBeTruthy();
     expect(screen.queryByText(/purchase order/)).toBeNull();
   });
 });

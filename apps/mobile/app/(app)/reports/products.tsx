@@ -210,7 +210,6 @@ export default function ProductReportScreen() {
             isEmpty={rows.length === 0}
             emptyIcon="cube-outline"
             emptyTitle="Nothing sold in this period"
-            emptyDescription="Fulfil a sale to see what is moving."
             action={
               <SegmentedButtons
                 width="hug"

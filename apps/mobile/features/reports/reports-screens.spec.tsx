@@ -468,7 +468,6 @@ describe('DashboardScreen', () => {
     await renderWithProviders(<DashboardScreen />);
 
     expect(await screen.findByText('No sales yet')).toBeTruthy();
-    expect(screen.getByText(/the trend will appear here/)).toBeTruthy();
   });
 
   it('refetches with the new period when a preset is tapped', async () => {

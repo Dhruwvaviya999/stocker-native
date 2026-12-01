@@ -204,7 +204,6 @@ export default function PurchaseReportScreen() {
           isEmpty={trendPoints.every((point) => point.values[0] === 0)}
           emptyIcon="download-outline"
           emptyTitle="No deliveries in this period"
-          emptyDescription="Receiving goods against a purchase order will show them here."
         >
           <Card padding="md">
             <TrendChart

@@ -232,7 +232,6 @@ export default function SupplierDetailScreen() {
                 <EmptyState
                   icon="receipt-outline"
                   title="No purchase orders yet"
-                  description="Orders raised with this supplier will appear here."
                 />
               ) : null}
 

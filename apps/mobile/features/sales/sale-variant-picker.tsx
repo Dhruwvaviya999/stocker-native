@@ -174,13 +174,7 @@ export function SaleVariantPicker({
                     </Pressable>
                   );
                 }}
-                ListEmptyComponent={
-                  <EmptyState
-                    icon="cube-outline"
-                    title="No active variants"
-                    description="Every variant of this product is inactive."
-                  />
-                }
+                ListEmptyComponent={<EmptyState icon="cube-outline" title="No active variants" />}
               />
             </>
           )}
@@ -234,11 +228,6 @@ export function SaleVariantPicker({
               <EmptyState
                 icon="search-outline"
                 title={debouncedSearch === '' ? 'No products yet' : 'No matching products'}
-                description={
-                  debouncedSearch === ''
-                    ? 'Add products to the catalog before recording a sale.'
-                    : 'Try a different search.'
-                }
               />
             }
           />

@@ -10,20 +10,17 @@ type IoniconName = keyof typeof Ionicons.glyphMap;
 export interface EmptyStateProps {
   icon?: IoniconName;
   title: string;
-  description?: string;
   actionLabel?: string;
   onAction?: () => void;
   className?: string;
 }
 
-export function EmptyState({
-  icon,
-  title,
-  description,
-  actionLabel,
-  onAction,
-  className,
-}: EmptyStateProps) {
+/**
+ * An empty list or screen: an icon, one heading and, when there is something to
+ * do about it, one action. No explanatory sentence under the heading — the
+ * heading says it.
+ */
+export function EmptyState({ icon, title, actionLabel, onAction, className }: EmptyStateProps) {
   const colors = useThemeColors();
 
   return (
@@ -42,12 +39,6 @@ export function EmptyState({
       <Text variant="heading" className="text-center">
         {title}
       </Text>
-
-      {description ? (
-        <Text variant="body" tone="muted" className="mt-2 max-w-[280px] text-center">
-          {description}
-        </Text>
-      ) : null}
 
       {actionLabel && onAction ? (
         <Button

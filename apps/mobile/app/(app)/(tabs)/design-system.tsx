@@ -757,7 +757,6 @@ export default function DesignSystemScreen() {
                 <EmptyState
                   icon="cube-outline"
                   title="No items yet"
-                  description="Items you add will show up here."
                   actionLabel="Add the first item"
                   onAction={() => setLastAction('Empty state action')}
                 />
@@ -830,7 +829,6 @@ export default function DesignSystemScreen() {
 
               <Card variant="outlined" padding="lg">
                 <OfflineEmptyState
-                  subject="products"
                   onRetry={() => setLastAction('Offline empty state retry')}
                 />
               </Card>

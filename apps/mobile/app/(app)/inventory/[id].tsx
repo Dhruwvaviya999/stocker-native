@@ -350,7 +350,6 @@ export default function InventoryDetailScreen() {
                 <EmptyState
                   icon="time-outline"
                   title="No movements yet"
-                  description="Every stock change for this position will appear here."
                 />
               ) : (
                 recentEntries.map((entry, index) => (

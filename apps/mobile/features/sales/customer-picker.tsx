@@ -180,11 +180,6 @@ export function CustomerPicker({
                 <EmptyState
                   icon="people-outline"
                   title={debouncedSearch === '' ? 'No customers yet' : 'No matching customers'}
-                  description={
-                    debouncedSearch === ''
-                      ? 'Sell to a walk-in, or add a customer first.'
-                      : 'Try a different search, or sell to a walk-in.'
-                  }
                 />
               }
             />

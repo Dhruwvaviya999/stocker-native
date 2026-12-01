@@ -265,7 +265,7 @@ export default function AuditScreen() {
         }}
         ListEmptyComponent={
           reliable.offlineWithoutData ? (
-            <OfflineEmptyState subject="activity" onRetry={reliable.onRefresh} />
+            <OfflineEmptyState onRetry={reliable.onRefresh} />
           ) : (
             /*
               Two different empty states, because they mean different things and
@@ -279,11 +279,6 @@ export default function AuditScreen() {
                 activeFilters > 0 || debouncedSearch !== ''
                   ? 'No activity matches these filters'
                   : 'No activity yet'
-              }
-              description={
-                activeFilters > 0 || debouncedSearch !== ''
-                  ? 'Try a wider date range, or clear a filter.'
-                  : 'Stock movements, catalog edits and member changes appear here as they happen.'
               }
             />
           )

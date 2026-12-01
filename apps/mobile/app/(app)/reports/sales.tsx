@@ -225,7 +225,6 @@ export default function SalesReportScreen() {
           isEmpty={trendPoints.every((point) => point.values[0] === 0)}
           emptyIcon="trending-up-outline"
           emptyTitle="No sales in this period"
-          emptyDescription="Choose a longer period, or fulfil a sale to see it appear here."
         >
           <Card padding="md">
             <TrendChart
@@ -261,7 +260,6 @@ export default function SalesReportScreen() {
           isEmpty={customerRows.length === 0}
           emptyIcon="people-outline"
           emptyTitle="No named customers in this period"
-          emptyDescription="Sales recorded without a customer are counted, but cannot be ranked."
         >
           <RankingList rows={customerRows} />
         </ReportSection>

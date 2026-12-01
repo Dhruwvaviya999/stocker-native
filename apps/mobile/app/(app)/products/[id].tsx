@@ -281,7 +281,6 @@ export default function ProductDetailScreen() {
             <EmptyState
               icon="layers-outline"
               title="No variants"
-              description="Add a variant for each size or colour you stock."
               {...(canEdit ? { actionLabel: 'Add variant', onAction: () => openVariant(null) } : {})}
             />
           ) : (

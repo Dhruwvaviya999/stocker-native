@@ -140,11 +140,6 @@ export function SupplierPicker({
                 <EmptyState
                   icon="people-outline"
                   title={debouncedSearch === '' ? 'No suppliers yet' : 'No matching suppliers'}
-                  description={
-                    debouncedSearch === ''
-                      ? 'Add a supplier before raising a purchase order.'
-                      : 'Try a different search.'
-                  }
                 />
               }
             />

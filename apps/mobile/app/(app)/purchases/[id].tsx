@@ -290,7 +290,6 @@ export default function PurchaseOrderDetailScreen() {
                 <EmptyState
                   icon="time-outline"
                   title="Nothing received yet"
-                  description="Each delivery against this order will appear here."
                 />
               ) : null}
 

@@ -158,19 +158,11 @@ export default function LowStockScreen() {
         }}
         ListEmptyComponent={
           reliable.offlineWithoutData ? (
-            <OfflineEmptyState subject="low stock" onRetry={reliable.onRefresh} />
+            <OfflineEmptyState onRetry={reliable.onRefresh} />
           ) : (
             <EmptyState
               icon="checkmark-circle-outline"
               title="Nothing is running low"
-              /*
-               * The second sentence matters more than the first. "Nothing is
-               * low" is only reassuring if somebody has said what low MEANS —
-               * with no reorder points set, this screen shows empty shelves and
-               * nothing else, and a person should know that rather than infer
-               * calm from a tick.
-               */
-              description="Positions at or below their reorder point appear here. Set a reorder point on a stock position to start watching it."
             />
           )
         }
