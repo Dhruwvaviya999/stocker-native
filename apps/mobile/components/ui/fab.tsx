@@ -66,7 +66,7 @@ export function Fab({ label, icon, onPress, accessibilityHint, aboveTabBar = fal
     >
       <Pressable
         onPress={onPress}
-        ripple="primary"
+        ripple="primarySubtleForeground"
         accessibilityRole="button"
         accessibilityLabel={label}
         accessibilityHint={accessibilityHint}
@@ -76,8 +76,8 @@ export function Fab({ label, icon, onPress, accessibilityHint, aboveTabBar = fal
         // M3's 56 (FAB_HEIGHT) on native too, where rem is 14px.
         className="absolute right-gutter min-h-[56px] flex-row items-center gap-[12px] rounded-lg bg-primary-subtle py-[8px] pl-[16px] pr-[20px] shadow-md active:opacity-90"
       >
-        <Ionicons name={icon} size={ICON_SIZE} color={colors.primary} />
-        <Text variant="body" weight="semibold" tone="primary">
+        <Ionicons name={icon} size={ICON_SIZE} color={colors.primarySubtleForeground} />
+        <Text variant="body" weight="semibold" tone="onPrimarySubtle">
           {label}
         </Text>
       </Pressable>

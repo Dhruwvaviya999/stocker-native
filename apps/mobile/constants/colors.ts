@@ -24,6 +24,7 @@ export type ColorToken =
   | 'primary'
   | 'primaryForeground'
   | 'primarySubtle'
+  | 'primarySubtleForeground'
   | 'primaryPressed'
   | 'info'
   | 'infoForeground'
@@ -59,6 +60,7 @@ export const lightColors: ColorPalette = {
   primary: '#6B47BB',
   primaryForeground: '#FFFFFF',
   primarySubtle: '#E9DDFF',
+  primarySubtleForeground: '#23005B',
   primaryPressed: '#7A59C2',
 
   info: '#00639A',
@@ -96,6 +98,7 @@ export const darkColors: ColorPalette = {
   primary: '#D0BCFF',
   primaryForeground: '#3B098B',
   primarySubtle: '#4D3F6F',
+  primarySubtleForeground: '#E9DDFF',
   primaryPressed: '#C1AAF3',
 
   info: '#96CCFF',

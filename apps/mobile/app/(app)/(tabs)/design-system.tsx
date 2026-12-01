@@ -255,6 +255,11 @@ export default function DesignSystemScreen() {
                   Inverse, on a primary surface
                 </Text>
               </View>
+              <View className="self-start rounded-sm bg-primary-subtle px-2 py-1">
+                <Text variant="bodySm" tone="onPrimarySubtle">
+                  On primary subtle, on the tonal fill
+                </Text>
+              </View>
 
               <Divider />
 

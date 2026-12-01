@@ -46,10 +46,15 @@
      (10% of the ink over the fill). Hues: primary 300 (violet), info 248,
      success 150, warning 70, destructive 25 (the M3 error palette). Neutrals
      are hue 300 at chroma 3. `-subtle` fills use a softer chroma (22, primary
-     32) than M3 containers so a list of status badges stays calm. */
+     32) than M3 containers so a list of status badges stays calm. Content on
+     the tonal primary fill (the FAB, selected chips and segments) uses
+     `primary-subtle-foreground`, M3's on-primary-container: the primary
+     palette at tone 10 in light and 90 in dark, which keeps a label above AA
+     under the pressed ripple, where `primary` itself dropped to 4.4:1. */
   --color-primary: 107 71 187;
   --color-primary-foreground: 255 255 255;
   --color-primary-subtle: 233 221 255;
+  --color-primary-subtle-foreground: 35 0 91;
   --color-primary-pressed: 122 89 194;
 
   /* Info — a neutral, live state (an order placed, a sale confirmed, a
@@ -93,6 +98,7 @@
   --color-primary: 208 188 255;
   --color-primary-foreground: 59 9 139;
   --color-primary-subtle: 77 63 111;
+  --color-primary-subtle-foreground: 233 221 255;
   --color-primary-pressed: 193 170 243;
 
   --color-info: 150 204 255;

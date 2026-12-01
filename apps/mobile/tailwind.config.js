@@ -30,6 +30,7 @@ module.exports = {
           DEFAULT: semantic('primary'),
           foreground: semantic('primary-foreground'),
           subtle: semantic('primary-subtle'),
+          'subtle-foreground': semantic('primary-subtle-foreground'),
           pressed: semantic('primary-pressed'),
         },
         info: {

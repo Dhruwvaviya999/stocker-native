@@ -79,7 +79,7 @@ export function SegmentedButtons<T>({
               if (!selected) onChange(option.value);
             }}
             disabled={disabled}
-            ripple={selected ? 'primary' : 'foreground'}
+            ripple={selected ? 'primarySubtleForeground' : 'foreground'}
             accessibilityRole={role}
             accessibilityState={
               role === 'radio' ? { selected, checked: selected, disabled } : { selected, disabled }
@@ -94,13 +94,13 @@ export function SegmentedButtons<T>({
             )}
           >
             {selected && roomy ? (
-              <Ionicons name="checkmark" size={CHECK_SIZE} color={colors.primary} />
+              <Ionicons name="checkmark" size={CHECK_SIZE} color={colors.primarySubtleForeground} />
             ) : null}
             {/* No line limit: at a large text size a label wraps instead of losing its end. */}
             <Text
               variant={size === 'sm' ? 'caption' : 'label'}
               weight="medium"
-              tone={selected ? 'primary' : 'default'}
+              tone={selected ? 'onPrimarySubtle' : 'default'}
               className="shrink text-center"
             >
               {option.label}

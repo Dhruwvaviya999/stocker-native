@@ -19,18 +19,18 @@ preview, where the surface behind it is neither theme (see
 | Ink | `foreground`, `muted`, `subtle` |
 | Lines | `border`, `border-strong` |
 | Overlay | `scrim` |
-| Accents | `primary`, `info`, `success`, `warning`, `destructive` — each with `-foreground` and `-subtle`; `primary` and `destructive` also have `-pressed` |
+| Accents | `primary`, `info`, `success`, `warning`, `destructive` — each with `-foreground` and `-subtle`; `primary` and `destructive` also have `-pressed`, and `primary` has `-subtle-foreground`, the ink on its tonal fill |
 
 Values live twice, deliberately: as CSS variables in `global.css` (what
 NativeWind classes read) and as TypeScript in `constants/colors.ts` (for the
 native props that cannot take a className — `ActivityIndicator.color`,
 `StatusBar`, `selectionColor`, navigation themes). **Keep them in sync.**
 
-`scripts/check-contrast.mjs` checks all 58 meaningful pairs against WCAG 2.1 AA
+`scripts/check-contrast.mjs` checks all 62 meaningful pairs against WCAG 2.1 AA
 in both themes, pressed states among them: the destructive button's pressed
 tint on iOS and web, and the label under the Android ripple on the destructive
-and the solid primary button. It currently passes 58/58; run it after any
-palette change.
+button, the solid primary button and the tonal primary fill. It currently
+passes 62/62; run it after any palette change.
 
 ### Violet is the brand, never a status
 
@@ -52,7 +52,8 @@ Every value is a Material 3 tone from an HCT tonal palette
 (`@material/material-color-utilities`), so lightness steps are perceptually
 even across hues. Accents are tone 40 in light and tone 80 in dark, with ink
 at 100 / 20. `-pressed` is the M3 pressed state layer (10% of the ink over
-the fill). Neutrals carry a faint
+the fill). `primary-subtle-foreground` is M3's on-primary-container: the
+primary palette at tone 10 in light and 90 in dark. Neutrals carry a faint
 violet tint (hue 300, chroma 3). The `-subtle` fills are softer than M3
 containers (chroma 22, primary 32) so a list full of status badges stays calm.
 The full recipe is in the comment above `--color-primary` in `global.css`.
@@ -86,8 +87,10 @@ each one is follows. The font is the system's: Roboto on Android, SF on iOS.
 
 Tab labels use M3 Label Medium (12 / 16, 500). Tone is separate from size:
 `default`, `muted`, `subtle`, `primary`, `info`, `success`, `warning`,
-`destructive`, `inverse`, `onDestructive`. `primary` text is never a value: a
-transfer quantity is `info`.
+`destructive`, `inverse`, `onPrimarySubtle`, `onDestructive`. `primary` text is
+never a value: a transfer quantity is `info`. On the tonal primary fill (the
+FAB, selected chips and segments) text and icons are `onPrimarySubtle`, not
+`primary`.
 
 **Not every heading is large and bold.** A screen with three `display` figures
 has no hierarchy at all. Weights beyond the scale's are a deliberate `weight`.
@@ -212,19 +215,19 @@ label mounted so the width does not jump. Every mutation button uses it.
 Every tap answers. `Pressable` from `@/components/ui` wraps React Native's and
 adds the Material 3 ripple on Android, drawn in the content colour of the
 surface at 10% (M3's pressed state layer): `primaryForeground` on a solid
-primary fill, `primary` on a tonal one (chips, segments, the FAB, ghost
-buttons), `destructive` on a destructive control, and the default `foreground`
-on plain surfaces. Scrims and backdrops pass `ripple="none"`: they dismiss
+primary fill, `primarySubtleForeground` on the tonal one (selected chips and
+segments, the FAB), `primary` on a ghost button, `destructive` on a destructive
+control, and the default `foreground` on plain surfaces. Scrims and backdrops pass `ripple="none"`: they dismiss
 rather than act. Camera chrome uses `OVERLAY_RIPPLE`, white, because the scrim
 behind it does not flip with the theme.
 
 The ripple eats into the label's contrast while it lasts, so
-`check-contrast.mjs` checks the label under it on the destructive and the solid
-primary button (12% put the destructive label at 4.45:1). One known gap, in
-both themes: the tonal primary fill's label (the FAB, selected chips and
-segments) is 5.00:1 at rest and 4.38:1 under the ripple in light, and 5.46:1
-and 4.44:1 in dark, so it is under AA while the ripple lasts. Lifting it means
-more contrast between that label and its fill, a palette decision.
+`check-contrast.mjs` checks the label under it on the destructive button, the
+solid primary button and the tonal primary fill (12% put the destructive label
+at 4.45:1). The tonal fill is why its label is `primary-subtle-foreground`:
+`primary` there was 5.00:1 at rest and 4.38:1 under the ripple in light (5.46
+and 4.44 in dark). The on-container ink is 13.29:1 and 10.74:1 in light, 7.20:1
+and 5.63:1 in dark.
 
 On Android the wrapper also does three things for you:
 

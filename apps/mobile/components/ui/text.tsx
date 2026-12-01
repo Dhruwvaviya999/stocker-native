@@ -16,6 +16,8 @@ export type TextTone =
   | 'destructive'
   /** Ink for text sitting on a solid `primary` fill. */
   | 'inverse'
+  /** Ink for text sitting on the tonal `primary-subtle` fill (FAB, selected chips and segments). */
+  | 'onPrimarySubtle'
   /** Ink for text sitting on a solid `destructive` fill. */
   | 'onDestructive';
 
@@ -62,6 +64,7 @@ const TONE: Record<TextTone, string> = {
   warning: 'text-warning',
   destructive: 'text-destructive',
   inverse: 'text-primary-foreground',
+  onPrimarySubtle: 'text-primary-subtle-foreground',
   onDestructive: 'text-destructive-foreground',
 };
 

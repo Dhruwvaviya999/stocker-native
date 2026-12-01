@@ -197,6 +197,15 @@ function buildChecks({ destructivePressedAlpha, rippleAlpha }) {
     });
   }
 
+  // The label on the tonal primary fill a control presses (the FAB, selected
+  // chips and segments): M3's on-primary-container ink, not `primary`.
+  checks.push({
+    group: 'Label on tonal fill',
+    fg: 'primary-subtle-foreground',
+    bg: 'primary-subtle',
+    min: AA_TEXT,
+  });
+
   // The destructive button, pressed: its red label over a translucent red that
   // is only as dark as whatever sits behind the button, so both backdrops a
   // button sits on are checked.
@@ -212,15 +221,15 @@ function buildChecks({ destructivePressedAlpha, rippleAlpha }) {
   }
 
   // Pressed on Android: the ripple is drawn in the label's own colour over the
-  // button's fill, so it eats into the label's contrast. The destructive and
-  // the solid primary button are checked. The tonal primary fill (FAB, selected
-  // chips and segments) is not yet: its label is 5.00:1 at rest in light and
-  // 5.46:1 in dark, and the ripple dips it to 4.38:1 and 4.44:1 while it lasts.
-  // Lifting that is a palette decision about the label on that fill, not a
-  // lighter ripple.
+  // control's fill, so it eats into the label's contrast. One pair per fill a
+  // pressable control has: the destructive button's tint, the solid primary
+  // button, and the tonal primary fill. That last one is why the tonal fill's
+  // label is `primary-subtle-foreground`: `primary` there dipped to 4.38:1
+  // (light) and 4.44:1 (dark) under the ripple.
   for (const [label, fill] of [
     ['destructive', 'destructive-subtle'],
     ['primary-foreground', 'primary'],
+    ['primary-subtle-foreground', 'primary-subtle'],
   ]) {
     checks.push({
       group: 'Label under its Android ripple (alpha-blended)',

@@ -61,7 +61,7 @@ export function Chip({
         onPress={onPress}
         disabled={disabled}
         hitSlop={CHIP_HIT_SLOP}
-        ripple={selected ? 'primary' : 'foreground'}
+        ripple={selected ? 'primarySubtleForeground' : 'foreground'}
         accessibilityRole={role}
         accessibilityState={
           role === 'radio' ? { selected, checked: selected, disabled } : { selected, disabled }
@@ -82,10 +82,15 @@ export function Chip({
           <Ionicons
             name={leading}
             size={ICON_SIZE}
-            color={selected ? colors.primary : colors.muted}
+            color={selected ? colors.primarySubtleForeground : colors.muted}
           />
         )}
-        <Text variant="label" weight="medium" tone={selected ? 'primary' : 'muted'} className="shrink">
+        <Text
+          variant="label"
+          weight="medium"
+          tone={selected ? 'onPrimarySubtle' : 'muted'}
+          className="shrink"
+        >
           {label}
         </Text>
       </Pressable>

@@ -30,7 +30,7 @@ import type { ReactElement } from 'react';
  * what this proves is that nothing throws and the accessible surface is
  * identical in both, which is the property a screen depends on. Actual colour
  * values are verified separately and systematically by
- * `scripts/check-contrast.mjs`, which checks all 58 pairs against WCAG AA.
+ * `scripts/check-contrast.mjs`, which checks all 62 pairs against WCAG AA.
  */
 async function renderThemed(ui: ReactElement) {
   // `render` is asynchronous in React Native Testing Library 14 — it drives a
@@ -286,6 +286,7 @@ describe('Text', () => {
     'warning',
     'destructive',
     'inverse',
+    'onPrimarySubtle',
     'onDestructive',
   ] as const)('renders the %s tone', async (tone) => {
     await renderThemed(<Text tone={tone}>Sample</Text>);
