@@ -65,11 +65,6 @@ export default function PlatformLoginScreen() {
       <Header title="Platform admin" onBack={() => router.back()} />
 
       <View className="flex-1 justify-center gap-8 py-10">
-        <Text variant="body" tone="muted">
-          For platform administrators who manage companies. Company staff sign in with their
-          company code instead.
-        </Text>
-
         <View className="gap-4">
           {login.errorMessage ? <FormError message={login.errorMessage} /> : null}
 

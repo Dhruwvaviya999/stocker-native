@@ -214,9 +214,10 @@ function buildChecks({ destructivePressedAlpha, rippleAlpha }) {
   // Pressed on Android: the ripple is drawn in the label's own colour over the
   // button's fill, so it eats into the label's contrast. The destructive and
   // the solid primary button are checked. The tonal primary fill (FAB, selected
-  // chips and segments) is not yet: its label is 5.0:1 at rest, so any pressed
-  // layer dips it under 4.5:1 while the ripple lasts, and lifting it needs a
-  // darker label on that fill (a palette decision), not a lighter ripple.
+  // chips and segments) is not yet: its label is 5.00:1 at rest in light and
+  // 5.46:1 in dark, and the ripple dips it to 4.38:1 and 4.44:1 while it lasts.
+  // Lifting that is a palette decision about the label on that fill, not a
+  // lighter ripple.
   for (const [label, fill] of [
     ['destructive', 'destructive-subtle'],
     ['primary-foreground', 'primary'],

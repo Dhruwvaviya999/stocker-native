@@ -160,7 +160,7 @@ export default function InventoryDetailScreen() {
 
       <View className="gap-4 py-4">
         <Card padding="lg" className="items-center gap-1">
-          <Badge label={LOCATION_LABEL[inventory.location]} tone="neutral" size="md" />
+          <Badge label={LOCATION_LABEL[inventory.location]} tone="info" size="md" />
           <Text
             variant="display"
             weight="bold"

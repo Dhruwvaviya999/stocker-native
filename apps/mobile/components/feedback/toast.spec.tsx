@@ -4,15 +4,40 @@
  */
 
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
-import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Dimensions, Platform, StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui';
 import { renderWithProviders } from '@/test-utils';
 
-import { TOAST_DURATION_MS, TOAST_TOP_OFFSET, ToastProvider, useToast } from './toast';
+import {
+  TOAST_DURATION_MS,
+  TOAST_TOP_OFFSET,
+  ToastProvider,
+  toastTopOffset,
+  useToast,
+} from './toast';
 
 /** What a screen reader hears for the default trigger: the message, then the description. */
 const SPOKEN = 'Product created. AB-101 is in the catalog';
+
+/** A status bar's worth of top inset, so "below the inset" and "below the top" differ. */
+const METRICS = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, right: 0, bottom: 34, left: 0 },
+};
+
+/**
+ * Sets the system text size through `Dimensions.set`, where the OS's change
+ * event lands, so `useWindowDimensions` reports it. React Native's Jest
+ * environment starts at 2, its mock device's, not at the default of 1.
+ */
+function setFontScale(fontScale: number): void {
+  Dimensions.set({
+    window: { ...Dimensions.get('window'), fontScale },
+    screen: { ...Dimensions.get('screen'), fontScale },
+  });
+}
 
 interface TriggerProps {
   label?: string;
@@ -37,8 +62,21 @@ function Trigger({
 }
 
 describe('Toast', () => {
+  /** What React Native's Jest environment reports, put back once these tests are done. */
+  const environmentFontScale = Dimensions.get('window').fontScale;
+
+  beforeEach(() => {
+    // The default text size, so where a toast sits is the app's choice and not
+    // the mock device's.
+    setFontScale(1);
+  });
+
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  afterAll(() => {
+    setFontScale(environmentFontScale);
   });
 
   it('shows the message and its description', async () => {
@@ -156,23 +194,52 @@ describe('Toast', () => {
     clearTimer.mockRestore();
   });
 
-  it('sits below the header row, and lets a touch beside the card through', async () => {
+  /** Shows the default toast under a status bar's inset; resolves to the band the card sits in. */
+  async function showToastBand() {
     await renderWithProviders(
-      <ToastProvider>
-        <Trigger />
-      </ToastProvider>,
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <ToastProvider>
+          <Trigger />
+        </ToastProvider>
+      </SafeAreaProvider>,
     );
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
 
     // The card, inside its entrance animation, inside the band it sits in.
-    const band = (await screen.findByLabelText(SPOKEN)).parent?.parent;
-    // The test safe area has no top inset, so `top` is the offset alone.
+    return (await screen.findByLabelText(SPOKEN)).parent?.parent;
+  }
+
+  it('sits below the inset and the header row, and lets a touch beside the card through', async () => {
+    const band = await showToastBand();
+
     expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
       position: 'absolute',
-      top: TOAST_TOP_OFFSET,
+      top: METRICS.insets.top + TOAST_TOP_OFFSET,
       pointerEvents: 'box-none',
     });
+  });
+
+  it('moves down with the header when the system text is larger', async () => {
+    // Android's 150% text: the header's lines are taller, so its controls end lower.
+    setFontScale(1.5);
+    const band = await showToastBand();
+
+    expect(toastTopOffset(1.5)).toBeGreaterThan(TOAST_TOP_OFFSET);
+    expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
+      top: METRICS.insets.top + toastTopOffset(1.5),
+    });
+  });
+
+  it('is 72 at the default text size or smaller, and clears a two-line header at larger', () => {
+    // iOS's smallest text size, then the default.
+    expect(toastTopOffset(0.823)).toBe(TOAST_TOP_OFFSET);
+    expect(toastTopOffset(1)).toBe(TOAST_TOP_OFFSET);
+    // A header with a two-line subtitle, on native: Back ends at 84.375 at
+    // 1.5, and a small labelled Button's touch target at 103.375 at 2. Each
+    // keeps the 4.625pt that 72 leaves below them at 1.
+    expect(toastTopOffset(1.5)).toBe(89);
+    expect(toastTopOffset(2)).toBe(108);
   });
 });
 
@@ -193,9 +260,23 @@ describe('Toast for screen readers', () => {
     platform = undefined;
   });
 
-  /** Every element marked as a live region, whatever its politeness. */
+  /** The roles ARIA makes live regions by themselves: `alert` is assertive, `status` polite. */
+  const LIVE_ROLES = ['alert', 'status'];
+
+  /**
+   * Every element that reads its content out on its own, whatever its
+   * politeness: `aria-live` that is not off, Android's `accessibilityLiveRegion`
+   * that is not none, and a live role through either `role` or
+   * `accessibilityRole`.
+   */
   function liveRegions(view: Awaited<ReturnType<typeof renderWithProviders>>) {
-    return view.container.queryAll((node) => node.props['aria-live'] !== undefined);
+    return view.container.queryAll(
+      ({ props }) =>
+        (props['aria-live'] !== undefined && props['aria-live'] !== 'off') ||
+        (props.accessibilityLiveRegion !== undefined && props.accessibilityLiveRegion !== 'none') ||
+        LIVE_ROLES.includes(props.role) ||
+        LIVE_ROLES.includes(props.accessibilityRole),
+    );
   }
 
   it('is announced once on iOS, queued, as the message and its description', async () => {
@@ -262,6 +343,10 @@ describe('Toast for screen readers', () => {
 
     // The same node, now holding the words.
     expect(within(region).getByText(SPOKEN)).toBeTruthy();
+    // And still the only region: the card on screen is not a second voice.
+    const after = liveRegions(view);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toBe(region);
     // react-native-web's announcer is a no-op, so the region is the only voice.
     expect(queued).not.toHaveBeenCalled();
     expect(plain).not.toHaveBeenCalled();

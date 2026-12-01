@@ -776,6 +776,19 @@ describe('InventoryReportScreen', () => {
     expect(await screen.findByText('Counted once, not at both ends')).toBeTruthy();
   });
 
+  it('reads a figure that leads nowhere as one element, in full', async () => {
+    // Not a button, so the card is a plain View. Unless that View is one
+    // accessible element, VoiceOver never reads its label and TalkBack reads
+    // the label and then every line of the card again.
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    const cards = await screen.findAllByLabelText('Transferred: 0, Counted once, not at both ends');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveProp('accessible', true);
+    expect(cards[0]).not.toHaveProp('accessibilityRole', 'button');
+  });
+
   it('carries no valuation', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<InventoryReportScreen />);

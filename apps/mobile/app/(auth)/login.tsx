@@ -63,14 +63,9 @@ export default function LoginScreen() {
   return (
     <Screen scroll padded keyboardAvoiding edges={['top', 'bottom']}>
       <View className="flex-1 justify-center gap-8 py-10">
-        <View className="gap-2">
-          <Text variant="display" accessibilityRole="header">
-            Stocker
-          </Text>
-          <Text variant="body" tone="muted">
-            Sign in to your company workspace
-          </Text>
-        </View>
+        <Text variant="display" accessibilityRole="header">
+          Stocker
+        </Text>
 
         <View className="gap-4">
           {login.errorMessage ? <FormError message={login.errorMessage} /> : null}

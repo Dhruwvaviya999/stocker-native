@@ -92,8 +92,9 @@ export function CustomerPicker({
         accessibilityValue={{ text: label }}
         accessibilityState={{ disabled }}
         // M3 filled dropdown field: the label sits inside, above the value.
+        // px like TextInput's box (rem is 14px on native), so the two line up.
         className={cn(
-          'min-h-14 flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-4 py-2',
+          'min-h-[56px] flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-[16px] py-[8px]',
           error === undefined ? 'border-border-strong' : 'border-destructive',
           disabled && 'opacity-50',
         )}

@@ -892,6 +892,18 @@ describe('CategoriesScreen and BrandsScreen', () => {
     expect(screen.queryByRole('button', { name: 'New category' })).toBeNull();
   });
 
+  it('offers creation once on an empty list', async () => {
+    signedIn(FULL);
+    api.fetchCategories.mockResolvedValue(page([]));
+
+    await renderWithProviders(<CategoriesScreen />);
+    await screen.findByText('No categories yet');
+
+    // The floating New category button; the empty state does not repeat it.
+    expect(screen.getAllByRole('button', { name: /category/i })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'New category' })).toBeOnTheScreen();
+  });
+
   it('lists brands on its own screen', async () => {
     signedIn(READ_ONLY);
 

@@ -47,7 +47,7 @@ Conventions used below:
 | Product detail | One product and its variants | Edit | Spinner | "No variants" + add | Retry | Edit/deactivate gated; **deactivate confirms** |
 | Product create / edit | Write a product | Save | Spinner (edit) | — | Field errors + banner | Route refuses without permission |
 | Variant editor | One variation | Save | — | — | Inline | Deactivate offered only when editing |
-| Categories / Brands | Taxonomy | New category / New brand | Spinner | "Nothing yet" | Retry | Create/edit gated |
+| Categories / Brands | Taxonomy | New category / New brand | Spinner | "No categories yet" / "No brands yet" / "No matches" (create is the FAB) | Retry | Create/edit gated |
 
 ## Purchasing
 
@@ -80,7 +80,7 @@ Conventions used below:
 | Screen | Purpose | Primary action | Loading | Empty | Error | Permission |
 | --- | --- | --- | --- | --- | --- | --- |
 | Company profile | Name and identifier | Save | Spinner | — | Field errors | `company:update` |
-| Company members | Who has access | Create user | Spinner | "No members yet" | Retry | `company:manage_users`; **remove confirms** |
+| Company members | Who has access | Create user | Spinner | "No members yet" (create is the FAB) | Retry | `company:manage_users`; **remove confirms** |
 | Platform companies | Every company on the platform | Create company, or open one | Spinner | "No companies yet" | Retry | SUPER_ADMIN only ("Not available" otherwise) |
 | Platform company | One company's members, to reset a password | Set password | Spinner | "No members" / "Company not found" | Retry, with the server's reason | SUPER_ADMIN only; offers **only** a password reset; a suspended company shows "Company suspended" and its members are never requested |
 | Notification settings | Push preferences | — | Spinner | — | Inline | Own preferences only |

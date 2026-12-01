@@ -9,7 +9,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Platform,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Pressable, Text, type IoniconName } from '@/components/ui';
@@ -38,21 +46,23 @@ export interface ToastApi {
 export const TOAST_DURATION_MS = 3000;
 
 /**
- * Where the toast's top edge sits, below the top safe-area inset: under the
- * screen header's ROW, so the back chevron and the header's right-hand actions
- * stay tappable while a toast is up. Over them, the first tap on Back only
- * dismissed the toast.
+ * Where the toast's top edge sits, below the top safe-area inset, at the
+ * default text size: under the screen header's ROW, so the back chevron and the
+ * header's right-hand actions stay tappable while a toast is up. Over them, the
+ * first tap on Back only dismissed the toast. Larger text moves the header's
+ * controls down, and `toastTopOffset` moves the toast with them.
  *
  * Measured from `Header`. Toasts land on pushed screens, which have the compact
  * header: `py-3` padding around one row, where the 44pt back button and the
- * actions (44pt at most) are centred beside a title on a 28pt line. A subtitle
- * adds `mt-0.5` and 20pt per line, up to two. NativeWind inlines rem as 14px on
- * iOS and Android and 16px on web, so the back button and actions end at:
+ * actions (44pt touch targets) are centred beside a title on a 28pt line. A
+ * subtitle adds `mt-0.5` and 20pt per line, up to two. NativeWind inlines rem as
+ * 14px on iOS and Android and 16px on web, so at the default text size the back
+ * button and actions end at:
  *
- *                          native (rem 14)            web (rem 16)
- *   title only             10.5 + 44         = 54.5   12 + 44      = 56
- *   + subtitle, 1 line     10.5 + 2.9 + 44   = 57.4   12 + 3 + 44  = 59
- *   + subtitle, 2 lines    10.5 + 12.9 + 44  = 67.4   12 + 13 + 44 = 69
+ *                          native (rem 14)               web (rem 16)
+ *   title only             10.5 + 44          = 54.5     12 + 44      = 56
+ *   + subtitle, 1 line     10.5 + 2.875 + 44  = 57.375   12 + 3 + 44  = 59
+ *   + subtitle, 2 lines    10.5 + 12.875 + 44 = 67.375   12 + 13 + 44 = 69
  *
  * The large tab header (`pt-2`, a one-line title on a 36pt line and a one-line
  * subtitle) ends its whole row at 7 + 57.75 = 64.75 on native and 8 + 58 = 66
@@ -65,6 +75,39 @@ export const TOAST_DURATION_MS = 3000;
  */
 export const TOAST_TOP_OFFSET = 72;
 
+/**
+ * Where the lowest control of the tallest compact header, the one with a
+ * two-line subtitle, ends below the top inset on iOS and Android at font scale
+ * `s`. Text lines grow with `s`; the padding, the subtitle's `mt-0.5` and the
+ * 44pt back button do not.
+ */
+function headerControlsEnd(s: number): number {
+  // A 28pt title line, `mt-0.5` and two 20pt subtitle lines: 68s + 1.75.
+  const text = 28 * s + 1.75 + 2 * 20 * s;
+  // 44 for Back and the icon actions. A small labelled Button is its 36pt box,
+  // or its 20pt label line once that is taller (past s = 1.8), plus 4pt of
+  // slop above and below.
+  const control = Math.max(44, Math.max(36, 20 * s) + 8);
+  // `py-3`, then the control centred on the text: 67.375 at s = 1.
+  return 10.5 + (text + control) / 2;
+}
+
+/**
+ * `TOAST_TOP_OFFSET` at the system font scale, `useWindowDimensions().fontScale`
+ * (1 at the default text size). Nothing in the app caps font scaling, so larger
+ * text moves the header's controls down: 34pt for each 1.0 of scale, half of
+ * the 68 that a two-line header's text grows by, and 44 from 1.8 on, where a
+ * small labelled Button starts to grow too.
+ *
+ * The toast moves down as far as they do, keeping at least the 4.625pt that 72
+ * leaves below them on native at the default size: 89 at Android's 150% text,
+ * 108 at its 200%. Never less than 72, since smaller text only moves them up.
+ * Web always gets 72: react-native-web reports a font scale of 1.
+ */
+export function toastTopOffset(fontScale: number): number {
+  return TOAST_TOP_OFFSET + Math.max(0, headerControlsEnd(fontScale) - headerControlsEnd(1));
+}
+
 /** How far the toast travels as it arrives. Small: it settles, it does not fly. */
 const ENTER_OFFSET = -12;
 
@@ -72,7 +115,7 @@ const styles = StyleSheet.create({
   /**
    * The full-width band the card sits in. `box-none` lets a touch beside the
    * card through to the screen; only the card itself is a target. Only `top`,
-   * which depends on the inset, is passed inline.
+   * which depends on the inset and the text size, is passed inline.
    *
    * In a StyleSheet ON PURPOSE. react-native-web compiles `pointerEvents` to
    * CSS only for registered styles (`box-none` becomes `pointer-events: none`
@@ -242,6 +285,7 @@ interface ToastViewProps {
 function ToastView({ toast, onDismiss }: ToastViewProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
   const spec = TONE[toast.tone];
 
   // Created once per toast; see the note in `offline-banner.tsx` on why this is
@@ -281,8 +325,11 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
     // Top, not bottom: the bottom of the screen belongs to the tab bar and to
     // every form's submit button, and a toast over either hides the thing the
     // user is about to tap next. Below the header row rather than on it, for
-    // the same reason: see `TOAST_TOP_OFFSET`.
-    <View style={[styles.overlay, { top: insets.top + TOAST_TOP_OFFSET }]} className="px-gutter">
+    // the same reason: see `TOAST_TOP_OFFSET` and `toastTopOffset`.
+    <View
+      style={[styles.overlay, { top: insets.top + toastTopOffset(fontScale) }]}
+      className="px-gutter"
+    >
       <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>
         <Pressable
           onPress={onDismiss}

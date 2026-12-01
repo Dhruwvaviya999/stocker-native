@@ -83,7 +83,9 @@ export function KpiCard({
       // `min-w` is what makes the grid two columns: `flex-1` alone has a zero
       // basis, so every card would squeeze onto a single row.
       className="min-w-[46%] flex-1 gap-2"
-      {...(onPress === undefined ? {} : { onPress })}
+      // Without onPress, Card is a plain View: VoiceOver ignores its label, and
+      // TalkBack reads it and then every line again. `accessible` makes it one element.
+      {...(onPress === undefined ? { accessible: true } : { onPress })}
       accessibilityLabel={accessibilityLabel}
     >
       <View className="flex-row items-center gap-1.5">

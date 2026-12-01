@@ -208,6 +208,7 @@ describe('CompanyMembersScreen', () => {
     await renderWithProviders(<CompanyMembersScreen />);
 
     expect(screen.getByText('Not available')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create user' })).toBeNull();
     // And it does not even ask the server for data it cannot have.
     expect(companyApi.fetchCompanyMembers).not.toHaveBeenCalled();
   });

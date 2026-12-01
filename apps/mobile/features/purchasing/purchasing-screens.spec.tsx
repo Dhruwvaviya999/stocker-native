@@ -356,7 +356,7 @@ describe('SuppliersScreen', () => {
     await renderWithProviders(<SuppliersScreen />);
     await screen.findByText('ABC Footwear');
 
-    expect(screen.queryByLabelText('New supplier')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New supplier' })).toBeNull();
   });
 
   it('offers New supplier to a manager', async () => {
@@ -518,7 +518,7 @@ describe('PurchasesScreen', () => {
     await renderWithProviders(<PurchasesScreen />);
     await screen.findByText('PO-2026-000124');
 
-    expect(screen.queryByLabelText('New order')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New order' })).toBeNull();
   });
 
   it('offers New order to a manager', async () => {

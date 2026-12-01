@@ -2,13 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { FormField } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
 import { ConfirmDialog, Modal } from '@/components/overlay';
-import { Button, Card, Text } from '@/components/ui';
+import { Button, Card, Fab, FAB_CLEARANCE, Text } from '@/components/ui';
 import {
   createMemberSchema,
   CredentialNotice,
@@ -69,6 +70,7 @@ function InlineError({ message }: { message: string }) {
  */
 export default function CompanyMembersScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const toast = useToast();
   const activeCompany = useActiveCompany();
   const canManage = useHasPermission(MANAGE_MEMBERS);
@@ -158,14 +160,23 @@ export default function CompanyMembersScreen() {
   }
 
   return (
-    <Screen scroll padded edges={['top', 'bottom']}>
-      <Header
-        title="Members"
-        subtitle={activeCompany?.company.name}
-        onBack={() => router.back()}
-      />
+    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+      <View className="px-gutter">
+        <Header
+          title="Members"
+          subtitle={activeCompany?.company.name}
+          onBack={() => router.back()}
+        />
+      </View>
 
-      <View className="gap-4 pb-6">
+      {/* The bottom padding lets the last row scroll clear of the Create user button. */}
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gap-4 px-gutter"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 16 + FAB_CLEARANCE }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         {members.isPending ? <LoadingState label="Loading members" /> : null}
 
         {members.isError ? (
@@ -196,15 +207,7 @@ export default function CompanyMembersScreen() {
             title="No members yet"
           />
         ) : null}
-
-        <Button
-          label="Create user"
-          leftIcon="person-add-outline"
-          fullWidth
-          onPress={() => setCreateVisible(true)}
-          accessibilityHint="Opens the form to create a user in this company"
-        />
-      </View>
+      </ScrollView>
 
       {/* --- Create user ---------------------------------------------------- */}
       <Modal
@@ -491,6 +494,13 @@ export default function CompanyMembersScreen() {
           });
         }}
       />
-    </Screen>
+
+      <Fab
+        label="Create user"
+        icon="person-add-outline"
+        onPress={() => setCreateVisible(true)}
+        accessibilityHint="Opens the form to create a user in this company"
+      />
+    </View>
   );
 }

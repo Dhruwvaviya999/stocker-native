@@ -72,8 +72,9 @@ export function Fab({ label, icon, onPress, accessibilityHint, aboveTabBar = fal
         accessibilityHint={accessibilityHint}
         style={{ bottom: GUTTER + (aboveTabBar ? 0 : insets.bottom) }}
         // A minimum height, not a fixed one, so the label can grow with the
-        // system text size instead of spilling out of the pill.
-        className="absolute right-gutter min-h-14 flex-row items-center gap-3 rounded-lg bg-primary-subtle py-2 pl-4 pr-5 shadow-md active:opacity-90"
+        // system text size instead of spilling out of the pill. px, not rem:
+        // M3's 56 (FAB_HEIGHT) on native too, where rem is 14px.
+        className="absolute right-gutter min-h-[56px] flex-row items-center gap-[12px] rounded-lg bg-primary-subtle py-[8px] pl-[16px] pr-[20px] shadow-md active:opacity-90"
       >
         <Ionicons name={icon} size={ICON_SIZE} color={colors.primary} />
         <Text variant="body" weight="semibold" tone="primary">

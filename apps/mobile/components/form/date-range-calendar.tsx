@@ -11,7 +11,12 @@ const WEEKDAY_INITIALS = Array.from({ length: DAYS_IN_WEEK }, (_, index) =>
   new Date(2023, 0, 1 + index).toLocaleDateString(undefined, { weekday: 'narrow' }),
 );
 
-/** The day's 40px circle plus 2px of slop reaches the 44px touch target. */
+/**
+ * The day's 40px circle plus 2px of slop reaches the 44px touch target. The
+ * circle and its 44px cell are px, not rem (h-10 is 35pt on native), so this
+ * holds on iOS and Android. Web ignores hitSlop, so there the target is the
+ * 40px circle itself.
+ */
 const DAY_HIT_SLOP = 2;
 
 /** Local midnight of the day a date falls on. */
@@ -137,7 +142,7 @@ export function DateRangeCalendar({ start, end, onChange, maxDate }: DateRangeCa
       {monthWeeks(shown.year, shown.month).map((week, weekIndex) => (
         <View key={weekIndex} className="flex-row">
           {week.map((day, dayIndex) => {
-            if (day === null) return <View key={dayIndex} className="h-11 flex-1" />;
+            if (day === null) return <View key={dayIndex} className="h-[44px] flex-1" />;
 
             const isStart = sameDay(day, start);
             const isEnd = sameDay(day, end);
@@ -152,11 +157,11 @@ export function DateRangeCalendar({ start, end, onChange, maxDate }: DateRangeCa
             const disabled = max !== null && day.getTime() > max.getTime();
 
             return (
-              <View key={dayIndex} className="h-11 flex-1 items-center justify-center">
+              <View key={dayIndex} className="h-[44px] flex-1 items-center justify-center">
                 {ranged && (isBetween || isEdge) ? (
                   <View
                     className={cn(
-                      'absolute bottom-0.5 top-0.5 bg-primary-subtle',
+                      'absolute bottom-[2px] top-[2px] bg-primary-subtle',
                       isStart ? 'left-1/2 right-0' : isEnd ? 'left-0 right-1/2' : 'left-0 right-0',
                     )}
                   />
@@ -175,7 +180,7 @@ export function DateRangeCalendar({ start, end, onChange, maxDate }: DateRangeCa
                   })}${isToday ? ', today' : ''}`}
                   accessibilityState={{ selected: isEdge || isBetween, disabled }}
                   className={cn(
-                    'h-10 w-10 items-center justify-center rounded-full',
+                    'h-[40px] w-[40px] items-center justify-center rounded-full',
                     isEdge ? 'bg-primary' : isToday ? 'border border-primary' : undefined,
                     disabled && 'opacity-40',
                   )}

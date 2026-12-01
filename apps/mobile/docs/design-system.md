@@ -38,9 +38,11 @@ palette change.
 screen exists for, the active tab, links, selection. It is **never** used to
 colour a state, and never as a data colour. A live, neutral state — an order
 placed, a sale confirmed, a location — uses `info` (azure). So do transfers
-(their icon, quantity and transfer number) and chart data: a chart's main
-series is `info`, and a comparison series beside it is neutral
-(`border-strong`). The status hues are taken: green adds, red removes or warns
+(their icon, and the quantity on a transfer row or line) and chart data: a
+chart's main series is `info`, and a comparison series beside it is neutral
+(`border-strong`). A transfer's number is `info` only on the stock form's
+Recorded screen; the transfer list and the transfer's own header show it in
+default ink. The status hues are taken: green adds, red removes or warns
 of danger, blue moves, amber needs attention. Violet is the one hue left that
 none of them use, so the brand is never mistaken for a state.
 
@@ -73,8 +75,8 @@ each one is follows. The font is the system's: Roboto on Android, SF on iOS.
 
 | Variant | M3 role | Size / line | Weight | Used for |
 | --- | --- | --- | --- | --- |
-| `display` | Headline Medium | 28 / 36 | 400 | one number a screen exists to show — a stock quantity |
-| `title` | Title Large | 22 / 28 | 400 | a screen title in a large header |
+| `display` | Headline Medium | 28 / 36 | 400 | a screen title in a large header (the tabs) or on Login and Choose a company; one number a screen exists to show — a stock quantity |
+| `title` | Title Large | 22 / 28 | 400 | a screen title in a compact header (pushed screens); the figure in a card or row |
 | `heading` | Title Medium | 16 / 24 | 500 | a card or section heading |
 | `subheading` | Title Small | 14 / 20 | 500 | a secondary heading inside a card |
 | `body` | Body Large | 16 / 24 | 400 | ordinary prose, field values |
@@ -142,7 +144,7 @@ counterpart uses, so shape tells you what a thing is before you read it.
 | `xs` | 4 | extra small | the top corners of filled text fields and pickers, toasts, skeleton text bars |
 | `sm` | 8 | small | chips (filters and option choices), thumbnails |
 | `md` | 12 | medium | cards, notices, bordered list boxes, picker rows, product images |
-| `lg` | 16 | large | reserved (M3 uses it for FABs and side sheets) |
+| `lg` | 16 | large | the floating action button |
 | `xl` | 28 | extra large | dialogs, the top corners of bottom sheets |
 | `full` | pill | full | buttons, icon buttons, search, segmented choices, badges, avatars, the active-tab pill |
 
@@ -218,9 +220,11 @@ behind it does not flip with the theme.
 
 The ripple eats into the label's contrast while it lasts, so
 `check-contrast.mjs` checks the label under it on the destructive and the solid
-primary button (12% put the destructive label at 4.45:1). One known gap: the
-tonal primary fill's label is 5.0:1 at rest and dips to 4.38:1 under the
-ripple; lifting it needs a darker label on that fill, a palette decision.
+primary button (12% put the destructive label at 4.45:1). One known gap, in
+both themes: the tonal primary fill's label (the FAB, selected chips and
+segments) is 5.00:1 at rest and 4.38:1 under the ripple in light, and 5.46:1
+and 4.44:1 in dark, so it is under AA while the ripple lasts. Lifting it means
+more contrast between that label and its fill, a palette decision.
 
 On Android the wrapper also does three things for you:
 
@@ -248,9 +252,10 @@ Two controls, two jobs:
 | `Chip` | filters that can be switched off again (none selected is a valid state, even when only one can be on), or one-of-a-set picks inside a form (`role="radio"`) | stock state, order status, supplier status, product unit |
 | `SegmentedButtons` | exactly one of two to five options, always one selected, that switches a view or sets a value | All / Active / Inactive, transfer direction, report sort and grouping |
 
-Both follow M3: a **chip** is at least 32px tall with 8px corners, inside a
-44px box so its touch target always reaches 44px (React Native never extends a
-touch area past the parent), outlined when off and tonal with a leading
+Both follow M3: a **chip** is at least 32px tall with 8px corners; 6px of slop
+above and below makes its touch target 44px on iOS and Android. It sits in its
+own 44px box so the slop has room in any row (a scroll view cuts a touch area
+off at its own bounds). A chip is outlined when off and tonal with a leading
 checkmark when on. **Segmented buttons** are one pill-shaped outline split
 into segments, equal widths by default (`width="hug"` sizes them to their
 labels, for compact slots); the selected one is tonal, with a checkmark when
@@ -264,8 +269,9 @@ shown in colour alone.
 ## Floating action button
 
 A list screen's one create action (New product, New order, New sale, New
-customer, New supplier, New transfer) is a `Fab`: the M3 extended FAB, tonal,
-bottom right, with its label, so it reads as an action rather than a bare plus.
+customer, New supplier, New transfer, New category, New brand, Create user) is
+a `Fab`: the M3 extended FAB, tonal, bottom right, with its label, so it reads
+as an action rather than a bare plus.
 Render it as the last child of the screen's root view, pass `aboveTabBar` on a
 tab screen, and add `FAB_CLEARANCE` to the list's bottom padding so the last
 row can scroll clear of it. Show it only to roles that may create (the screen's
@@ -347,9 +353,11 @@ shape, so there is nothing honest to draw ahead of it.
 Stock out) beside the quantity, each shown only to callers who hold that
 permission and never on a row whose variant has left the catalog. They are
 outline `IconButton`s at the `xs` size: 28px circles 16px apart, each a 44pt
-touch target. The row and each action name the item, its variant (size, colour
-and size type, or the SKU when it has neither) and the location: "Stock in,
-Nike Air Max, size 9, Black, BIG at Shop".
+touch target on iOS and Android. On web, where react-native-web ignores
+hitSlop, the target is the drawn 28px, the same limit `sm` IconButtons and
+chips have there. The row and each action name the item, its variant (size,
+colour and size type, or the SKU when it has neither) and the location: "Stock
+in, Nike Air Max, size 9, Black, BIG at Shop".
 
 ---
 
@@ -368,8 +376,10 @@ Nike Air Max, size 9, Black, BIG at Shop".
 | Done, otherwise silent | `useToast().success` | a save that navigates away, a status change; not for flows that end on a result screen, never for form errors |
 
 **Toasts** come one at a time: a new one replaces the last. A toast sits under
-the header row, 72pt below the top safe area (`TOAST_TOP_OFFSET`), clear of Back
-and the header actions. It dismisses itself after 3 s (a replacement gets its
+the header row, clear of Back and the header actions: 72pt below the top safe
+area at the default text size (`TOAST_TOP_OFFSET`), and on iOS and Android
+lower as the system text grows, as far as the tallest compact header's controls
+move (`toastTopOffset`). It dismisses itself after 3 s (a replacement gets its
 own full 3 s), and a tap dismisses it sooner. Screen readers hear it once: a
 one-shot announcement on iOS and Android (queued on iOS, so the next screen
 being read does not cut it off), and a polite live region on web.
@@ -406,7 +416,10 @@ platform's reduce-motion setting and stays still when it is on.
 
 - Every interactive control has a role and an accessible name.
 - Nothing is distinguishable by colour alone.
-- Touch targets are at least 44pt (`min-h-touch-min`).
+- Touch targets are at least 44pt (`min-h-touch-min`). A smaller control that
+  gets there through `hitSlop` does so on iOS and Android only: react-native-web
+  ignores hitSlop, so on web its target is what is drawn.
 - Decorative icons are hidden from the accessibility tree.
-- A row that reads as one thing is labelled as one thing, rather than being
-  announced as four loose text nodes.
+- A row or card that reads as one thing is one element (pressable, or
+  `accessible`) labelled as one thing, rather than being announced as four
+  loose text nodes.

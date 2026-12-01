@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Modal, View } from 'react-native';
+import { Modal, Text as RNText, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Pressable, Text } from '@/components/ui';
+import { Pressable } from '@/components/ui';
+import { typography } from '@/constants/theme';
 
 import { ScannerView } from './scanner-view';
 import type { ScannerState } from './scanner-machine';
@@ -94,9 +95,23 @@ export function ScannerSheet({
     >
       <View className="flex-1 bg-scrim" style={{ paddingTop: insets.top }}>
         <View className="min-h-touch-min flex-row items-center justify-between px-gutter py-2">
-          <Text variant="heading" tone="inverse" numberOfLines={1} className="flex-1">
+          {/*
+            React Native's own Text in the overlay ink, not `tone="inverse"`: that
+            tone is `primary-foreground`, a dark violet in the dark theme, about
+            1.6:1 on the black scrim. See `overlay-ink.ts`.
+          */}
+          <RNText
+            numberOfLines={1}
+            className="flex-1"
+            style={{
+              color: OVERLAY_INK,
+              fontSize: typography.heading.fontSize,
+              lineHeight: typography.heading.lineHeight,
+              fontWeight: typography.heading.fontWeight,
+            }}
+          >
             {SCAN_CONTEXT_TITLE[context]}
-          </Text>
+          </RNText>
           <Pressable
             onPress={onClose}
             android_ripple={OVERLAY_RIPPLE}

@@ -115,7 +115,7 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
           {meta}
         </Text>
         <View className="mt-1 flex-row flex-wrap items-center gap-1.5">
-          <Badge label={LOCATION_LABEL[position.location]} tone="neutral" />
+          <Badge label={LOCATION_LABEL[position.location]} tone="info" />
           {/*
             The reorder point, once one is set. Shown next to the location
             rather than next to the quantity because it is context for the
@@ -164,10 +164,11 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
    *
    * A + over a −, beside the quantity rather than in a strip under the row:
    * IconButton's `xs`, a 28px circle with 8px of slop on every edge, so each is
-   * a 44pt touch target. The 16px between them is both slops, so the two touch
-   * areas meet without overlapping, and the column's 8px padding holds the
-   * outer slop, because React Native never extends a touch area past the
-   * parent's bounds. Stacked, the pair needs 88pt, about what the row's three
+   * a 44pt touch target on iOS and Android (react-native-web ignores hitSlop,
+   * so there it is the drawn 28px). The 16px between them is both slops, so the
+   * two touch areas meet without overlapping, and the column's 8px padding
+   * holds the outer slop, so the target never depends on a touch reaching past
+   * the column's bounds. Stacked, the pair needs 88pt, about what the row's three
    * lines already take, so the actions add almost nothing to its height.
    */
   return (

@@ -10,8 +10,8 @@ import { Text } from './text';
 
 /**
  * The chip is 32px tall (M3); 6px of slop above and below reaches the 44px
- * touch target. React Native never extends a touch area past the parent's
- * bounds, so the chip sits in its own 44px-tall box: the slop always has room,
+ * touch target. A scroll view cuts a touch area off at its own bounds, so
+ * the chip sits in its own 44px-tall box: the slop always has room,
  * whatever row it is in (a horizontal ScrollView sized to 32px would otherwise
  * clip it back to 32), and the ripple stays on the visible chip.
  */
@@ -69,8 +69,9 @@ export function Chip({
         accessibilityLabel={accessibilityLabel ?? label}
         className={cn(
           // Minimum heights, not fixed ones: the chip grows with the system
-          // text size instead of clipping its label.
-          'min-h-8 flex-row items-center gap-1.5 rounded-sm border py-1',
+          // text size instead of clipping its label. px, not rem (min-h-8 is
+          // 28pt on native), so it is 32 and its slop reaches 44 there too.
+          'min-h-[32px] flex-row items-center gap-1.5 rounded-sm border py-[4px]',
           leading === undefined ? 'px-4' : 'pl-2 pr-4',
           selected ? 'border-transparent bg-primary-subtle' : 'border-border-strong bg-surface',
           !selected && !disabled && 'active:bg-surface-secondary',

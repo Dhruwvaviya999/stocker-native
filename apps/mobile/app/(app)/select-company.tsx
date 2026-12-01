@@ -134,14 +134,9 @@ export default function SelectCompanyScreen() {
   return (
     <Screen scroll padded edges={['top', 'bottom']}>
       <View className="flex-1 justify-center gap-8 py-10">
-        <View className="gap-2">
-          <Text variant="display" accessibilityRole="header">
-            Choose a company
-          </Text>
-          <Text variant="body" tone="muted">
-            You belong to {companies.length} companies. Pick the one to work in.
-          </Text>
-        </View>
+        <Text variant="display" accessibilityRole="header">
+          Choose a company
+        </Text>
 
         {select.errorMessage ? (
           <View
