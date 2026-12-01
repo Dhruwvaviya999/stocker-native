@@ -417,7 +417,7 @@ export default function PurchaseOrderDetailScreen() {
               onPress={() =>
                 submit.mutate(order.id, {
                   onSuccess: () => {
-                    toast.success('Order sent to supplier', order.purchaseOrderNumber);
+                    toast.success('Order submitted', order.purchaseOrderNumber);
                   },
                 })
               }

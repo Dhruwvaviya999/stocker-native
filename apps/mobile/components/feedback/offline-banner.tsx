@@ -115,8 +115,15 @@ export interface OfflineBannerHostProps {
  * own top inset, so simply stacking a bar above them would leave the status-bar
  * gap counted twice and the content visibly jumping down. Instead the banner
  * claims the inset for itself and hands its children an inset of zero, so the
- * only movement is the height of the bar — and when it is hidden, the tree is
- * exactly what it was before.
+ * only movement is the height of the bar. While it is hidden the children are
+ * handed the real insets, untouched.
+ *
+ * The element tree is the same in both states; only the banner's slot and the
+ * inset value change. Returning the bare children while online and a wrapped
+ * tree while offline changes the type of the root element, and React answers
+ * that by unmounting and remounting everything below it — the navigator, every
+ * open screen, a half-typed sale, the toast on screen — on every connectivity
+ * change.
  *
  * Overlaying instead was the alternative, and it is worse: the top of the
  * screen is where the back button lives.
@@ -124,13 +131,12 @@ export interface OfflineBannerHostProps {
 export function OfflineBannerHost({ children }: OfflineBannerHostProps) {
   const insets = useSafeAreaInsets();
   const status = useNetworkStatus();
-
-  if (status.fault === null) return <>{children}</>;
+  const showing = status.fault !== null;
 
   return (
     <View className="flex-1 bg-background">
-      <OfflineBanner status={status} topInset={insets.top} />
-      <SafeAreaInsetsContext.Provider value={{ ...insets, top: 0 }}>
+      {showing ? <OfflineBanner status={status} topInset={insets.top} /> : null}
+      <SafeAreaInsetsContext.Provider value={showing ? { ...insets, top: 0 } : insets}>
         <View className="flex-1">{children}</View>
       </SafeAreaInsetsContext.Provider>
     </View>

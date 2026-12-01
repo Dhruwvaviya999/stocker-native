@@ -17,6 +17,9 @@ import { render, type RenderOptions, type RenderResult } from '@testing-library/
 import type { ReactElement, ReactNode } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+// The module, not the `@/components/feedback` barrel: every spec imports this
+// file, and the barrel would load the network layer behind the offline banner.
+import { ToastProvider } from '@/components/feedback/toast';
 import { ThemeProvider } from '@/lib/theme';
 
 /**
@@ -40,17 +43,33 @@ export interface RenderWithProvidersResult extends RenderResult {
   queryClient: QueryClient;
 }
 
+export interface RenderWithProvidersOptions extends RenderOptions {
+  queryClient?: QueryClient;
+  /**
+   * Mounts a `ToastProvider` under the theme, where the app root has one, so a
+   * spec can assert on the confirmation a screen shows.
+   *
+   * OFF by default. Without a provider `useToast()` does nothing, which is what
+   * every other spec has always rendered against, and a toast left on screen
+   * would add a second match to their text queries.
+   */
+  withToast?: boolean;
+}
+
 export async function renderWithProviders(
   ui: ReactElement,
-  options: RenderOptions & { queryClient?: QueryClient } = {},
+  options: RenderWithProvidersOptions = {},
 ): Promise<RenderWithProvidersResult> {
-  const { queryClient = createTestQueryClient(), ...renderOptions } = options;
+  // `withToast` is taken out here: `render` warns about any option it does not know.
+  const { queryClient = createTestQueryClient(), withToast = false, ...renderOptions } = options;
 
   function Wrapper({ children }: { children: ReactNode }) {
     return (
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
-          <ThemeProvider>{children}</ThemeProvider>
+          <ThemeProvider>
+            {withToast ? <ToastProvider>{children}</ToastProvider> : children}
+          </ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>
     );

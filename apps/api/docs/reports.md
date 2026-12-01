@@ -225,7 +225,7 @@ double-count the delivery.
 
 | Metric | Definition |
 | --- | --- |
-| `ordered.orders` | Purchase orders dated in the period with status `ORDERED`, `PARTIALLY_RECEIVED` or `RECEIVED`. |
+| `ordered.orders` | Purchase orders dated in the period with status `PENDING`, `PARTIAL` or `RECEIVED`. |
 | `ordered.units` | Σ `items.orderedQuantity`. |
 | `ordered.subtotalPaise` | Σ `subtotalPaise`. |
 | `received.receipts` | Purchase receipts with `receivedAt` in the period. |

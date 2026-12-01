@@ -209,7 +209,7 @@ export default function PurchaseReportScreen() {
             <TrendChart
               label="Received value over time"
               points={trendPoints}
-              series={[{ key: 'purchases', label: 'Received', color: colors.primary }]}
+              series={[{ key: 'purchases', label: 'Received', color: colors.info }]}
               formatValue={formatCompactPaise}
             />
           </Card>
@@ -231,7 +231,7 @@ export default function PurchaseReportScreen() {
               label="Sales subtotal against purchase subtotal"
               points={overviewPoints}
               series={[
-                { key: 'sales', label: 'Sales', color: colors.primary },
+                { key: 'sales', label: 'Sales', color: colors.info },
                 // Neutral rather than a second hue: sales are the emphasis and
                 // purchases are the context they are read against.
                 { key: 'purchases', label: 'Purchases', color: colors.borderStrong },

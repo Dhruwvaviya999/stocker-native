@@ -78,7 +78,6 @@ export default function SuppliersScreen() {
         <Header
           title="Suppliers"
           subtitle={query.isSuccess ? `${String(total)} on file` : undefined}
-          description="Who you buy stock from. Open a supplier to see their orders."
           onBack={() => router.back()}
         />
 

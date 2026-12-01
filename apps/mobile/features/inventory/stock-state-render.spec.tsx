@@ -168,9 +168,13 @@ describe('the inventory list, fed by the real transport', () => {
 
     // Finding the rows at all is half the assertion: a schema that rejected the
     // server's vocabulary would have failed the whole page, not one badge.
-    const low = await screen.findByLabelText('Low Sandal, 8 at Shop, low stock');
-    const out = await screen.findByLabelText('Empty Loafer, 0 at Shop, out of stock');
-    const healthy = await screen.findByLabelText('Healthy Boot, 40 at Shop');
+    const low = await screen.findByLabelText(
+      'Low Sandal, size 9, Black, BIG, 8 at Shop, low stock',
+    );
+    const out = await screen.findByLabelText(
+      'Empty Loafer, size 9, Black, BIG, 0 at Shop, out of stock',
+    );
+    const healthy = await screen.findByLabelText('Healthy Boot, size 9, Black, BIG, 40 at Shop');
 
     expect(within(low).getByText('Low stock')).toBeTruthy();
     expect(within(out).getByText('Out of stock')).toBeTruthy();
@@ -190,7 +194,9 @@ describe('the inventory list, fed by the real transport', () => {
 
     await renderWithProviders(<InventoryScreen />);
 
-    const row = await screen.findByLabelText('Low Sandal, 8 at Shop, low stock');
+    const row = await screen.findByLabelText(
+      'Low Sandal, size 9, Black, BIG, 8 at Shop, low stock',
+    );
     expect(within(row).getByText('Min 10')).toBeTruthy();
   });
 });

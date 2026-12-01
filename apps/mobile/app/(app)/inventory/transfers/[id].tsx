@@ -113,7 +113,7 @@ export default function TransferDetailScreen() {
                     </Text>
                   )}
                 </View>
-                <Text variant="body" weight="semibold" tone="primary">
+                <Text variant="body" weight="semibold" tone="info">
                   {line.quantity}
                 </Text>
               </View>

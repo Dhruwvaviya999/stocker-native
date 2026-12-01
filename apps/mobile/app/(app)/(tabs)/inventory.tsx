@@ -170,7 +170,8 @@ export default function InventoryScreen() {
             tab already holding, and an unlabelled glyph makes a new user guess
             which of three circles answers it.
           */}
-          <View className="flex-row flex-wrap gap-2">
+          {/* px, not gap-2 (7pt on native), so the two 4pt hit slops meet without overlapping. */}
+          <View className="flex-row flex-wrap gap-[8px]">
             <Button
               label="Low stock"
               variant="secondary"

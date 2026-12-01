@@ -207,11 +207,7 @@ export default function DesignSystemScreen() {
   return (
     <>
       <Screen scroll padded>
-        <Header
-          large
-          title="Components"
-          subtitle="Every primitive in the Stocker design system, rendered live."
-        />
+        <Header large title="Components" />
 
         {/* Bottom padding clears the floating action button demonstrated below. */}
         <View className="gap-6" style={{ paddingBottom: FAB_CLEARANCE }}>
@@ -222,11 +218,11 @@ export default function DesignSystemScreen() {
             <Card variant="outlined" padding="lg" className="gap-3">
               <Text variant="display">Display 28</Text>
               <Text variant="title">Title 22</Text>
-              <Text variant="heading">Heading 17</Text>
-              <Text variant="subheading">Subheading 15</Text>
-              <Text variant="body">Body 15 — the default reading size for content.</Text>
+              <Text variant="heading">Heading 16</Text>
+              <Text variant="subheading">Subheading 14</Text>
+              <Text variant="body">Body 16 — the default reading size for content.</Text>
               <Text variant="bodySm">Body small 14 — secondary copy and descriptions.</Text>
-              <Text variant="label">Label 13 — form labels and section headers.</Text>
+              <Text variant="label">Label 14 — form labels and section headers.</Text>
               <Text variant="caption">Caption 12 — timestamps and helper text.</Text>
             </Card>
 
@@ -581,13 +577,13 @@ export default function DesignSystemScreen() {
 
           <Section
             title="Cards"
-            description="Borders and spacing carry the hierarchy; elevation is used once, quietly."
+            description="Borders and spacing carry the hierarchy; only KPI tiles are elevated."
           >
             <View className="gap-3">
               <Card variant="elevated" padding="md" className="gap-1">
                 <Text variant="subheading">Elevated</Text>
                 <Text variant="bodySm" tone="muted">
-                  A single, very subtle lift. Reserved for surfaces that float.
+                  A single, very subtle lift. Reserved for KPI tiles: a few headline figures.
                 </Text>
               </Card>
               <Card variant="outlined" padding="md" className="gap-1">
@@ -700,9 +696,10 @@ export default function DesignSystemScreen() {
             ============ STATUS SEMANTICS ============
             The same five tones carry every status in the app, and the mapping is
             deliberate rather than per-screen: neutral while a document is only a
-            draft, primary once it is a live commitment, warning while it needs
+            draft, info once it is a live commitment, warning while it needs
             somebody's attention, success when it is complete, destructive when
-            it was undone.
+            it was undone. Never primary: the brand violet is for actions and
+            selection, and a status is neither.
 
             A status that means the same thing in two domains has to LOOK the
             same in both — a purchase order and a sale both start as a DRAFT, and

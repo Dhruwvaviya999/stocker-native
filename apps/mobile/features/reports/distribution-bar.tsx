@@ -27,10 +27,10 @@ export interface DistributionBarProps {
 export function DistributionBar({ byLocation, totalUnits }: DistributionBarProps) {
   const colors = useThemeColors();
 
-  // Primary for the first location and a neutral for the rest: the shop floor is
+  // `info` for the first location and a neutral for the rest: the shop floor is
   // where the emphasis belongs, and a different hue per location would be a
-  // rainbow that carries no meaning.
-  const shade = (index: number): string => (index === 0 ? colors.primary : colors.borderStrong);
+  // rainbow that carries no meaning. Not `primary`: this is data, not an action.
+  const shade = (index: number): string => (index === 0 ? colors.info : colors.borderStrong);
 
   return (
     <Card padding="md" className="gap-3">

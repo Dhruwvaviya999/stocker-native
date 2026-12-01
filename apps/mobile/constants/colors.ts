@@ -59,7 +59,7 @@ export const lightColors: ColorPalette = {
   primary: '#6B47BB',
   primaryForeground: '#FFFFFF',
   primarySubtle: '#E9DDFF',
-  primaryPressed: '#7D5DC3',
+  primaryPressed: '#7A59C2',
 
   info: '#00639A',
   infoForeground: '#FFFFFF',
@@ -76,7 +76,7 @@ export const lightColors: ColorPalette = {
   destructive: '#BA1A1A',
   destructiveForeground: '#FFFFFF',
   destructiveSubtle: '#FFE5E2',
-  destructivePressed: '#C23535',
+  destructivePressed: '#C13131',
 };
 
 export const darkColors: ColorPalette = {
@@ -96,7 +96,7 @@ export const darkColors: ColorPalette = {
   primary: '#D0BCFF',
   primaryForeground: '#3B098B',
   primarySubtle: '#4D3F6F',
-  primaryPressed: '#BEA7F1',
+  primaryPressed: '#C1AAF3',
 
   info: '#96CCFF',
   infoForeground: '#003353',
@@ -113,7 +113,7 @@ export const darkColors: ColorPalette = {
   destructive: '#FFB4AB',
   destructiveForeground: '#690005',
   destructiveSubtle: '#552F2B',
-  destructivePressed: '#ED9E97',
+  destructivePressed: '#F0A29A',
 };
 
 export const palettes = {

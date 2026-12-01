@@ -278,7 +278,7 @@ export default function SettingsScreen() {
 
   return (
     <Screen scroll padded>
-      <Header large title="Settings" subtitle="Company, account and appearance" />
+      <Header large title="Settings" />
 
       <View className="gap-6 pb-6">
         {user?.globalRole === 'SUPER_ADMIN' ? (

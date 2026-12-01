@@ -26,24 +26,31 @@ NativeWind classes read) and as TypeScript in `constants/colors.ts` (for the
 native props that cannot take a className — `ActivityIndicator.color`,
 `StatusBar`, `selectionColor`, navigation themes). **Keep them in sync.**
 
-`scripts/check-contrast.mjs` checks all 50 meaningful pairs against WCAG 2.1 AA
-in both themes. It currently passes 50/50; run it after any palette change.
+`scripts/check-contrast.mjs` checks all 58 meaningful pairs against WCAG 2.1 AA
+in both themes, pressed states among them: the destructive button's pressed
+tint on iOS and web, and the label under the Android ripple on the destructive
+and the solid primary button. It currently passes 58/58; run it after any
+palette change.
 
 ### Violet is the brand, never a status
 
 `primary` is the brand violet (`#6B47BB` light, `#D0BCFF` dark): the action a
 screen exists for, the active tab, links, selection. It is **never** used to
-colour a state. A live, neutral state — an order placed, a sale confirmed, a
-location — uses `info` (azure). The status hues are taken: green adds, red
-removes or warns of danger, blue moves, amber needs attention. Violet is the
-one hue left that none of them use, so the brand is never mistaken for a state.
+colour a state, and never as a data colour. A live, neutral state — an order
+placed, a sale confirmed, a location — uses `info` (azure). So do transfers
+(their icon, quantity and transfer number) and chart data: a chart's main
+series is `info`, and a comparison series beside it is neutral
+(`border-strong`). The status hues are taken: green adds, red removes or warns
+of danger, blue moves, amber needs attention. Violet is the one hue left that
+none of them use, so the brand is never mistaken for a state.
 
 ### Material 3 colour
 
 Every value is a Material 3 tone from an HCT tonal palette
 (`@material/material-color-utilities`), so lightness steps are perceptually
 even across hues. Accents are tone 40 in light and tone 80 in dark, with ink
-at 100 / 20. `-pressed` is the M3 pressed state layer. Neutrals carry a faint
+at 100 / 20. `-pressed` is the M3 pressed state layer (10% of the ink over
+the fill). Neutrals carry a faint
 violet tint (hue 300, chroma 3). The `-subtle` fills are softer than M3
 containers (chroma 22, primary 32) so a list full of status badges stays calm.
 The full recipe is in the comment above `--color-primary` in `global.css`.
@@ -77,7 +84,8 @@ each one is follows. The font is the system's: Roboto on Android, SF on iOS.
 
 Tab labels use M3 Label Medium (12 / 16, 500). Tone is separate from size:
 `default`, `muted`, `subtle`, `primary`, `info`, `success`, `warning`,
-`destructive`, `inverse`, `onDestructive`.
+`destructive`, `inverse`, `onDestructive`. `primary` text is never a value: a
+transfer quantity is `info`.
 
 **Not every heading is large and bold.** A screen with three `display` figures
 has no hierarchy at all. Weights beyond the scale's are a deliberate `weight`.
@@ -115,6 +123,13 @@ A 4pt grid, plus three semantic aliases:
 Vertical rhythm is `gap-2` (8) inside a group, `gap-3`/`gap-4` between groups,
 `gap-6` between sections. There are no 13s, 17s or 23s.
 
+Those `gap-*` sizes are web pixels. Tailwind's spacing scale is rem-based, and
+NativeWind inlines `rem` as 14px on iOS and Android (16px on web), so on a phone
+every rem spacing class is 14/16 of its web size: `gap-2` is 7pt there and 8px
+on web, `p-4` is 14pt and 16px. Radius, type and the three aliases above are px,
+so they are exact everywhere. Where two measurements must line up, use a px
+value (`gap-[8px]`) rather than a rem class.
+
 ---
 
 ## Radius
@@ -134,17 +149,23 @@ counterpart uses, so shape tells you what a thing is before you read it.
 **Pills mean "press me" or "one of these".** Every button and icon button is a
 pill, and so is a segmented choice (equal-width options in a row, e.g. the
 transfer direction). **Chips are not pills**: a row of 8px filter chips never
-reads as a row of buttons. The text input's focus ring is `rounded-[6px]`, the
-4px field plus the 2px ring, so the two curves stay concentric.
+reads as a row of buttons. A filled text field is rounded at the top only
+(`rounded-t-xs`), because its bottom edge is the underline. Focus draws no ring
+around it: a 2px `primary` active indicator is laid over that 1px line, so
+nothing shifts, and an error makes the indicator `destructive`, focused or not.
 
 ---
 
 ## Elevation
 
-Used sparingly and on purpose: bottom sheets, dialogs, the offline banner and
-the floating action button.
+Used sparingly and on purpose, for the two things that float over the content:
+the floating action button and the toast. Bottom sheets and dialogs sit on a
+scrim instead, and the offline banner is a band in the layout, not a layer.
 **Cards are flat** — a list of twelve shadowed cards is visual noise that makes
 the one card that matters no easier to find.
+
+The one allowed exception is the KPI tile (`Card variant="elevated"`) on the
+dashboard and the reports: a handful of headline figures, not a list.
 
 ---
 
@@ -174,7 +195,9 @@ Five variants, three sizes, one component (`components/ui/button.tsx`).
 `destructive` is **tinted, not solid** (red ink on `destructive-subtle` with a
 red hairline). A destructive action must never out-shout the action the screen
 exists for, so the difference is carried by the shape of the fill, not only by
-its hue.
+its hue. Pressed on iOS and web, its fill is `destructive/15`, which keeps the
+label at AA 4.5:1 over both the page background and a card in both themes;
+`scripts/check-contrast.mjs` reads that opacity from `button.tsx` and checks it.
 
 **Loading behaviour is part of the component**, not of each screen: `loading`
 disables the button, announces `busy` to assistive technology, and keeps the
@@ -186,12 +209,18 @@ label mounted so the width does not jump. Every mutation button uses it.
 
 Every tap answers. `Pressable` from `@/components/ui` wraps React Native's and
 adds the Material 3 ripple on Android, drawn in the content colour of the
-surface at 12%: `primaryForeground` on a solid primary fill, `primary` on a
-tonal one (chips, segments, the FAB, ghost buttons), `destructive` on a
-destructive control, and the default `foreground` on plain surfaces. Scrims
-and backdrops pass `ripple="none"`: they dismiss rather than act. Camera
-chrome uses `OVERLAY_RIPPLE`, white, because the scrim behind it does not flip
-with the theme.
+surface at 10% (M3's pressed state layer): `primaryForeground` on a solid
+primary fill, `primary` on a tonal one (chips, segments, the FAB, ghost
+buttons), `destructive` on a destructive control, and the default `foreground`
+on plain surfaces. Scrims and backdrops pass `ripple="none"`: they dismiss
+rather than act. Camera chrome uses `OVERLAY_RIPPLE`, white, because the scrim
+behind it does not flip with the theme.
+
+The ripple eats into the label's contrast while it lasts, so
+`check-contrast.mjs` checks the label under it on the destructive and the solid
+primary button (12% put the destructive label at 4.45:1). One known gap: the
+tonal primary fill's label is 5.0:1 at rest and dips to 4.38:1 under the
+ripple; lifting it needs a darker label on that fill, a palette decision.
 
 On Android the wrapper also does three things for you:
 
@@ -259,7 +288,7 @@ a colour.
 | --- | --- | --- |
 | Draft, not yet committed | `neutral` | `DRAFT` |
 | A live commitment | `info` | `PENDING`, `CONFIRMED` |
-| Needs attention | `warning` | `PARTIALLY_RECEIVED`, `LOW`, `RETURNED` |
+| Needs attention | `warning` | `PARTIAL`, `LOW`, `RETURNED` |
 | Complete | `success` | `RECEIVED`, `FULFILLED`, `NORMAL` |
 | Undone or empty | `destructive` | `CANCELLED`, `OUT_OF_STOCK` |
 
@@ -314,6 +343,14 @@ bars from assistive technology.
 Detail screens keep `LoadingState`: a detail is one object, not a repeating
 shape, so there is nothing honest to draw ahead of it.
 
+**Rows on the Inventory tab** carry compact + / − quick actions (Stock in over
+Stock out) beside the quantity, each shown only to callers who hold that
+permission and never on a row whose variant has left the catalog. They are
+outline `IconButton`s at the `xs` size: 28px circles 16px apart, each a 44pt
+touch target. The row and each action name the item, its variant (size, colour
+and size type, or the SKU when it has neither) and the location: "Stock in,
+Nike Air Max, size 9, Black, BIG at Shop".
+
 ---
 
 ## States
@@ -330,6 +367,13 @@ shape, so there is nothing honest to draw ahead of it.
 | Result unknown | `UnknownResultNotice` | neither success nor failure is claimed |
 | Done, otherwise silent | `useToast().success` | a save that navigates away, a status change; not for flows that end on a result screen, never for form errors |
 
+**Toasts** come one at a time: a new one replaces the last. A toast sits under
+the header row, 72pt below the top safe area (`TOAST_TOP_OFFSET`), clear of Back
+and the header actions. It dismisses itself after 3 s (a replacement gets its
+own full 3 s), and a tap dismisses it sooner. Screen readers hear it once: a
+one-shot announcement on iOS and Android (queued on iOS, so the next screen
+being read does not cut it off), and a polite live region on web.
+
 ---
 
 ## Overlays
@@ -340,8 +384,8 @@ shape, so there is nothing honest to draw ahead of it.
 
 `ConfirmDialog` requires a `description`, not just a title: "Are you sure?"
 moves a decision without informing it. The backdrop does not dismiss it — a
-stray tap outside is the same accident the dialog exists to prevent — while the
-close button and the Android back button both cancel.
+stray tap outside is the same accident the dialog exists to prevent — while its
+cancel button and the Android back button both cancel (so does Escape on web).
 
 It is used for cancelling a sale or an order, removing a member, and
 deactivating a product, supplier or customer. **Not** for ordinary saves: a

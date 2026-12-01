@@ -94,10 +94,11 @@ function NotificationRowComponent({ notification, onPress, canOpen }: Notificati
           <View
             // Decorative: "Unread" is already in the row's accessibility label,
             // and a screen reader announcing an unlabelled dot helps nobody.
+            // `info`, not `primary`: unread is a state, and primary means "act".
             accessibilityElementsHidden
             importantForAccessibility="no"
             style={{ width: UNREAD_DOT_SIZE, height: UNREAD_DOT_SIZE }}
-            className="rounded-full bg-primary"
+            className="rounded-full bg-info"
           />
         ) : null}
       </View>

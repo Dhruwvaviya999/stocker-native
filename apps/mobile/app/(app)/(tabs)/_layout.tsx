@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, Tabs } from 'expo-router';
-import { StyleSheet, View, type ColorValue } from 'react-native';
+import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
 
 import type { IoniconName } from '@/components/ui';
 import { typography } from '@/constants/theme';
@@ -9,6 +9,16 @@ import { useThemeColors } from '@/lib/theme';
 import { useActiveCompanyId } from '@/store/company-store';
 
 const TAB_ICON_SIZE = 22;
+
+/**
+ * The active-tab pill's size, in dp.
+ *
+ * Numbers rather than `h-7 w-12` because the tab's icon slot is given the same
+ * width (`tabBarIconStyle` below), and the two have to agree exactly. They are
+ * what those classes rendered at, so the bar looks as it did: 1rem is 16px on
+ * the web, and NativeWind inlines it as 14px on iOS and Android.
+ */
+const PILL = Platform.OS === 'web' ? { width: 48, height: 28 } : { width: 42, height: 24.5 };
 
 interface TabIconProps {
   name: IoniconName;
@@ -19,17 +29,17 @@ interface TabIconProps {
 /**
  * The icon, sitting in a tinted pill when its tab is the current one.
  *
- * Colour alone was the only active signal before, and a red-versus-grey glyph
- * is a weak cue in sunlight on a shop floor. The pill is a shape difference,
- * which survives a dim screen and colour-blindness alike.
+ * The pill is an extra, subtle shape cue. The current tab is already marked by
+ * its glyph switching from outline to filled and by the violet tint; the pill
+ * adds to those rather than replacing them. Its fill is faint against the bar
+ * (about 1.29:1 in light mode, 1.76:1 in dark), so it must never become the
+ * only cue.
  */
 function TabIcon({ name, focused, color }: TabIconProps) {
   return (
     <View
-      className={cn(
-        'h-7 w-12 items-center justify-center rounded-full',
-        focused && 'bg-primary-subtle',
-      )}
+      style={PILL}
+      className={cn('items-center justify-center rounded-full', focused && 'bg-primary-subtle')}
     >
       <Ionicons name={name} size={TAB_ICON_SIZE} color={color} />
     </View>
@@ -76,6 +86,13 @@ export default function TabsLayout() {
           fontSize: typography.labelMd.fontSize,
           fontWeight: typography.labelMd.fontWeight,
         },
+        // The navigator's icon slot is 31dp wide (23 in the compact bar iOS uses
+        // on a phone in landscape), narrower than the pill. Where the label sits
+        // beside the icon (wide screens such as desktop web, and phones in
+        // landscape) the pill ran under its first letters; at the pill's width
+        // the label starts clear of it. With the label below the icon the slot
+        // is centred, so that bar is unchanged.
+        tabBarIconStyle: { width: PILL.width },
       }}
     >
       <Tabs.Screen

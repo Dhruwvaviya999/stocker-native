@@ -12,10 +12,12 @@ import { useThemeColors } from '@/lib/theme';
 
 /**
  * Opacity of the Material 3 pressed state layer the ripple paints, as a hex
- * alpha byte: 0x1F is 12%. M3's token is 10%; 12% keeps the ripple visible on
- * the lightest fills in both themes, and matches the `-pressed` tokens.
+ * alpha byte: 0x1A is 10%, M3's pressed token, and the same layer the
+ * `-pressed` colour tokens bake in. At 12% the destructive button's red label
+ * fell to 4.45:1 over its own ripple in light mode, under AA;
+ * `scripts/check-contrast.mjs` reads this value and checks it.
  */
-const STATE_LAYER_ALPHA = '1F';
+const STATE_LAYER_ALPHA = '1A';
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
@@ -48,7 +50,7 @@ export type PressableProps = ComponentPropsWithRef<typeof RNPressable> & {
 };
 
 /**
- * The Android ripple for an ink: a 12% state layer. Drawn in the foreground
+ * The Android ripple for an ink: a 10% state layer. Drawn in the foreground
  * when the view is clipped to rounded corners — the foreground is painted after
  * the corner clip, the background before it.
  */

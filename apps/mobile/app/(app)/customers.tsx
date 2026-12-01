@@ -113,7 +113,6 @@ export default function CustomersScreen() {
         <Header
           title="Customers"
           subtitle={query.isSuccess ? `${String(total)} on file` : undefined}
-          description="Who you sell to. Open a customer to see what they have bought."
           onBack={() => router.back()}
         />
 

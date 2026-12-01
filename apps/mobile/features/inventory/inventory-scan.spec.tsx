@@ -363,7 +363,7 @@ describe('scan entry points', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<InventoryTabScreen />, { queryClient });
-    await screen.findByLabelText('Nike Air Max, 23 at Shop');
+    await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
 
     expect(screen.getByLabelText('Scan a barcode')).toBeTruthy();
     expect(screen.getByLabelText('Scan barcode')).toBeTruthy();
@@ -373,7 +373,7 @@ describe('scan entry points', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<InventoryTabScreen />, { queryClient });
-    await screen.findByLabelText('Nike Air Max, 23 at Shop');
+    await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
 
     await fireEvent.press(screen.getByLabelText('Scan a barcode'));
 
@@ -387,7 +387,7 @@ describe('scan entry points', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<InventoryTabScreen />, { queryClient });
-    await screen.findByLabelText('Nike Air Max, 23 at Shop');
+    await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
 
     await fireEvent.press(screen.getByLabelText('Scan barcode'));
 

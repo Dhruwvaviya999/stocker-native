@@ -230,7 +230,7 @@ export default function SalesReportScreen() {
             <TrendChart
               label="Sales subtotal over time"
               points={trendPoints}
-              series={[{ key: 'sales', label: 'Sales', color: colors.primary }]}
+              series={[{ key: 'sales', label: 'Sales', color: colors.info }]}
               formatValue={formatCompactPaise}
             />
           </Card>

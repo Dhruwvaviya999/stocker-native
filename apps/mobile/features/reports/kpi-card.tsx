@@ -70,6 +70,12 @@ export function KpiCard({
 
   const iconColor = tone === 'default' ? colors.subtle : colors[tone];
 
+  // Everything the card shows, in the order it shows it. Without the detail a
+  // screen reader says "Low stock alerts: —" and never why there is no figure.
+  const accessibilityLabel = [`${label}: ${value}`, detail, change?.text]
+    .filter((part) => part !== undefined && part !== '')
+    .join(', ');
+
   return (
     <Card
       padding="md"
@@ -78,7 +84,7 @@ export function KpiCard({
       // basis, so every card would squeeze onto a single row.
       className="min-w-[46%] flex-1 gap-2"
       {...(onPress === undefined ? {} : { onPress })}
-      accessibilityLabel={`${label}: ${value}${change === null ? '' : `, ${change.text}`}`}
+      accessibilityLabel={accessibilityLabel}
     >
       <View className="flex-row items-center gap-1.5">
         {icon === undefined ? null : <Ionicons name={icon} size={ICON_SIZE} color={iconColor} />}

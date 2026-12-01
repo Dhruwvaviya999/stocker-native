@@ -89,7 +89,6 @@ export default function TransfersScreen() {
               ? `${String(total)} recorded${variantId === null ? '' : ' for this item'}`
               : undefined
           }
-          description="Stock moved between Shop and Godown, one record per transfer."
           onBack={goBack}
         />
       </View>

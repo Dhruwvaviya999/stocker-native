@@ -9,7 +9,7 @@ import type { IoniconName } from './button';
 import { Pressable } from './pressable';
 
 export type IconButtonVariant = 'ghost' | 'outline' | 'solid' | 'destructive';
-export type IconButtonSize = 'sm' | 'md' | 'lg';
+export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 type VariantSpec = { container: string; ink: ColorToken };
 
@@ -28,9 +28,15 @@ const VARIANT: Record<IconButtonVariant, VariantSpec> = {
 type SizeSpec = { container: string; icon: number; hitSlop: number };
 
 const SIZE: Record<IconButtonSize, SizeSpec> = {
+  // For dense rows. 28px box + 8px slop on every edge reaches the 44px minimum
+  // touch target; px, not rem, so it is exact on native too. Two side by side or
+  // stacked need 16px between them (both slops), or their touch areas overlap,
+  // and 8px of padding in their parent: a touch area never reaches past it.
+  xs: { container: 'h-[28px] w-[28px] rounded-full', icon: 18, hitSlop: 8 },
   // 36px box + 4px slop on every edge reaches the 44px minimum touch target.
-  sm: { container: 'h-9 w-9 rounded-full', icon: 18, hitSlop: 4 },
-  md: { container: 'h-11 w-11 rounded-full', icon: 20, hitSlop: 0 },
+  // Every size is px: a rem class (h-9) is 14/16 of that on native, under 44.
+  sm: { container: 'h-[36px] w-[36px] rounded-full', icon: 18, hitSlop: 4 },
+  md: { container: 'h-[44px] w-[44px] rounded-full', icon: 20, hitSlop: 0 },
   lg: { container: 'h-[52px] w-[52px] rounded-full', icon: 22, hitSlop: 0 },
 };
 

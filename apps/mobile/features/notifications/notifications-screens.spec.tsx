@@ -208,7 +208,7 @@ describe('NotificationsScreen', () => {
   it('marks one read when it is opened, and navigates to the position', async () => {
     await renderWithProviders(<NotificationsScreen />);
 
-    fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
+    await fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
 
     await waitFor(() => {
       // The id, and whatever context React Query appends after it.
@@ -223,7 +223,7 @@ describe('NotificationsScreen', () => {
     api.fetchNotifications.mockResolvedValue(page([notification({ isRead: true })]));
 
     await renderWithProviders(<NotificationsScreen />);
-    fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
+    await fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
 
     await waitFor(() => {
       expect(mockPush).toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe('NotificationsScreen', () => {
     );
 
     await renderWithProviders(<NotificationsScreen />);
-    fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
+    await fireEvent.press(await screen.findByText('Low stock: Nike Air Max'));
 
     await waitFor(() => {
       expect(api.markNotificationRead).toHaveBeenCalled();
@@ -250,7 +250,7 @@ describe('NotificationsScreen', () => {
     await renderWithProviders(<NotificationsScreen />);
     await screen.findByText('Low stock: Nike Air Max');
 
-    fireEvent.press(screen.getByText('Show unread only'));
+    await fireEvent.press(screen.getByText('Show unread only'));
 
     await waitFor(() => {
       expect(api.fetchNotifications).toHaveBeenLastCalledWith(
@@ -264,7 +264,7 @@ describe('NotificationsScreen', () => {
     await renderWithProviders(<NotificationsScreen />);
     await screen.findByText('Low stock: Nike Air Max');
 
-    fireEvent.press(screen.getByText('Mark all read'));
+    await fireEvent.press(screen.getByText('Mark all read'));
 
     await waitFor(() => {
       expect(api.markAllNotificationsRead).toHaveBeenCalledTimes(1);
@@ -296,7 +296,7 @@ describe('NotificationSettingsScreen', () => {
     await renderWithProviders(<NotificationSettingsScreen />);
 
     const low = await screen.findByLabelText('Low stock');
-    fireEvent(low, 'valueChange', false);
+    await fireEvent(low, 'valueChange', false);
 
     await waitFor(() => {
       // ONLY that key. Sending the whole object back would overwrite a change
@@ -340,7 +340,9 @@ describe('LowStockScreen', () => {
   it('lists positions needing attention with their state', async () => {
     await renderWithProviders(<LowStockScreen />);
 
-    const row = await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock');
+    const row = await screen.findByLabelText(
+      'Nike Air Max, size 9, Black, BIG, 8 at Shop, low stock',
+    );
     expect(within(row).getByText('Low stock')).toBeTruthy();
     expect(within(row).getByText('Min 10')).toBeTruthy();
   });
@@ -349,7 +351,7 @@ describe('LowStockScreen', () => {
     await renderWithProviders(<LowStockScreen />);
     await screen.findByText('Nike Air Max');
 
-    fireEvent.press(screen.getByLabelText('Out of stock'));
+    await fireEvent.press(screen.getByLabelText('Out of stock'));
 
     await waitFor(() => {
       // UPPERCASE, exactly as the server's `StockState` enum spells it. See
@@ -365,7 +367,7 @@ describe('LowStockScreen', () => {
     await renderWithProviders(<LowStockScreen />);
     await screen.findByText('Nike Air Max');
 
-    fireEvent.press(screen.getByLabelText('Godown'));
+    await fireEvent.press(screen.getByLabelText('Godown'));
 
     await waitFor(() => {
       expect(inventoryApi.fetchLowStock).toHaveBeenLastCalledWith(
@@ -378,7 +380,9 @@ describe('LowStockScreen', () => {
   it('opens the position behind a row', async () => {
     await renderWithProviders(<LowStockScreen />);
 
-    fireEvent.press(await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock'));
+    await fireEvent.press(
+      await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 8 at Shop, low stock'),
+    );
 
     expect(mockPush).toHaveBeenCalledWith('/inventory/inv-shop');
   });

@@ -46,8 +46,17 @@ const VARIANT: Record<ButtonVariant, VariantSpec> = {
   // Tinted, not solid. A destructive action must never out-shout the action
   // the screen exists for, and the difference has to be in the shape of the
   // fill, not only in its hue.
+  //
+  // Pressed on iOS and web (Android draws its ripple instead), the fill is
+  // `destructive` at 15% over whatever the button sits on. That is the strongest
+  // default opacity step that keeps the label at AA 4.5:1 in both themes, over
+  // the background as well as a card: /20 drops it to 4.25:1 on the light
+  // background. `scripts/check-contrast.mjs` reads this class and checks it.
+  // On a card that fill is barely darker than the resting tint, so the
+  // hairline also turns solid: the press has to be seen.
   destructive: {
-    container: 'border border-destructive/40 bg-destructive-subtle active:bg-destructive/20',
+    container:
+      'border border-destructive/40 bg-destructive-subtle active:border-destructive active:bg-destructive/15',
     tone: 'destructive',
     ink: 'destructive',
   },

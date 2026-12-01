@@ -278,7 +278,7 @@ export function StockOperationForm({
           </Text>
           {/* The number a person quotes about this transfer later. */}
           {submitted.transfer === undefined || submitted.transfer === null ? null : (
-            <Text variant="body" weight="semibold" tone="primary">
+            <Text variant="body" weight="semibold" tone="info">
               {`Transfer ${submitted.transfer.transferNumber}`}
             </Text>
           )}

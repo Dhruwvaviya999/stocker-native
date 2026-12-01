@@ -2,19 +2,11 @@
 
 The Stocker inventory app — Expo / React Native client, built with expo-router and NativeWind.
 
-**This is Phase 1: foundation only.** What exists is the shell and the design system — theming,
-navigation scaffolding, the shared component library, and tooling. There is deliberately no
-product functionality yet.
-
-Explicitly **not** in this phase:
-
-- No authentication, sessions, or user accounts
-- No products, stock, orders, or any other business feature
-- No offline support, local persistence, or background sync
-- No tests (no test runner is configured)
-
-Do not treat a folder listed below as proof that a feature exists. The layout is the convention
-this phase establishes; several directories are created as the work that belongs in them lands.
+It is the app company users (ADMIN, MANAGER, STAFF) run the shop with: catalog, inventory and
+transfers between Shop and Godown, purchasing, sales, reports, notifications, the audit log and
+company administration, plus the screens a SUPER_ADMIN uses to manage companies. Barcode
+scanning, an offline banner and role-based permissions are built in. Tests run on Jest with
+React Native Testing Library.
 
 ## Stack
 
@@ -61,15 +53,17 @@ with Expo Go on a physical device.
 
 Other scripts (run with `pnpm --filter @stocker/mobile <script>`):
 
-| Script      | Does                                  |
-| ----------- | ------------------------------------- |
-| `start`     | Start the Metro dev server            |
-| `android`   | Start and open on an Android emulator |
-| `ios`       | Start and open on an iOS simulator    |
-| `web`       | Start and open in a browser           |
-| `typecheck` | `tsc --noEmit`                        |
-| `lint`      | ESLint over the package               |
-| `build`     | Export the web build to `dist/`       |
+| Script           | Does                                  |
+| ---------------- | ------------------------------------- |
+| `start`          | Start the Metro dev server            |
+| `android`        | Start and open on an Android emulator |
+| `ios`            | Start and open on an iOS simulator    |
+| `web`            | Start and open in a browser           |
+| `typecheck`      | `tsc --noEmit`                        |
+| `lint`           | ESLint over the package               |
+| `test`           | Jest, every spec                      |
+| `check:contrast` | WCAG AA audit of the colour tokens    |
+| `build`          | Export the web build to `dist/`       |
 
 Formatting is repo-wide and runs from the root: `pnpm format` (or `pnpm format:check`).
 
@@ -160,9 +154,12 @@ Contributors must follow these:
    automatically; a hardcoded colour silently breaks theming. When a native prop needs a real
    colour value (`ActivityIndicator color`, `placeholderTextColor`, `selectionColor`, StatusBar,
    navigation themes), take it from `useThemeColors()` in `@/lib/theme` — never inline it.
-2. **Use the 4pt spacing scale.** Tailwind's default scale is already 4pt-based. The standard
-   screen gutter is 16px (`p-gutter`, `px-gutter`); `p-gutter-lg` is 20px. Do not invent
-   arbitrary offsets.
+2. **Use the 4pt spacing scale.** Tailwind's default spacing scale is rem-based: 4pt steps on
+   web, where rem is 16px, but NativeWind inlines rem as 14px on iOS and Android, so on a phone
+   every rem class is 14/16 of its web size (`gap-2` is 7pt there, 8px on web). Radius, type and
+   the px aliases are exact everywhere. The standard screen gutter is 16px (`p-gutter`,
+   `px-gutter`); `p-gutter-lg` is 20px. Where two sizes must line up on a phone, use a px value
+   (`gap-[8px]`). Do not invent arbitrary offsets.
 3. **44px minimum touch target** on anything interactive — `min-h-touch-min`, an explicit
    height, or a `hitSlop` that gets it there. This is an accessibility floor, not a suggestion.
 4. **Every interactive element needs an accessibility role and label**: `accessibilityRole`,

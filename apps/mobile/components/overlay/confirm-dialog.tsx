@@ -87,8 +87,10 @@ export function ConfirmDialog({
       /*
        * The backdrop does NOT dismiss. A confirmation exists because the
        * decision matters, and a stray tap outside the panel is the same
-       * accident the dialog is here to prevent. The header close button and the
-       * Android back button both still cancel, so nobody is trapped.
+       * accident the dialog is here to prevent. The cancel button and the
+       * Android back button (Escape on web) both still cancel, so nobody is
+       * trapped. There is no header close button: Modal draws one only with a
+       * `title`, and this dialog sets its title in the body instead.
        */
       dismissOnBackdropPress={false}
       footer={

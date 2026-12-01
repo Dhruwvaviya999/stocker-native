@@ -53,8 +53,8 @@ function QuickAction({ kind, onPress }: QuickActionProps) {
   const colors = useThemeColors();
   const config = OPERATION_CONFIG[kind];
 
-  // Semantic, not decorative: green adds, red removes, blue moves, amber
-  // overwrites a recorded figure with a person's word.
+  // Semantic, not decorative: `success` adds, `destructive` removes, `info`
+  // moves, and `warning` overwrites a recorded figure with a person's word.
   const ink =
     config.direction === 'increase'
       ? colors.success
@@ -62,7 +62,7 @@ function QuickAction({ kind, onPress }: QuickActionProps) {
         ? colors.destructive
         : config.direction === 'set'
           ? colors.warning
-          : colors.primary;
+          : colors.info;
 
   return (
     <Pressable

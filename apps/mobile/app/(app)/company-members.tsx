@@ -162,7 +162,6 @@ export default function CompanyMembersScreen() {
       <Header
         title="Members"
         subtitle={activeCompany?.company.name}
-        description="People who can sign in to this company. Tap a member to change their role."
         onBack={() => router.back()}
       />
 

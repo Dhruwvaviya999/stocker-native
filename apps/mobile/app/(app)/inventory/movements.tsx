@@ -119,7 +119,6 @@ export default function MovementHistoryScreen() {
       <View className="px-gutter">
         <Header
           title="Movement history"
-          description="Every recorded stock change: purchases, sales, transfers and adjustments."
           subtitle={
             query.isSuccess
               ? `${String(total)} recorded${scopedToVariant ? ' for this item' : ''}`

@@ -338,8 +338,10 @@ export default function DashboardScreen() {
           */}
           <KpiGrid>
             {catalog === undefined ? null : (
+              // "Active", because the server counts active products only and
+              // the Products tab this opens lists inactive ones as well.
               <KpiCard
-                label="Products"
+                label="Active products"
                 icon="grid-outline"
                 value={formatCount(catalog.activeProducts)}
                 detail={`${formatCount(catalog.activeVariants)} variants`}
@@ -448,7 +450,9 @@ export default function DashboardScreen() {
               <TrendChart
                 label="Sales subtotal over time"
                 points={trendPoints}
-                series={[{ key: 'sales', label: 'Sales', color: colors.primary }]}
+                // A series is data, not an action, so `info`: `primary` is kept
+                // for what can be tapped or selected.
+                series={[{ key: 'sales', label: 'Sales', color: colors.info }]}
                 formatValue={formatCompactPaise}
               />
             </Card>

@@ -30,7 +30,7 @@ import type { ReactElement } from 'react';
  * what this proves is that nothing throws and the accessible surface is
  * identical in both, which is the property a screen depends on. Actual colour
  * values are verified separately and systematically by
- * `scripts/check-contrast.mjs`, which checks all 44 pairs against WCAG AA.
+ * `scripts/check-contrast.mjs`, which checks all 58 pairs against WCAG AA.
  */
 async function renderThemed(ui: ReactElement) {
   // `render` is asynchronous in React Native Testing Library 14 — it drives a
@@ -95,7 +95,7 @@ describe('Badge', () => {
    * distinguish the tints still has to be able to read the status. So the label
    * is the status, and the tone only reinforces it.
    */
-  it.each(['neutral', 'primary', 'success', 'warning', 'destructive'] as const)(
+  it.each(['neutral', 'primary', 'info', 'success', 'warning', 'destructive'] as const)(
     'carries its meaning in WORDS for the %s tone',
     async (tone) => {
       await renderThemed(<Badge label="Fulfilled" tone={tone} />);
@@ -281,6 +281,7 @@ describe('Text', () => {
     'muted',
     'subtle',
     'primary',
+    'info',
     'success',
     'warning',
     'destructive',

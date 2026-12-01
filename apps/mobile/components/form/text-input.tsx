@@ -31,7 +31,11 @@ const ICON_HIT_SLOP = (MIN_TOUCH_TARGET - ICON_SIZE) / 2;
 const LABEL_FLOAT_MS = 150;
 /** The label rests at body size (16px) and floats at 12px. */
 const FLOATED_SCALE = 0.75;
-/** The label rests 16px down the 56px field, centred, and floats 8px from the top. */
+/**
+ * The label rests 16px down the 56px field, centred, and floats 8px from the
+ * top. The field's height and padding are px classes for the same reason: rem
+ * is 14px on native, which would move the text but not these offsets.
+ */
 const LABEL_REST_TOP = 16;
 const FLOAT_LIFT = -8;
 
@@ -145,7 +149,7 @@ export function TextInput({
     <Field error={error} hint={hint} className={containerClassName}>
       <View
         className={cn(
-          'min-h-14 flex-row items-center rounded-t-xs border-b bg-surface-secondary px-4',
+          'min-h-[56px] flex-row items-center rounded-t-xs border-b bg-surface-secondary px-[16px]',
           hasError ? 'border-destructive' : disabled ? 'border-border' : 'border-border-strong',
           disabled && 'opacity-60',
         )}
@@ -156,7 +160,12 @@ export function TextInput({
           </View>
         ) : null}
 
-        <View className={cn('flex-1 justify-end self-stretch', hasLabel ? 'pb-2 pt-6' : 'py-4')}>
+        <View
+          className={cn(
+            'flex-1 justify-end self-stretch',
+            hasLabel ? 'pb-[8px] pt-[24px]' : 'py-[16px]',
+          )}
+        >
           <RNTextInput
             ref={ref}
             // While the label rests inside the field it IS the prompt; the

@@ -54,8 +54,11 @@ module.exports = {
           pressed: semantic('destructive-pressed'),
         },
       },
-      // 4pt base grid. Tailwind's default scale is already 4pt-based; we only
-      // add the few semantic aliases the design system relies on.
+      // 4pt base grid. Tailwind's default spacing scale is rem-based: 4pt steps on web,
+      // where rem is 16px, but NativeWind inlines rem as 14px on iOS and Android, so on
+      // a phone every rem class is 14/16 of its web size (`gap-2` is 7pt there, 8px on
+      // web). These aliases are px, like the radius and type scales below, so they are
+      // exact everywhere. We only add the few the design system relies on.
       spacing: {
         gutter: '16px',
         'gutter-lg': '20px',

@@ -47,7 +47,7 @@ function TransferRecordRowComponent({ transfer, onPress }: TransferRecordRowProp
       className="flex-row items-start gap-3 border-b border-border px-gutter py-3 active:bg-surface-secondary"
     >
       <View className="mt-0.5">
-        <Ionicons name="swap-horizontal" size={ICON_SIZE} color={colors.primary} />
+        <Ionicons name="swap-horizontal" size={ICON_SIZE} color={colors.info} />
       </View>
 
       <View className="flex-1 gap-0.5">
@@ -55,7 +55,7 @@ function TransferRecordRowComponent({ transfer, onPress }: TransferRecordRowProp
           <Text variant="body" weight="semibold" numberOfLines={1} className="flex-1">
             {transfer.transferNumber}
           </Text>
-          <Text variant="body" weight="semibold" tone="primary">
+          <Text variant="body" weight="semibold" tone="info">
             {transfer.totalQuantity}
           </Text>
         </View>

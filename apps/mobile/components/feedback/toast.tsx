@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Pressable, Text, type IoniconName } from '@/components/ui';
@@ -34,11 +34,67 @@ export interface ToastApi {
   dismiss: () => void;
 }
 
-/** Long enough to read two short lines, short enough not to sit on the header. */
+/** Long enough to read two short lines, short enough not to sit over the screen for long. */
 export const TOAST_DURATION_MS = 3000;
+
+/**
+ * Where the toast's top edge sits, below the top safe-area inset: under the
+ * screen header's ROW, so the back chevron and the header's right-hand actions
+ * stay tappable while a toast is up. Over them, the first tap on Back only
+ * dismissed the toast.
+ *
+ * Measured from `Header`. Toasts land on pushed screens, which have the compact
+ * header: `py-3` padding around one row, where the 44pt back button and the
+ * actions (44pt at most) are centred beside a title on a 28pt line. A subtitle
+ * adds `mt-0.5` and 20pt per line, up to two. NativeWind inlines rem as 14px on
+ * iOS and Android and 16px on web, so the back button and actions end at:
+ *
+ *                          native (rem 14)            web (rem 16)
+ *   title only             10.5 + 44         = 54.5   12 + 44      = 56
+ *   + subtitle, 1 line     10.5 + 2.9 + 44   = 57.4   12 + 3 + 44  = 59
+ *   + subtitle, 2 lines    10.5 + 12.9 + 44  = 67.4   12 + 13 + 44 = 69
+ *
+ * The large tab header (`pt-2`, a one-line title on a 36pt line and a one-line
+ * subtitle) ends its whole row at 7 + 57.75 = 64.75 on native and 8 + 58 = 66
+ * on web.
+ *
+ * 72 clears every one of those on both. What it may cover is the header's
+ * hairline, the end of a two-line subtitle or a list's first toolbar row:
+ * nothing that is being reached for the moment a confirmation appears, and all
+ * of it is back after three seconds or a tap.
+ */
+export const TOAST_TOP_OFFSET = 72;
 
 /** How far the toast travels as it arrives. Small: it settles, it does not fly. */
 const ENTER_OFFSET = -12;
+
+const styles = StyleSheet.create({
+  /**
+   * The full-width band the card sits in. `box-none` lets a touch beside the
+   * card through to the screen; only the card itself is a target. Only `top`,
+   * which depends on the inset, is passed inline.
+   *
+   * In a StyleSheet ON PURPOSE. react-native-web compiles `pointerEvents` to
+   * CSS only for registered styles (`box-none` becomes `pointer-events: none`
+   * on the band and `auto` on its children). From an inline style object it is
+   * copied through as `pointer-events: box-none`, which is not CSS, so the
+   * browser drops it and the band takes every click across its width.
+   */
+  overlay: { position: 'absolute', left: 0, right: 0, pointerEvents: 'box-none' },
+  /**
+   * Off-screen rather than hidden. `display: 'none'` would take it out of the
+   * accessibility tree, and then nothing would be read; a 1pt clipped box far to
+   * the left is read and never seen. Never a touch target either.
+   */
+  liveRegion: {
+    position: 'absolute',
+    left: -10000,
+    width: 1,
+    height: 1,
+    overflow: 'hidden',
+    pointerEvents: 'none',
+  },
+});
 
 const TONE: Record<ToastTone, { icon: IoniconName; ink: ColorToken; chip: string }> = {
   success: { icon: 'checkmark-circle', ink: 'success', chip: 'bg-success-subtle' },
@@ -78,6 +134,29 @@ interface ToastState {
   message: string;
   description: string | undefined;
   tone: ToastTone;
+}
+
+/** What a screen reader says for a toast: the message, then its description. */
+function spokenText(toast: ToastState): string {
+  return toast.description === undefined ? toast.message : `${toast.message}. ${toast.description}`;
+}
+
+/**
+ * Reads a toast out once on iOS and Android, through the platform announcer.
+ *
+ * iOS QUEUES it behind whatever VoiceOver is already saying instead of
+ * interrupting, so the focus change that usually follows a save (the next
+ * screen being read) does not cut the confirmation off. Android's announcer has
+ * no queue option. Web is skipped: react-native-web implements the announcer
+ * as a no-op, so there the provider's live region speaks instead.
+ */
+function announce(spoken: string): void {
+  if (Platform.OS === 'web') return;
+  if (Platform.OS === 'ios') {
+    AccessibilityInfo.announceForAccessibilityWithOptions(spoken, { queue: true });
+    return;
+  }
+  AccessibilityInfo.announceForAccessibility(spoken);
 }
 
 export interface ToastProviderProps {
@@ -135,6 +214,19 @@ export function ToastProvider({ children }: ToastProviderProps) {
     <ToastContext.Provider value={api}>
       <View className="flex-1">
         {children}
+        {/*
+          Web only, where the announcer does nothing, so this is what a screen
+          reader hears. ALWAYS mounted, and only its text changes: a live region
+          inserted together with its text is often not read at all. The text is
+          keyed by id, so a replacement with the same words still counts as new.
+          Not rendered on iOS or Android, which announce natively and would
+          otherwise read every toast twice.
+        */}
+        {Platform.OS === 'web' ? (
+          <View style={styles.liveRegion} role="status" aria-live="polite">
+            {toast === null ? null : <Text key={toast.id}>{spokenText(toast)}</Text>}
+          </View>
+        ) : null}
         {/* Keyed by id so a replacement toast replays its entrance. */}
         {toast === null ? null : <ToastView key={toast.id} toast={toast} onDismiss={dismiss} />}
       </View>
@@ -156,13 +248,12 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
   // state rather than a ref.
   const [progress] = useState(() => new Animated.Value(0));
 
-  const spoken =
-    toast.description === undefined ? toast.message : `${toast.message}. ${toast.description}`;
+  const spoken = spokenText(toast);
 
   useEffect(() => {
-    // Announced rather than marked as a live region: the toast is new content
-    // that appears, and an announcement is read once on every platform.
-    AccessibilityInfo.announceForAccessibility(spoken);
+    // Once per toast: this view is keyed by the toast's id, so a replacement is
+    // a fresh mount. iOS and Android only; see `announce`.
+    announce(spoken);
 
     let cancelled = false;
     void AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
@@ -189,17 +280,9 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
   return (
     // Top, not bottom: the bottom of the screen belongs to the tab bar and to
     // every form's submit button, and a toast over either hides the thing the
-    // user is about to tap next.
-    <View
-      style={{
-        position: 'absolute',
-        top: insets.top + 8,
-        left: 0,
-        right: 0,
-        pointerEvents: 'box-none',
-      }}
-      className="px-gutter"
-    >
+    // user is about to tap next. Below the header row rather than on it, for
+    // the same reason: see `TOAST_TOP_OFFSET`.
+    <View style={[styles.overlay, { top: insets.top + TOAST_TOP_OFFSET }]} className="px-gutter">
       <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>
         <Pressable
           onPress={onDismiss}

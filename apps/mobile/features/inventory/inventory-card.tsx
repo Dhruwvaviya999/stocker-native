@@ -2,15 +2,14 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
 import { Image, View } from 'react-native';
 
-import { Badge, Button, Pressable, Text } from '@/components/ui';
-import { GUTTER } from '@/constants/theme';
+import { Badge, IconButton, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { OPERATION_CONFIG } from './operation-config';
 import { StockStateBadge } from './stock-state-badge';
-import { LOCATION_LABEL, type Inventory } from './types';
+import { LOCATION_LABEL, type Inventory, type InventoryProduct } from './types';
 
 /**
  * Fixed thumbnail box, so a row's height never depends on its image.
@@ -21,13 +20,28 @@ import { LOCATION_LABEL, type Inventory } from './types';
  */
 const THUMBNAIL_SIZE = 52;
 const PLACEHOLDER_ICON_SIZE = 20;
-/** Gap between the thumbnail and the text column (`gap-3`). */
-const ROW_GAP = 12;
+
+/**
+ * The variant, for a screen reader: "size 9, Black, BIG".
+ *
+ * A position is one variant at one location, so without it sizes 8, 9 and 10
+ * of one article at the Shop would all announce the same name and offer
+ * identical buttons. Commas, not the visual " · ", which screen readers read
+ * out as punctuation or run together. The same parts as `formatVariantLabel`:
+ * the size type only beside a size or colour, and the SKU when there is
+ * neither.
+ */
+function spokenVariant(product: InventoryProduct): string {
+  const size = product.size?.trim() ?? '';
+  const color = product.color?.trim() ?? '';
+  const parts = [size === '' ? '' : `size ${size}`, color].filter((part) => part !== '');
+  return parts.length === 0 ? product.sku : [...parts, product.sizeType].join(', ');
+}
 
 export interface InventoryCardProps {
   position: Inventory;
   onPress: () => void;
-  /** Supplying either turns on the quick-action strip under the row. */
+  /** Supplying either turns on the quick actions beside the quantity. */
   onStockIn?: () => void;
   onStockOut?: () => void;
 }
@@ -42,6 +56,12 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
     product === null
       ? 'This variant is no longer in the catalog'
       : [product.articleNo, product.sku, attributes].filter((part) => part !== '').join(' · ');
+
+  // What the row and its actions are called out loud: the article and the
+  // variant. A title that already IS the SKU is not followed by it again.
+  const variantName = product === null ? '' : spokenVariant(product);
+  const spokenName =
+    variantName === '' || variantName === title ? title : `${title}, ${variantName}`;
 
   const isOut = position.quantity === 0;
   // Attention is the STORED state, not a comparison done here. See
@@ -58,13 +78,16 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
       accessibilityRole="button"
       accessibilityLabel={
         needsAttention
-          ? `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}, ${position.stockState === 'OUT_OF_STOCK' ? 'out of stock' : 'low stock'}`
-          : `${title}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}`
+          ? `${spokenName}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}, ${position.stockState === 'OUT_OF_STOCK' ? 'out of stock' : 'low stock'}`
+          : `${spokenName}, ${String(position.quantity)} at ${LOCATION_LABEL[position.location]}`
       }
       accessibilityHint="Opens this stock position"
       className={cn(
-        'min-h-touch-min flex-row items-center gap-3 px-gutter py-3',
-        !hasActions && 'border-b border-border',
+        'min-h-touch-min flex-row items-center gap-3 py-3',
+        // Beside the actions, the row gives its right gutter to their column
+        // (this 4px and the column's 8px make the 12px gap before them), and
+        // the divider moves to the line that holds both.
+        hasActions ? 'flex-1 pl-gutter pr-[4px]' : 'border-b border-border px-gutter',
         'active:bg-surface-secondary',
       )}
     >
@@ -131,38 +154,41 @@ function InventoryCardComponent({ position, onPress, onStockIn, onStockOut }: In
   if (!hasActions) return row;
 
   /*
-   * The strip is a SIBLING of the row, not inside it. A button nested in an
+   * The actions are SIBLINGS of the row, not inside it. A button nested in an
    * accessible Pressable is merged into the row's label and cannot be reached
-   * with a screen reader — the row would announce "Nike Air Max, 23 at Shop"
-   * and the two buttons would not exist.
+   * with a screen reader — the row would announce "Nike Air Max, size 9,
+   * Black, BIG, 23 at Shop" and the two buttons would not exist.
    *
-   * Each button names the item in its accessibility label, because a list of
-   * twenty identical "Stock in" buttons is unusable by ear.
+   * Each button names the item and its variant in its accessibility label,
+   * because a list of twenty identical "Stock in" buttons is unusable by ear.
+   *
+   * A + over a −, beside the quantity rather than in a strip under the row:
+   * IconButton's `xs`, a 28px circle with 8px of slop on every edge, so each is
+   * a 44pt touch target. The 16px between them is both slops, so the two touch
+   * areas meet without overlapping, and the column's 8px padding holds the
+   * outer slop, because React Native never extends a touch area past the
+   * parent's bounds. Stacked, the pair needs 88pt, about what the row's three
+   * lines already take, so the actions add almost nothing to its height.
    */
   return (
-    <View className="border-b border-border">
+    <View className="flex-row border-b border-border">
       {row}
-      <View
-        className="flex-row gap-2 pb-3 pr-gutter"
-        style={{ paddingLeft: GUTTER + THUMBNAIL_SIZE + ROW_GAP }}
-      >
+      <View className="justify-center gap-[16px] py-[8px] pl-[8px] pr-gutter">
         {onStockIn === undefined ? null : (
-          <Button
-            label={OPERATION_CONFIG['stock-in'].title}
-            accessibilityLabel={`${OPERATION_CONFIG['stock-in'].title}, ${title} at ${LOCATION_LABEL[position.location]}`}
-            leftIcon="add"
-            variant="secondary"
-            size="sm"
+          <IconButton
+            icon="add"
+            variant="outline"
+            size="xs"
+            accessibilityLabel={`${OPERATION_CONFIG['stock-in'].title}, ${spokenName} at ${LOCATION_LABEL[position.location]}`}
             onPress={onStockIn}
           />
         )}
         {onStockOut === undefined ? null : (
-          <Button
-            label={OPERATION_CONFIG['stock-out'].title}
-            accessibilityLabel={`${OPERATION_CONFIG['stock-out'].title}, ${title} at ${LOCATION_LABEL[position.location]}`}
-            leftIcon="remove"
-            variant="secondary"
-            size="sm"
+          <IconButton
+            icon="remove"
+            variant="outline"
+            size="xs"
+            accessibilityLabel={`${OPERATION_CONFIG['stock-out'].title}, ${spokenName} at ${LOCATION_LABEL[position.location]}`}
             onPress={onStockOut}
           />
         )}

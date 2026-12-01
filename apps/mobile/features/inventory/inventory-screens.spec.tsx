@@ -283,22 +283,24 @@ describe('InventoryScreen', () => {
     expect(await screen.findByText('Nike Air Max')).toBeTruthy();
     expect(screen.getByText('23')).toBeTruthy();
     // 'Shop' also names the filter chip, so assert on the row's own label.
-    expect(
-      screen.getByLabelText('Nike Air Max, 23 at Shop'),
-    ).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop')).toBeTruthy();
   });
 
   it('offers stock in and out on each row, opening the same operation form', async () => {
     signedIn(STAFF);
     await renderWithProviders(<InventoryScreen />);
 
-    await fireEvent.press(await screen.findByLabelText('Stock in, Nike Air Max at Shop'));
+    await fireEvent.press(
+      await screen.findByLabelText('Stock in, Nike Air Max, size 9, Black, BIG at Shop'),
+    );
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/inventory/operation',
       params: { kind: 'stock-in', variantId: 'var-1', location: 'SHOP' },
     });
 
-    await fireEvent.press(screen.getByLabelText('Stock out, Nike Air Max at Shop'));
+    await fireEvent.press(
+      screen.getByLabelText('Stock out, Nike Air Max, size 9, Black, BIG at Shop'),
+    );
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/inventory/operation',
       params: { kind: 'stock-out', variantId: 'var-1', location: 'SHOP' },
@@ -309,7 +311,9 @@ describe('InventoryScreen', () => {
     signedIn(STAFF);
     await renderWithProviders(<InventoryScreen />);
 
-    await fireEvent.press(await screen.findByLabelText('Nike Air Max, 23 at Shop'));
+    await fireEvent.press(
+      await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop'),
+    );
     expect(mockPush).toHaveBeenCalledWith({ pathname: '/inventory/[id]', params: { id: 'inv-shop' } });
   });
 
@@ -320,6 +324,113 @@ describe('InventoryScreen', () => {
 
     expect(screen.queryByLabelText(/^Stock in, /)).toBeNull();
     expect(screen.queryByLabelText(/^Stock out, /)).toBeNull();
+  });
+
+  it.each([
+    ['inventory:stock_in', 'Stock in', 'stock-in', /^Stock out, /],
+    ['inventory:stock_out', 'Stock out', 'stock-out', /^Stock in, /],
+  ] as const)(
+    'offers only the operation %s allows',
+    async (permission, offered, kind, withheld) => {
+      // Each action follows its own permission. A row that showed both as soon
+      // as either was allowed would offer a button that always 403s.
+      signedIn(['inventory:read', permission]);
+      await renderWithProviders(<InventoryScreen />);
+
+      await fireEvent.press(
+        await screen.findByLabelText(`${offered}, Nike Air Max, size 9, Black, BIG at Shop`),
+      );
+      expect(screen.queryByLabelText(withheld)).toBeNull();
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/inventory/operation',
+        params: { kind, variantId: 'var-1', location: 'SHOP' },
+      });
+    },
+  );
+
+  it('offers no actions on a row whose variant has left the catalog', async () => {
+    // Nothing to book stock against. The row still opens the position.
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(page([position({ product: null })]));
+
+    await renderWithProviders(<InventoryScreen />);
+
+    const row = await screen.findByLabelText('Unknown item, 23 at Shop');
+    expect(screen.queryByLabelText(/^Stock in, /)).toBeNull();
+    expect(screen.queryByLabelText(/^Stock out, /)).toBeNull();
+
+    await fireEvent.press(row);
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/[id]',
+      params: { id: 'inv-shop' },
+    });
+  });
+
+  it('names the variant on each row and action, so two sizes of one article never sound alike', async () => {
+    // Positions are per variant. Without the variant, sizes 9 and 10 at the
+    // Shop would read out as the same item with the same two buttons.
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(
+      page([
+        position(),
+        position({
+          id: 'inv-shop-10',
+          quantity: 4,
+          product: { ...PRODUCT, variantId: 'var-2', sku: 'AIR-1024-10-BLACK', size: '10' },
+        }),
+      ]),
+    );
+
+    await renderWithProviders(<InventoryScreen />);
+
+    expect(
+      await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop'),
+    ).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max, size 10, Black, BIG, 4 at Shop')).toBeTruthy();
+
+    const stockOut = screen
+      .getAllByLabelText(/^Stock out, /)
+      .map((button) => button.props.accessibilityLabel as string);
+    expect(stockOut).toEqual([
+      'Stock out, Nike Air Max, size 9, Black, BIG at Shop',
+      'Stock out, Nike Air Max, size 10, Black, BIG at Shop',
+    ]);
+
+    // And each one acts on its own variant.
+    await fireEvent.press(
+      screen.getByLabelText('Stock in, Nike Air Max, size 10, Black, BIG at Shop'),
+    );
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/operation',
+      params: { kind: 'stock-in', variantId: 'var-2', location: 'SHOP' },
+    });
+  });
+
+  it('names a variant with no size or colour by its SKU', async () => {
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(
+      page([
+        position({
+          product: { ...PRODUCT, sku: 'AIR-1024-STD', size: undefined, color: undefined },
+        }),
+      ]),
+    );
+
+    await renderWithProviders(<InventoryScreen />);
+
+    expect(await screen.findByLabelText('Nike Air Max, AIR-1024-STD, 23 at Shop')).toBeTruthy();
+    expect(screen.getByLabelText('Stock in, Nike Air Max, AIR-1024-STD at Shop')).toBeTruthy();
+  });
+
+  it('points an empty inventory at the products, where stock is booked in', async () => {
+    signedIn(STAFF);
+    api.fetchInventory.mockResolvedValue(page([]));
+
+    await renderWithProviders(<InventoryScreen />);
+
+    expect(await screen.findByText('No stock recorded yet')).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: 'Go to products' }));
+    expect(mockPush).toHaveBeenCalledWith('/products');
   });
 
   it('marks a position holding nothing rather than hiding it', async () => {
@@ -339,7 +450,9 @@ describe('InventoryScreen', () => {
 
     // Scoped to the ROW. "Out of stock" is also the label of the filter chip
     // above the list, so an unscoped query matches two elements and throws.
-    const row = await screen.findByLabelText('Nike Air Max, 0 at Shop, out of stock');
+    const row = await screen.findByLabelText(
+      'Nike Air Max, size 9, Black, BIG, 0 at Shop, out of stock',
+    );
     expect(within(row).getByText('Out of stock')).toBeTruthy();
   });
 
@@ -353,7 +466,9 @@ describe('InventoryScreen', () => {
 
     await renderWithProviders(<InventoryScreen />);
 
-    const row = await screen.findByLabelText('Nike Air Max, 8 at Shop, low stock');
+    const row = await screen.findByLabelText(
+      'Nike Air Max, size 9, Black, BIG, 8 at Shop, low stock',
+    );
     expect(within(row).getByText('Low stock')).toBeTruthy();
     expect(within(row).getByText('Min 10')).toBeTruthy();
   });
@@ -367,7 +482,7 @@ describe('InventoryScreen', () => {
 
     await renderWithProviders(<InventoryScreen />);
 
-    const row = await screen.findByLabelText('Nike Air Max, 40 at Shop');
+    const row = await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 40 at Shop');
     expect(within(row).queryByText('Low stock')).toBeNull();
     expect(within(row).queryByText('Out of stock')).toBeNull();
     expect(within(row).queryByText('In stock')).toBeNull();

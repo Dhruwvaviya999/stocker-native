@@ -345,6 +345,16 @@ describe('SalesScreen', () => {
 
     expect(screen.queryByLabelText('New sale')).toBeNull();
   });
+
+  it('offers New sale to someone who may create', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(STAFF);
+    await renderWithProviders(<SalesScreen />);
+    await screen.findByText('SO-2026-000042');
+
+    expect(await screen.findByRole('button', { name: 'New sale' })).toBeTruthy();
+  });
 });
 
 /* ========================================================================= */
@@ -916,6 +926,16 @@ describe('CustomersScreen', () => {
     await screen.findByText('Priya Sharma');
 
     expect(screen.queryByLabelText('New customer')).toBeNull();
+  });
+
+  it('offers New customer to someone who may create', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(STAFF);
+    await renderWithProviders(<CustomersScreen />);
+    await screen.findByText('Priya Sharma');
+
+    expect(await screen.findByRole('button', { name: 'New customer' })).toBeTruthy();
   });
 });
 

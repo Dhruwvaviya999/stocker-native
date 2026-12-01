@@ -24,11 +24,7 @@ export default function NewProductScreen() {
 
   return (
     <Screen scroll padded keyboardAvoiding edges={['top', 'bottom']}>
-      <Header
-        title="New product"
-        subtitle="Add an article to the catalog"
-        onBack={() => router.back()}
-      />
+      <Header title="New product" onBack={() => router.back()} />
 
       <ProductForm
         submitting={createProduct.isPending}

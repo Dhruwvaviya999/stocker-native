@@ -17,9 +17,9 @@ import { renderWithProviders } from '@/test-utils';
  * the decisions it makes are tested through the helpers it is built from.
  */
 describe('Pressable on Android', () => {
-  it('paints the ripple as a 12% state layer of the ink', () => {
+  it('paints the ripple as the M3 10% pressed state layer of the ink', () => {
     expect(rippleConfig('#6B47BB', false)).toEqual({
-      color: '#6B47BB1F',
+      color: '#6B47BB1A',
       borderless: false,
       foreground: false,
     });

@@ -3,8 +3,12 @@
  * WCAG 2.1 contrast guard for the design tokens.
  *
  * Token values are read out of `global.css` rather than duplicated here, so the
- * check can never drift from what the app actually renders. Run with:
- *   npm run check:contrast
+ * check can never drift from what the app actually renders. The two values that
+ * are not tokens are read from their source for the same reason: the opacity of
+ * the destructive button's pressed tint (iOS and web) from
+ * `components/ui/button.tsx`, and the Android ripple's state-layer alpha from
+ * `components/ui/pressable.tsx`. Run with:
+ *   pnpm --filter @stocker/mobile check:contrast
  *
  * Exits 1 on any failing pair. It reports what it measures — if a pair is below
  * threshold the fix belongs in the palette, not in this file.
@@ -16,6 +20,8 @@ import { fileURLToPath } from 'node:url';
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const CSS_PATH = join(SCRIPT_DIR, '..', 'global.css');
+const BUTTON_PATH = join(SCRIPT_DIR, '..', 'components', 'ui', 'button.tsx');
+const PRESSABLE_PATH = join(SCRIPT_DIR, '..', 'components', 'ui', 'pressable.tsx');
 
 /** WCAG 2.1 AA, normal-size text (1.4.3). */
 const AA_TEXT = 4.5;
@@ -76,6 +82,55 @@ function readThemes() {
   return { light, dark: { ...light, ...darkOverrides } };
 }
 
+/**
+ * The opacity of a button's pressed tint, `active:bg-<token>/<opacity>`.
+ *
+ * Tailwind's modifier syntax: `/15` is 15% from the opacity scale; `/[0.12]`
+ * and `/[12%]` are arbitrary values.
+ */
+function readPressedAlpha(token) {
+  // Comments out first, so prose quoting an old value is never read as the class.
+  const source = readFileSync(BUTTON_PATH, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  const pattern = new RegExp(`active:bg-${escapeRegExp(token)}/(\\d+|\\[[^\\]\\s]+\\])`);
+  const match = pattern.exec(source);
+
+  if (match === null) {
+    throw new Error(`No \`active:bg-${token}/<opacity>\` class found in ${BUTTON_PATH}`);
+  }
+
+  const modifier = match[1];
+  const alpha = !modifier.startsWith('[')
+    ? Number(modifier) / 100
+    : modifier.endsWith('%]')
+      ? Number(modifier.slice(1, -2)) / 100
+      : Number(modifier.slice(1, -1));
+
+  if (!Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+    throw new Error(`Unreadable opacity \`/${modifier}\` on \`active:bg-${token}\` in button.tsx`);
+  }
+
+  return alpha;
+}
+
+/**
+ * The Android ripple's state layer, `STATE_LAYER_ALPHA = '<hex byte>'` in
+ * pressable.tsx: `'1A'` is 26/255, about 10%.
+ */
+function readRippleAlpha() {
+  const source = readFileSync(PRESSABLE_PATH, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+  const match = /STATE_LAYER_ALPHA\s*=\s*'([0-9a-f]{2})'/i.exec(source);
+
+  if (match === null) {
+    throw new Error(`No \`STATE_LAYER_ALPHA = '<hex byte>'\` found in ${PRESSABLE_PATH}`);
+  }
+
+  return Number.parseInt(match[1], 16) / 255;
+}
+
 // ------------------------------------------------------------- contrast maths
 
 /** WCAG 2.1 relative luminance, sRGB. */
@@ -97,13 +152,21 @@ function contrastRatio(a, b) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/**
+ * `fg` painted at `alpha` over the opaque `bg`, as the screen composites it:
+ * per sRGB channel, rounded to the 8 bits a pixel actually holds.
+ */
+function composite(fg, bg, alpha) {
+  return fg.map((channel, index) => Math.round(alpha * channel + (1 - alpha) * bg[index]));
+}
+
 // ------------------------------------------------------------------- the plan
 
 const BACKDROPS = ['background', 'surface', 'surface-secondary'];
 const TEXT_TOKENS = ['foreground', 'muted', 'subtle'];
 const ACCENTS = ['primary', 'info', 'success', 'warning', 'destructive'];
 
-function buildChecks() {
+function buildChecks({ destructivePressedAlpha, rippleAlpha }) {
   const checks = [];
 
   for (const bg of BACKDROPS) {
@@ -134,6 +197,40 @@ function buildChecks() {
     });
   }
 
+  // The destructive button, pressed: its red label over a translucent red that
+  // is only as dark as whatever sits behind the button, so both backdrops a
+  // button sits on are checked.
+  for (const over of ['surface', 'background']) {
+    checks.push({
+      group: 'Label on pressed tint (alpha-blended)',
+      fg: 'destructive',
+      bg: 'destructive',
+      alpha: destructivePressedAlpha,
+      over,
+      min: AA_TEXT,
+    });
+  }
+
+  // Pressed on Android: the ripple is drawn in the label's own colour over the
+  // button's fill, so it eats into the label's contrast. The destructive and
+  // the solid primary button are checked. The tonal primary fill (FAB, selected
+  // chips and segments) is not yet: its label is 5.0:1 at rest, so any pressed
+  // layer dips it under 4.5:1 while the ripple lasts, and lifting it needs a
+  // darker label on that fill (a palette decision), not a lighter ripple.
+  for (const [label, fill] of [
+    ['destructive', 'destructive-subtle'],
+    ['primary-foreground', 'primary'],
+  ]) {
+    checks.push({
+      group: 'Label under its Android ripple (alpha-blended)',
+      fg: label,
+      bg: label,
+      alpha: rippleAlpha,
+      over: fill,
+      min: AA_TEXT,
+    });
+  }
+
   checks.push({
     group: 'Control boundary (WCAG 1.4.11)',
     fg: 'border-strong',
@@ -156,17 +253,25 @@ function formatRatio(ratio) {
   return (Math.floor(ratio * 100) / 100).toFixed(2);
 }
 
+/** "muted on surface", or "destructive on destructive/15 over surface" for a blend. */
+function pairLabel(check) {
+  if (check.over === undefined) return `${check.fg} on ${check.bg}`;
+  return `${check.fg} on ${check.bg}/${Number((check.alpha * 100).toFixed(2))} over ${check.over}`;
+}
+
 function evaluate(theme, tokens, checks) {
   return checks.map((check) => {
     const fg = tokens[check.fg];
     const bg = tokens[check.bg];
+    // Null when the pair is not blended; undefined when its backdrop token is missing.
+    const over = check.over === undefined ? null : tokens[check.over];
 
-    if (fg === undefined || bg === undefined) {
-      const missing = fg === undefined ? check.fg : check.bg;
+    if (fg === undefined || bg === undefined || over === undefined) {
+      const missing = fg === undefined ? check.fg : bg === undefined ? check.bg : check.over;
       return { ...check, theme, ratio: null, passed: false, error: `--color-${missing} is not defined` };
     }
 
-    const ratio = contrastRatio(fg, bg);
+    const ratio = contrastRatio(fg, over === null ? bg : composite(bg, over, check.alpha));
     return { ...check, theme, ratio, passed: ratio >= check.min, error: null };
   });
 }
@@ -174,7 +279,7 @@ function evaluate(theme, tokens, checks) {
 function printTheme(theme, results) {
   console.log(bold(`\n${theme.toUpperCase()}`));
 
-  const pairWidth = Math.max(...results.map((r) => `${r.fg} on ${r.bg}`.length));
+  const pairWidth = Math.max(...results.map((r) => pairLabel(r).length));
   let currentGroup = null;
 
   for (const result of results) {
@@ -184,7 +289,7 @@ function printTheme(theme, results) {
     }
 
     const status = result.passed ? paint('32', 'PASS') : paint('31', 'FAIL');
-    const pair = `${result.fg} on ${result.bg}`.padEnd(pairWidth);
+    const pair = pairLabel(result).padEnd(pairWidth);
     const measured =
       result.ratio === null ? '  n/a' : `${formatRatio(result.ratio)}:1`.padStart(7);
     const detail = result.error === null ? dim(`min ${result.min.toFixed(1)}`) : paint('31', result.error);
@@ -195,7 +300,10 @@ function printTheme(theme, results) {
 
 function main() {
   const themes = readThemes();
-  const checks = buildChecks();
+  const checks = buildChecks({
+    destructivePressedAlpha: readPressedAlpha('destructive'),
+    rippleAlpha: readRippleAlpha(),
+  });
 
   console.log(bold(`Contrast audit — ${relative(process.cwd(), CSS_PATH) || CSS_PATH}`));
 
@@ -215,9 +323,15 @@ function main() {
     console.log(paint('1;31', `\n${failures.length} of ${total} pairs fail WCAG 2.1 AA:`));
     for (const failure of failures) {
       const measured = failure.ratio === null ? failure.error : `${formatRatio(failure.ratio)}:1 < ${failure.min.toFixed(1)}`;
-      console.log(`  ${failure.theme}: ${failure.fg} on ${failure.bg} — ${measured}`);
+      console.log(`  ${failure.theme}: ${pairLabel(failure)} — ${measured}`);
     }
-    console.log(dim('\nFix the palette in global.css (and mirror it in constants/colors.ts).'));
+    console.log(
+      dim(
+        '\nFix the palette in global.css (and mirror it in constants/colors.ts), or for a ' +
+          'pressed tint, its opacity in components/ui/button.tsx, or for a ripple, ' +
+          'STATE_LAYER_ALPHA in components/ui/pressable.tsx.',
+      ),
+    );
     process.exit(1);
   }
 

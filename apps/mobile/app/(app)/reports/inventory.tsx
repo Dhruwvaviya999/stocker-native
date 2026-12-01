@@ -338,7 +338,7 @@ export default function InventoryReportScreen() {
               label="Units received against units issued"
               points={trendPoints}
               series={[
-                { key: 'received', label: 'Received', color: colors.primary },
+                { key: 'received', label: 'Received', color: colors.info },
                 { key: 'issued', label: 'Issued', color: colors.borderStrong },
               ]}
               formatValue={formatCount}

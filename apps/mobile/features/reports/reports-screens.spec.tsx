@@ -529,7 +529,7 @@ describe('DashboardScreen', () => {
     signedIn(MANAGER);
     await renderWithProviders(<DashboardScreen />);
 
-    await fireEvent.press(await screen.findByLabelText(/^Products: 1/));
+    await fireEvent.press(await screen.findByLabelText(/^Active products: 1/));
     expect(mockPush).toHaveBeenCalledWith('/products');
 
     // One low, none out: a warning to act on, not a failure.
@@ -557,6 +557,69 @@ describe('DashboardScreen', () => {
     expect(screen.getByLabelText(/^Low stock alerts: —/)).toBeTruthy();
   });
 
+  it('counts out of stock as an alert, and says how many are out', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: { ...INVENTORY_SUMMARY, lowStockPositions: 1, outOfStockPositions: 2 },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByLabelText(/^Low stock alerts: 3/)).toBeTruthy();
+    expect(screen.getByText('2 out of stock')).toBeTruthy();
+    // The detail is spoken too: "3" alone would not say that two are empty.
+    expect(screen.getByLabelText('Low stock alerts: 3, 2 out of stock')).toBeTruthy();
+  });
+
+  it('shows a real zero when min stock is set and nothing is under it', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: {
+          ...INVENTORY_SUMMARY,
+          lowStockPositions: 0,
+          outOfStockPositions: 0,
+          reorderPolicyPositions: 3,
+        },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByLabelText(/^Low stock alerts: 0/)).toBeTruthy();
+    expect(screen.getByText('Nothing running low')).toBeTruthy();
+  });
+
+  it('puts products and low stock ahead of the sales figures', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+    await screen.findByLabelText(/^Sales:/);
+
+    // Tree order is the order a screen reader walks, and the order on screen.
+    const buttons = screen.getAllByRole('button');
+    const indexOf = (name: RegExp): number => buttons.indexOf(screen.getByRole('button', { name }));
+
+    const products = indexOf(/^Active products:/);
+    const lowStock = indexOf(/^Low stock alerts:/);
+    const sales = indexOf(/^Sales:/);
+
+    expect(products).toBeGreaterThanOrEqual(0);
+    expect(lowStock).toBeGreaterThanOrEqual(0);
+    expect(products).toBeLessThan(sales);
+    expect(lowStock).toBeLessThan(sales);
+  });
+
+  it('reads a card in full: the figure, its detail, then the comparison', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(
+      await screen.findByLabelText('Sales: ₹6K, 3 fulfilled, No previous-period baseline'),
+    ).toBeTruthy();
+  });
+
   it('omits the products card when the caller may not see the catalog figures', async () => {
     signedIn(STAFF);
     api.fetchDashboard.mockResolvedValue(
@@ -566,7 +629,7 @@ describe('DashboardScreen', () => {
     await renderWithProviders(<DashboardScreen />);
     await screen.findByLabelText(/^Low stock alerts:/);
 
-    expect(screen.queryByLabelText(/^Products:/)).toBeNull();
+    expect(screen.queryByLabelText(/^Active products:/)).toBeNull();
   });
 });
 

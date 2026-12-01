@@ -4,6 +4,13 @@
  * Everything here has a matching NativeWind class, so screens should normally
  * use classes (`p-4`, `rounded-lg`, `text-body`). These constants exist for
  * layout maths and for native props that take numbers.
+ *
+ * The spacing match is exact only on web. Tailwind's spacing scale is rem-based,
+ * and NativeWind inlines rem as 14px on iOS and Android (16px on web), so on a
+ * phone every rem class is 14/16 of its web size: `p-4` is 14, not `spacing.lg`,
+ * and `gap-2` is 7. Radius, type and the px aliases (`p-gutter`, `h-touch-min`)
+ * are px, so they match everywhere. Where a class must line up with one of these
+ * numbers, use a px value (`gap-[8px]`).
  */
 
 /** 4pt base grid. Never hardcode a margin/padding outside this scale. */

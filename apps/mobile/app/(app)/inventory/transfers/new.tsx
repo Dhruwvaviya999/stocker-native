@@ -33,12 +33,7 @@ export default function NewTransferScreen() {
 
   return (
     <Screen scroll keyboardAvoiding edges={['top', 'bottom']}>
-      <Header
-        title="New transfer"
-        subtitle="Several items, one transfer number"
-        onBack={goBack}
-        className="px-gutter"
-      />
+      <Header title="New transfer" onBack={goBack} className="px-gutter" />
       <TransferBatchForm
         onDone={(result) => {
           if (result.transfer === undefined || result.transfer === null) {

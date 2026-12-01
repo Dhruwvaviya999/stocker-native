@@ -37,8 +37,10 @@ export interface OperationConfig {
   icon: IoniconName;
   direction: OperationDirection;
   /**
-   * Button tone. Semantic, not decorative: green adds, red removes, blue moves,
-   * amber overwrites a recorded figure with a human's word.
+   * Confirm-button variant. `primary`, the app's action colour, for the
+   * operations that add, move or return stock; `destructive` for the one that
+   * removes it; `secondary` for the adjustment, which overwrites a recorded
+   * figure with a human's word.
    */
   tone: NonNullable<ButtonProps['variant']>;
   /** Which permission the server will check. Shown in the "not allowed" copy. */

@@ -43,11 +43,11 @@ function TransferRowComponent({ entry, hideProduct = false }: TransferRowProps) 
     <View className="flex-row items-start gap-3 border-b border-border px-gutter py-3">
       <View className="mt-0.5">
         {/*
-          Neutral, not green or red. A transfer changes no total — colouring it
-          as a gain or a loss would be the screen taking a side about an
-          operation that took none.
+          Neutral `info`, not green or red. A transfer changes no total —
+          colouring it as a gain or a loss would be the screen taking a side
+          about an operation that took none.
         */}
-        <Ionicons name="swap-horizontal" size={ICON_SIZE} color={colors.primary} />
+        <Ionicons name="swap-horizontal" size={ICON_SIZE} color={colors.info} />
       </View>
 
       <View className="flex-1 gap-0.5">
@@ -55,7 +55,7 @@ function TransferRowComponent({ entry, hideProduct = false }: TransferRowProps) 
           <Text variant="body" weight="semibold" numberOfLines={1} className="flex-1">
             Transfer
           </Text>
-          <Text variant="body" weight="semibold" tone="primary">
+          <Text variant="body" weight="semibold" tone="info">
             {quantity}
           </Text>
         </View>

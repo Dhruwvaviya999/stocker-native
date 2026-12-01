@@ -43,14 +43,14 @@
      Every colour here is a Material 3 tone, from HCT tonal palettes
      (@material/material-color-utilities). Accents use tone 40 in light and 80
      in dark, solid-fill ink 100 / 20, `-pressed` is the M3 pressed state layer
-     (12% of the ink over the fill). Hues: primary 300 (violet), info 248,
+     (10% of the ink over the fill). Hues: primary 300 (violet), info 248,
      success 150, warning 70, destructive 25 (the M3 error palette). Neutrals
      are hue 300 at chroma 3. `-subtle` fills use a softer chroma (22, primary
      32) than M3 containers so a list of status badges stays calm. */
   --color-primary: 107 71 187;
   --color-primary-foreground: 255 255 255;
   --color-primary-subtle: 233 221 255;
-  --color-primary-pressed: 125 93 195;
+  --color-primary-pressed: 122 89 194;
 
   /* Info — a neutral, live state (an order placed, a sale confirmed, a
      location). Azure, kept well clear of the violet brand so a live state is
@@ -71,7 +71,7 @@
   --color-destructive: 186 26 26;
   --color-destructive-foreground: 255 255 255;
   --color-destructive-subtle: 255 229 226;
-  --color-destructive-pressed: 194 53 53;
+  --color-destructive-pressed: 193 49 49;
 }
 
 .dark:root {
@@ -93,7 +93,7 @@
   --color-primary: 208 188 255;
   --color-primary-foreground: 59 9 139;
   --color-primary-subtle: 77 63 111;
-  --color-primary-pressed: 190 167 241;
+  --color-primary-pressed: 193 170 243;
 
   --color-info: 150 204 255;
   --color-info-foreground: 0 51 83;
@@ -110,5 +110,5 @@
   --color-destructive: 255 180 171;
   --color-destructive-foreground: 105 0 5;
   --color-destructive-subtle: 85 47 43;
-  --color-destructive-pressed: 237 158 151;
+  --color-destructive-pressed: 240 162 154;
 }

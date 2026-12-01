@@ -358,6 +358,16 @@ describe('SuppliersScreen', () => {
 
     expect(screen.queryByLabelText('New supplier')).toBeNull();
   });
+
+  it('offers New supplier to a manager', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(MANAGER);
+    await renderWithProviders(<SuppliersScreen />);
+    await screen.findByText('ABC Footwear');
+
+    expect(await screen.findByRole('button', { name: 'New supplier' })).toBeTruthy();
+  });
 });
 
 describe('SupplierDetailScreen', () => {
@@ -509,6 +519,16 @@ describe('PurchasesScreen', () => {
     await screen.findByText('PO-2026-000124');
 
     expect(screen.queryByLabelText('New order')).toBeNull();
+  });
+
+  it('offers New order to a manager', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(MANAGER);
+    await renderWithProviders(<PurchasesScreen />);
+    await screen.findByText('PO-2026-000124');
+
+    expect(await screen.findByRole('button', { name: 'New order' })).toBeTruthy();
   });
 });
 

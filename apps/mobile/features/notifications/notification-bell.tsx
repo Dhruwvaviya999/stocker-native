@@ -75,7 +75,12 @@ export function NotificationBell({ onPress }: NotificationBellProps) {
             importantForAccessibility="no"
             className="absolute -right-2 -top-1.5 min-w-[18px] items-center justify-center rounded-full bg-destructive px-1"
           >
-            <Text variant="caption" weight="bold" className="text-[10px] leading-[14px] text-white">
+            <Text
+              variant="caption"
+              weight="bold"
+              tone="onDestructive"
+              className="text-[10px] leading-[14px]"
+            >
               {formatBadgeCount(count)}
             </Text>
           </View>
