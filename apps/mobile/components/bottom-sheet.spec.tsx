@@ -4,8 +4,8 @@
  * The sheet's gestures and springs are native and mocked away.
  */
 
-import { screen } from '@testing-library/react-native';
-import { StyleSheet, type ViewStyle } from 'react-native';
+import { act, screen } from '@testing-library/react-native';
+import { BackHandler, StyleSheet, type ViewStyle } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
@@ -53,6 +53,71 @@ describe('BottomSheet', () => {
     );
 
     expect(notchColor(await screen.findByText('Min'))).toBe(lightColors.surface);
+  });
+});
+
+describe('BottomSheet as a modal', () => {
+  it('closes on the Android back button, before the screen behind it does', async () => {
+    type BackListener = Parameters<typeof BackHandler.addEventListener>[1];
+    let onBack: BackListener | undefined;
+    const addListener = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, handler) => {
+        onBack = handler;
+        return { remove: jest.fn() };
+      });
+    const onClose = jest.fn();
+
+    try {
+      await renderWithProviders(
+        <BottomSheet visible onClose={onClose}>
+          <Text>Status</Text>
+        </BottomSheet>,
+      );
+
+      let handled: boolean | null | undefined;
+      await act(async () => {
+        handled = onBack?.({} as Parameters<BackListener>[0]);
+      });
+
+      expect(handled).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    } finally {
+      addListener.mockRestore();
+    }
+  });
+
+  it('hides the screens below from screen readers while it is open', async () => {
+    function App({ open }: { open: boolean }) {
+      return (
+        <>
+          <Text>Products</Text>
+          <BottomSheet visible={open} onClose={jest.fn()}>
+            <Text>Status</Text>
+          </BottomSheet>
+        </>
+      );
+    }
+
+    /** The nearest ancestor that sets whether its subtree is reachable. */
+    function a11yLayer(label: Element) {
+      let node: Element | null = label;
+      while (node !== null && node.props.importantForAccessibility === undefined) {
+        node = node.parent;
+      }
+      return node?.props.importantForAccessibility as string | undefined;
+    }
+
+    const view = await renderWithProviders(<App open={false} />);
+    expect(a11yLayer(screen.getByText('Products'))).toBe('auto');
+
+    await view.rerender(<App open />);
+    expect(a11yLayer(screen.getByText('Products', { includeHiddenElements: true }))).toBe(
+      'no-hide-descendants',
+    );
+
+    await view.rerender(<App open={false} />);
+    expect(a11yLayer(screen.getByText('Products'))).toBe('auto');
   });
 });
 

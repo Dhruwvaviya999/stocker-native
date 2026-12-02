@@ -111,6 +111,9 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
+        // With the app shrunk above the keyboard (`KeyboardRoom`), the bar
+        // would ride up on top of it; it steps aside while typing instead.
+        tabBarHideOnKeyboard: true,
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         // M3: a surface with no divider and no shadow.

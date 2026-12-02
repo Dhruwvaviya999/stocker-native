@@ -85,34 +85,12 @@ jest.mock(
 
 /**
  * The bottom sheet's gestures and springs are native. Its own mock renders the
- * sheet's content in place, so a test opens a sheet and reads what is in it;
- * the native modal that hosts it still gates on `visible`.
+ * sheet's content in place; ours draws a modal sheet beside the app, as the
+ * real one is through its portal, and reports a close once it happens.
  *
- * The library's mock makes `close()` a no-op, so a sheet would never report
- * that it has gone and would stay on screen. Here closing reports at once, as
- * the real sheet does when its closing animation ends.
+ * @see bottom-sheet-mock.tsx for why each of those matters.
  */
-jest.mock('@gorhom/bottom-sheet', () => {
-  const mock = require('@gorhom/bottom-sheet/mock');
-
-  class BottomSheet extends mock.default {
-    close(): void {
-      this.props.onClose?.();
-    }
-
-    forceClose(): void {
-      this.props.onClose?.();
-    }
-  }
-
-  return {
-    // The mock is CommonJS; without this flag Babel's interop would hand the
-    // whole module object to `import BottomSheet from ...`.
-    __esModule: true,
-    ...mock,
-    default: BottomSheet,
-  };
-});
+jest.mock('@gorhom/bottom-sheet', () => require('./bottom-sheet-mock'));
 
 /*
  * ============ REDUCE MOTION IS ON IN TESTS ============

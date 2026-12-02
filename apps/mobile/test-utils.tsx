@@ -20,6 +20,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 // The module, not the `@/components/feedback` barrel: every spec imports this
 // file, and the barrel would load the network layer behind the offline banner.
 import { ToastProvider } from '@/components/feedback/toast';
+import { OverlayHost } from '@/components/overlay/overlay-host';
 import { ThemeProvider } from '@/lib/theme';
 
 /**
@@ -68,7 +69,13 @@ export async function renderWithProviders(
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
-            {withToast ? <ToastProvider>{children}</ToastProvider> : children}
+            {withToast ? (
+              <ToastProvider>
+                <OverlayHost>{children}</OverlayHost>
+              </ToastProvider>
+            ) : (
+              <OverlayHost>{children}</OverlayHost>
+            )}
           </ThemeProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

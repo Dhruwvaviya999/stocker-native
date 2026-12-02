@@ -443,7 +443,9 @@ function quantityOf(label: string): unknown {
 
 /** How many item lines the sale currently has. */
 function lineCount(): number {
-  return screen.queryAllByLabelText(/^Quantity for /).length;
+  // Hidden included: while a sheet is open, the sale behind it is out of a
+  // screen reader's reach, and its lines are still the ones being counted.
+  return screen.queryAllByLabelText(/^Quantity for /, { includeHiddenElements: true }).length;
 }
 
 /* ========================================================================= */

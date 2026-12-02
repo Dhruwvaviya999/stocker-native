@@ -1,5 +1,6 @@
-import BottomSheetCore, {
+import {
   BottomSheetBackdrop,
+  BottomSheetModal,
   BottomSheetScrollView,
   BottomSheetTextInput,
   useBottomSheetInternal,
@@ -9,19 +10,21 @@ import { cssInterop } from 'nativewind';
 import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  Modal as RNModal,
+  Platform,
   TextInput as RNTextInput,
   useWindowDimensions,
   View,
   type TextInputProps,
 } from 'react-native';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { SurfaceProvider, Text } from '@/components/ui';
 import { radius, spacing } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+
+import { useKeyboardHeight } from './keyboard';
+import { useModalLayer } from './overlay-host';
 
 // The sheet's own text input is a gesture-handler wrapper, which NativeWind does
 // not know about. Registering it keeps `className` working on it.
@@ -86,96 +89,87 @@ function Backdrop(props: BottomSheetBackdropProps) {
  * scrim, the Android back button and the parent setting `visible` to false all
  * close it with the same animation.
  *
- * Hosted in a native `Modal` so it is modal to screen readers, sits above every
- * screen and toast, owns the back button, and resizes with the keyboard on
- * Android. Gestures inside a native modal need their own root on Android, hence
- * the `GestureHandlerRootView`.
+ * With the keyboard up it sits on top of the keyboard and shrinks to fit the
+ * space left, scrolling the field being typed in into view. Drawn by
+ * `OverlayHost`, so it covers every screen and the tab bar.
  */
 export function BottomSheet({ visible, onClose, title, children }: BottomSheetProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const sheet = useRef<BottomSheetCore>(null);
+  // Android: `KeyboardRoom` shrinks the sheet's container to the space above
+  // the keyboard, so the sheet's tallest size shrinks with it. iOS: the sheet
+  // rises with the keyboard by itself (`keyboardBehavior`).
+  const keyboardHeight = useKeyboardHeight();
+  const keyboard = Platform.OS === 'android' ? keyboardHeight : 0;
+  const sheet = useRef<BottomSheetModal>(null);
 
-  // The modal stays mounted while the sheet animates out, whoever closed it.
+  // The sheet stays mounted while it animates out, whoever closed it.
   const [mounted, setMounted] = useState(visible);
   if (visible && !mounted) setMounted(true);
 
   const visibleRef = useRef(visible);
-  const wasVisible = useRef(visible);
   useLayoutEffect(() => {
     visibleRef.current = visible;
   }, [visible]);
 
   useEffect(() => {
     if (!mounted) return;
-    if (visible && !wasVisible.current) {
-      // Reopened while still animating out.
-      sheet.current?.expand();
-    } else if (!visible) {
-      sheet.current?.close();
-    }
-    wasVisible.current = visible;
+    if (visible) sheet.current?.present();
+    else sheet.current?.dismiss();
   }, [visible, mounted]);
 
-  const handleClosed = (): void => {
+  useModalLayer(visible, () => sheet.current?.dismiss());
+
+  const handleDismissed = (): void => {
     setMounted(false);
     // Dragged, tapped or backed out: the parent still believes it is open.
     if (visibleRef.current) onClose();
   };
 
+  if (!mounted) return null;
+
   return (
-    <RNModal
-      visible={mounted}
-      transparent
-      animationType="none"
-      statusBarTranslucent
-      // The Android back button animates the sheet out; the close is reported
-      // once it has gone.
-      onRequestClose={() => sheet.current?.close()}
+    <BottomSheetModal
+      ref={sheet}
+      index={0}
+      enableDynamicSizing
+      maxDynamicContentSize={windowHeight - insets.top - TOP_CLEARANCE - keyboard}
+      enablePanDownToClose
+      onDismiss={handleDismissed}
+      backdropComponent={Backdrop}
+      handleComponent={Handle}
+      backgroundStyle={{
+        backgroundColor: colors.surface,
+        borderTopLeftRadius: radius.xl,
+        borderTopRightRadius: radius.xl,
+      }}
+      // iOS: the sheet rises with the keyboard by itself. Android: `adjustResize`
+      // tells it the container resizes instead (`KeyboardRoom`), so it
+      // re-measures and sits on top of the keyboard rather than moving twice.
+      keyboardBehavior="interactive"
+      keyboardBlurBehavior="restore"
+      android_keyboardInputMode="adjustResize"
     >
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <BottomSheetCore
-          ref={sheet}
-          index={0}
-          enableDynamicSizing
-          maxDynamicContentSize={windowHeight - insets.top - TOP_CLEARANCE}
-          enablePanDownToClose
-          animateOnMount
-          onClose={handleClosed}
-          backdropComponent={Backdrop}
-          handleComponent={Handle}
-          backgroundStyle={{
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: radius.xl,
-            borderTopRightRadius: radius.xl,
-          }}
-          // The sheet rises with the keyboard on iOS; on Android the modal's
-          // window resizes instead, so the sheet must not also move.
-          keyboardBehavior="interactive"
-          keyboardBlurBehavior="restore"
-          android_keyboardInputMode="adjustResize"
-        >
-          <BottomSheetScrollView
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            // Keeps the last line of content clear of the home indicator.
-            contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}
-          >
-            <SurfaceProvider value="surface">
-              <View accessibilityViewIsModal>
-                {title ? (
-                  <Text variant="heading" className="px-gutter-lg">
-                    {title}
-                  </Text>
-                ) : null}
-                <View className={cn('px-gutter-lg', title && 'pt-3')}>{children}</View>
-              </View>
-            </SurfaceProvider>
-          </BottomSheetScrollView>
-        </BottomSheetCore>
-      </GestureHandlerRootView>
-    </RNModal>
+      <BottomSheetScrollView
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+        // Keeps the last line of content clear of the home indicator (and, with
+        // the keyboard up on Android, of the keyboard's lower edge).
+        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}
+      >
+        <SurfaceProvider value="surface">
+          <View accessibilityViewIsModal>
+            {title ? (
+              <Text variant="heading" className="px-gutter-lg">
+                {title}
+              </Text>
+            ) : null}
+            <View className={cn('px-gutter-lg', title && 'pt-3')}>{children}</View>
+          </View>
+        </SurfaceProvider>
+      </BottomSheetScrollView>
+    </BottomSheetModal>
   );
 }
 
