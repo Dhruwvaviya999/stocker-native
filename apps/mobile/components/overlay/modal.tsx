@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Platform,
   Modal as RNModal,
   ScrollView,
   StyleSheet,
@@ -15,7 +16,7 @@ import { IconButton, Pressable, SurfaceProvider, Text } from '@/components/ui';
 import { duration, GUTTER } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 
-import { useKeyboardOverlap } from './keyboard';
+import { useKeyboardHeight } from './keyboard';
 import { useModalLayer, useOverlayHost } from './overlay-host';
 
 /** The tallest a dialog grows, as a share of the window, with the keyboard down. */
@@ -33,9 +34,10 @@ export interface ModalProps {
 /**
  * Centred dialog. Foundation only — no imperative API, no stacking manager.
  *
- * Drawn by `OverlayHost`, in the app's own window, so it knows when the
- * keyboard is up: it then centres itself in the space above the keyboard and
- * scrolls inside, keeping the field being typed in in view. The Android back
+ * Drawn by `OverlayHost`, in the app's own window, so it shares the room the
+ * app makes for the keyboard (`KeyboardRoom`): it centres itself in the space
+ * above the keyboard and scrolls inside, keeping the field being typed in in
+ * view. The Android back
  * button (Escape on web) closes it, and the screens below are hidden from
  * screen readers while it is open. Outside a host (a component rendered on its
  * own) it falls back to a native modal.
@@ -111,7 +113,7 @@ function DialogLayer({
 }: DialogLayerProps) {
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const keyboard = useKeyboardOverlap();
+  const keyboardHeight = useKeyboardHeight();
   const [opacity] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
@@ -136,7 +138,9 @@ function DialogLayer({
   }, [opacity]);
 
   // The space the dialog centres in: between the status bar and the keyboard
-  // (or the bottom inset), less a gutter at either end.
+  // (or the bottom inset), less a gutter at either end. On Android the app has
+  // already shrunk to the space above the keyboard (`KeyboardRoom`).
+  const keyboard = Platform.OS === 'ios' ? keyboardHeight : 0;
   const bottom = Math.max(insets.bottom, keyboard);
   const maxHeight = Math.min(
     windowHeight * MAX_HEIGHT_RATIO,

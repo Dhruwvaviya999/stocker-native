@@ -4,14 +4,11 @@
  * The sheet's gestures and springs are native and mocked away.
  */
 
-import { act, renderHook, screen } from '@testing-library/react-native';
-import type { ReactNode } from 'react';
-import { BackHandler, Keyboard, Platform, StyleSheet, type ViewStyle } from 'react-native';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { act, screen } from '@testing-library/react-native';
+import { BackHandler, StyleSheet, type ViewStyle } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { useKeyboardOverlap } from '@/components/overlay/keyboard';
 import { Card, Text } from '@/components/ui';
 import { lightColors } from '@/constants/colors';
 import { renderWithProviders } from '@/test-utils';
@@ -121,73 +118,6 @@ describe('BottomSheet as a modal', () => {
 
     await view.rerender(<App open={false} />);
     expect(a11yLayer(screen.getByText('Products'))).toBe('auto');
-  });
-});
-
-describe('useKeyboardOverlap', () => {
-  const METRICS = {
-    frame: { x: 0, y: 0, width: 412, height: 915 },
-    insets: { top: 32, right: 0, bottom: 24, left: 0 },
-  };
-
-  function wrapper({ children }: { children: ReactNode }) {
-    return <SafeAreaProvider initialMetrics={METRICS}>{children}</SafeAreaProvider>;
-  }
-
-  it('on Android, is the keyboard plus the navigation bar it sits on, and 0 once it is down', async () => {
-    const platform = jest.replaceProperty(Platform, 'OS', 'android');
-    const listeners = new Map<string, (event: unknown) => void>();
-    const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
-      event: string,
-      listener: (event: unknown) => void,
-    ) => {
-      listeners.set(event, listener);
-      return { remove: jest.fn() };
-    }) as unknown as typeof Keyboard.addListener);
-
-    try {
-      const { result } = await renderHook(() => useKeyboardOverlap(), { wrapper });
-      expect(result.current).toBe(0);
-
-      // React Native reports the keyboard's height above the navigation bar.
-      await act(async () =>
-        listeners.get('keyboardDidShow')?.({ endCoordinates: { height: 300 } }),
-      );
-      expect(result.current).toBe(300 + METRICS.insets.bottom);
-
-      await act(async () => listeners.get('keyboardDidHide')?.({}));
-      expect(result.current).toBe(0);
-    } finally {
-      addListener.mockRestore();
-      platform.restore();
-    }
-  });
-
-  it('on iOS, is the height iOS reports, which already includes the home indicator', async () => {
-    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
-    const listeners = new Map<string, (event: unknown) => void>();
-    const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
-      event: string,
-      listener: (event: unknown) => void,
-    ) => {
-      listeners.set(event, listener);
-      return { remove: jest.fn() };
-    }) as unknown as typeof Keyboard.addListener);
-
-    try {
-      const { result } = await renderHook(() => useKeyboardOverlap(), { wrapper });
-
-      await act(async () =>
-        listeners.get('keyboardWillShow')?.({ endCoordinates: { height: 336 } }),
-      );
-      expect(result.current).toBe(336);
-
-      await act(async () => listeners.get('keyboardWillHide')?.({}));
-      expect(result.current).toBe(0);
-    } finally {
-      addListener.mockRestore();
-      platform.restore();
-    }
   });
 });
 

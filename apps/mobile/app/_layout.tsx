@@ -8,7 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ErrorBoundary, OfflineBannerHost, ToastProvider } from '@/components/feedback';
-import { OverlayHost } from '@/components/overlay';
+import { KeyboardRoom, OverlayHost } from '@/components/overlay';
 import { useAuthBootstrap, useSessionRevalidation } from '@/features/auth';
 import { markBoot } from '@/lib/boot-timing';
 import { NetworkStatusProvider } from '@/lib/network';
@@ -76,6 +76,9 @@ function RootNavigator() {
  *   ErrorBoundary            the last line: a crash above this point is a white
  *                            screen, so nothing that can throw goes above it.
  *   ThemeProvider            palette for everything below.
+ *   KeyboardRoom             Android: shrinks everything below to the space
+ *                            above the keyboard, the resize that edge to edge
+ *                            took away. Above the overlays so they shrink too.
  *   OfflineBannerHost        claims the top inset when offline, so it must sit
  *                            above the screens that would otherwise claim it.
  *   ToastProvider            above the navigator so a confirmation survives the
@@ -106,13 +109,15 @@ export default function RootLayout() {
                 a crash in the navigator itself.
               */}
               <ErrorBoundary label="the app">
-                <OfflineBannerHost>
-                  <ToastProvider>
-                    <OverlayHost>
-                      <RootNavigator />
-                    </OverlayHost>
-                  </ToastProvider>
-                </OfflineBannerHost>
+                <KeyboardRoom>
+                  <OfflineBannerHost>
+                    <ToastProvider>
+                      <OverlayHost>
+                        <RootNavigator />
+                      </OverlayHost>
+                    </ToastProvider>
+                  </OfflineBannerHost>
+                </KeyboardRoom>
               </ErrorBoundary>
             </ThemeProvider>
           </QueryClientProvider>

@@ -444,9 +444,12 @@ to false all close it with the same animation. Built on `@gorhom/bottom-sheet`.
 Sheets and dialogs are drawn by `OverlayHost` at the root, in the app's own
 window, not in a native modal: Android reports the keyboard only for the app's
 window, so a field in a modal window of its own ended up under the keyboard.
-With the keyboard up, a sheet sits on top of it and shrinks to the space left
-(on iOS it rises by itself, through `SheetTextInput`), and a dialog centres in
-the space above it; either scrolls the field being typed in into view. While
+On Android, `KeyboardRoom` at the root shrinks the whole app to the space above
+the keyboard, the resize edge to edge took away: screens, sheets and dialogs all
+fit above it, and a scroll view brings the field being typed in into view. The
+tab bar steps aside while typing. On iOS screens avoid the keyboard themselves
+(`Screen`), a sheet rises with it (`SheetTextInput`), and a dialog centres above
+it. While
 one is open the screens below are hidden from screen readers, and the Android
 back button (Escape on web) closes it.
 

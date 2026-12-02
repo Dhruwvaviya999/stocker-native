@@ -23,7 +23,7 @@ import { radius, spacing } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
-import { useKeyboardOverlap } from './keyboard';
+import { useKeyboardHeight } from './keyboard';
 import { useModalLayer } from './overlay-host';
 
 // The sheet's own text input is a gesture-handler wrapper, which NativeWind does
@@ -97,9 +97,11 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  // iOS: the sheet rises with the keyboard by itself (`keyboardBehavior`).
-  const overlap = useKeyboardOverlap();
-  const keyboard = Platform.OS === 'android' ? overlap : 0;
+  // Android: `KeyboardRoom` shrinks the sheet's container to the space above
+  // the keyboard, so the sheet's tallest size shrinks with it. iOS: the sheet
+  // rises with the keyboard by itself (`keyboardBehavior`).
+  const keyboardHeight = useKeyboardHeight();
+  const keyboard = Platform.OS === 'android' ? keyboardHeight : 0;
   const sheet = useRef<BottomSheetModal>(null);
 
   // The sheet stays mounted while it animates out, whoever closed it.
@@ -133,8 +135,6 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
       index={0}
       enableDynamicSizing
       maxDynamicContentSize={windowHeight - insets.top - TOP_CLEARANCE - keyboard}
-      // Lifts the sheet's floor to the top of the keyboard on Android.
-      bottomInset={keyboard}
       enablePanDownToClose
       onDismiss={handleDismissed}
       backdropComponent={Backdrop}
@@ -145,7 +145,8 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
         borderTopRightRadius: radius.xl,
       }}
       // iOS: the sheet rises with the keyboard by itself. Android: `adjustResize`
-      // tells it not to, because `bottomInset` above already makes the room.
+      // tells it the container resizes instead (`KeyboardRoom`), so it
+      // re-measures and sits on top of the keyboard rather than moving twice.
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore"
       android_keyboardInputMode="adjustResize"
@@ -153,9 +154,9 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
       <BottomSheetScrollView
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
-        // Keeps the last line of content clear of the home indicator, which
-        // the keyboard covers while it is up.
-        contentContainerStyle={{ paddingBottom: (keyboard > 0 ? 0 : insets.bottom) + spacing.xl }}
+        // Keeps the last line of content clear of the home indicator (and, with
+        // the keyboard up on Android, of the keyboard's lower edge).
+        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xl }}
       >
         <SurfaceProvider value="surface">
           <View accessibilityViewIsModal>

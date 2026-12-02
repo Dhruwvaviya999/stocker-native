@@ -99,8 +99,9 @@ describe('Modal', () => {
     expect(screen.getByText('Categories')).toBeOnTheScreen();
   });
 
-  it('centres itself above the keyboard on Android, and drops back once it is down', async () => {
-    const platform = jest.replaceProperty(Platform, 'OS', 'android');
+  it('centres itself above the keyboard on iOS, and drops back once it is down', async () => {
+    // On Android the whole app shrinks above the keyboard instead (`KeyboardRoom`).
+    const platform = jest.replaceProperty(Platform, 'OS', 'ios');
     const listeners = new Map<string, (event: unknown) => void>();
     const addListener = jest.spyOn(Keyboard, 'addListener').mockImplementation(((
       event: string,
@@ -120,11 +121,11 @@ describe('Modal', () => {
       expect(styleAbove(body, 'paddingBottom')).toBe(0);
 
       await act(async () =>
-        listeners.get('keyboardDidShow')?.({ endCoordinates: { height: 300 } }),
+        listeners.get('keyboardWillShow')?.({ endCoordinates: { height: 336 } }),
       );
-      expect(styleAbove(screen.getByText('Name'), 'paddingBottom')).toBe(300);
+      expect(styleAbove(screen.getByText('Name'), 'paddingBottom')).toBe(336);
 
-      await act(async () => listeners.get('keyboardDidHide')?.({}));
+      await act(async () => listeners.get('keyboardWillHide')?.({}));
       expect(styleAbove(screen.getByText('Name'), 'paddingBottom')).toBe(0);
     } finally {
       addListener.mockRestore();

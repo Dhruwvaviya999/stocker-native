@@ -37,7 +37,8 @@ export interface OverlayHostProps {
  *
  * NOT a native `Modal`: Android reports the keyboard only for the app's own
  * window, so a sheet or dialog in a modal window of its own never learned the
- * keyboard was up, and the field being typed in sat under it.
+ * keyboard was up, and the field being typed in sat under it. In the app's
+ * window they shrink with it (`KeyboardRoom`).
  *
  * While one is open the screens below leave the accessibility tree, which is
  * what a native modal did for free. Dialogs draw above sheets.
