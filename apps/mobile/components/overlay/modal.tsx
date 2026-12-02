@@ -62,7 +62,7 @@ export function Modal({
           <SurfaceProvider value="surface">
             {title ? (
               <View className="flex-row items-center justify-between gap-3 px-gutter-lg pb-3 pt-gutter-lg">
-                <Text variant="heading" className="flex-1">
+                <Text variant="title" className="flex-1">
                   {title}
                 </Text>
                 <IconButton
@@ -86,9 +86,8 @@ export function Modal({
               </View>
             </ScrollView>
 
-            {footer ? (
-              <View className="border-t border-border px-gutter-lg py-4">{footer}</View>
-            ) : null}
+            {/* M3 dialog: actions sit under the content with no divider. */}
+            {footer ? <View className="px-gutter-lg pb-gutter-lg pt-2">{footer}</View> : null}
           </SurfaceProvider>
         </View>
       </View>

@@ -1,6 +1,7 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Redirect, Tabs } from 'expo-router';
-import { Platform, StyleSheet, View, type ColorValue } from 'react-native';
+import { useWindowDimensions, View, type ColorValue } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import type { IoniconName } from '@/components/ui';
 import { typography } from '@/constants/theme';
@@ -8,22 +9,27 @@ import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useActiveCompanyId } from '@/store/company-store';
 
-const TAB_ICON_SIZE = 22;
-
-/**
- * The active-tab pill's size, in dp.
- *
- * Numbers rather than `h-7 w-12` because the tab's icon slot is given the same
- * width (`tabBarIconStyle` below), and the two have to agree exactly. They are
- * what those classes rendered at, so the bar looks as it did: 1rem is 16px on
- * the web, and NativeWind inlines it as 14px on iOS and Android.
+/*
+ * Material 3 navigation bar: 80dp tall, 24dp icons, and a 64 x 32 active
+ * indicator pill. Six destinations on a 360dp phone leave each one 60dp, so
+ * the pill narrows to fit its slot there and is the full 64 wherever it fits.
  */
-const PILL = Platform.OS === 'web' ? { width: 48, height: 28 } : { width: 42, height: 24.5 };
+const TAB_ICON_SIZE = 24;
+const BAR_HEIGHT = 80;
+const BAR_PADDING_TOP = 12;
+const BAR_PADDING_BOTTOM = 12;
+const PILL_HEIGHT = 32;
+const PILL_MAX_WIDTH = 64;
+/** Destinations on the bar (the component gallery has no tab). */
+const VISIBLE_TABS = 6;
+/** Air between neighbouring pills on the narrowest phones. */
+const PILL_GAP = 4;
 
 interface TabIconProps {
   name: IoniconName;
   focused: boolean;
   color: ColorValue;
+  width: number;
 }
 
 /**
@@ -35,10 +41,10 @@ interface TabIconProps {
  * (about 1.29:1 in light mode, 1.76:1 in dark), so it must never become the
  * only cue.
  */
-function TabIcon({ name, focused, color }: TabIconProps) {
+function TabIcon({ name, focused, color, width }: TabIconProps) {
   return (
     <View
-      style={PILL}
+      style={{ width, height: PILL_HEIGHT }}
       className={cn('items-center justify-center rounded-full', focused && 'bg-primary-subtle')}
     >
       <Ionicons name={name} size={TAB_ICON_SIZE} color={color} />
@@ -65,9 +71,25 @@ export default function TabsLayout() {
   // The tab bar is a native surface, so it takes raw colour values rather than
   // classes — this is the sanctioned escape hatch from the semantic classes.
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const pillWidth = Math.min(PILL_MAX_WIDTH, Math.floor(windowWidth / VISIBLE_TABS) - PILL_GAP);
 
   if (activeCompanyId === null) {
     return <Redirect href="/select-company" />;
+  }
+
+  function icon(filled: IoniconName, outline: IoniconName) {
+    return function renderTabIcon({ color, focused }: { color: ColorValue; focused: boolean }) {
+      return (
+        <TabIcon
+          name={focused ? filled : outline}
+          focused={focused}
+          color={color}
+          width={pillWidth}
+        />
+      );
+    };
   }
 
   return (
@@ -75,77 +97,62 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.subtle,
+        tabBarInactiveTintColor: colors.muted,
+        // M3: a surface with no divider and no shadow.
         tabBarStyle: {
           backgroundColor: colors.surface,
-          borderTopColor: colors.border,
-          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopWidth: 0,
           elevation: 0,
+          height: BAR_HEIGHT + insets.bottom,
+          paddingTop: BAR_PADDING_TOP,
+          paddingBottom: BAR_PADDING_BOTTOM + insets.bottom,
         },
+        tabBarItemStyle: { padding: 0 },
         tabBarLabelStyle: {
           fontSize: typography.labelMd.fontSize,
+          lineHeight: typography.labelMd.lineHeight,
           fontWeight: typography.labelMd.fontWeight,
+          marginTop: 4,
         },
-        // The navigator's icon slot is 31dp wide (23 in the compact bar iOS uses
-        // on a phone in landscape), narrower than the pill. Where the label sits
-        // beside the icon (wide screens such as desktop web, and phones in
-        // landscape) the pill ran under its first letters; at the pill's width
-        // the label starts clear of it. With the label below the icon the slot
-        // is centred, so that bar is unchanged.
-        tabBarIconStyle: { width: PILL.width },
+        // The navigator's icon slot is narrower than the pill. Given the pill's
+        // size, a label beside the icon (wide screens, phones in landscape)
+        // starts clear of it, and one below it is centred under it.
+        tabBarIconStyle: { width: pillWidth, height: PILL_HEIGHT },
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Overview',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'home' : 'home-outline'} focused={focused} color={color} />
-          ),
+          tabBarIcon: icon('home', 'home-outline'),
         }}
       />
       <Tabs.Screen
         name="products"
         options={{
           title: 'Products',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'cube' : 'cube-outline'} focused={focused} color={color} />
-          ),
+          tabBarIcon: icon('cube', 'cube-outline'),
         }}
       />
       <Tabs.Screen
         name="inventory"
         options={{
           title: 'Inventory',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon
-              name={focused ? 'file-tray-full' : 'file-tray-full-outline'}
-              focused={focused}
-              color={color}
-            />
-          ),
+          tabBarIcon: icon('file-tray-full', 'file-tray-full-outline'),
         }}
       />
       <Tabs.Screen
         name="purchases"
         options={{
           title: 'Purchases',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon
-              name={focused ? 'receipt' : 'receipt-outline'}
-              focused={focused}
-              color={color}
-            />
-          ),
+          tabBarIcon: icon('receipt', 'receipt-outline'),
         }}
       />
       <Tabs.Screen
         name="sales"
         options={{
           title: 'Sales',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon name={focused ? 'cart' : 'cart-outline'} focused={focused} color={color} />
-          ),
+          tabBarIcon: icon('cart', 'cart-outline'),
         }}
       />
       {/*
@@ -159,13 +166,7 @@ export default function TabsLayout() {
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, focused }) => (
-            <TabIcon
-              name={focused ? 'settings' : 'settings-outline'}
-              focused={focused}
-              color={color}
-            />
-          ),
+          tabBarIcon: icon('settings', 'settings-outline'),
         }}
       />
     </Tabs>

@@ -29,8 +29,12 @@ import {
   Fab,
   FAB_CLEARANCE,
   IconButton,
+  Pressable,
+  RadioMark,
   SegmentedButtons,
+  Switch,
   Text,
+  ToggleRow,
 } from '@/components/ui';
 import { INITIAL_NETWORK_STATUS } from '@/lib/network';
 import { emailSchema, nonNegativeInt, requiredString, z, zodResolver } from '@/lib/validation';
@@ -194,6 +198,9 @@ export default function DesignSystemScreen() {
   const [status, setStatus] = useState<(typeof STATUS_DEMO)[number]['value']>('active');
   const [direction, setDirection] = useState<(typeof DIRECTION_DEMO)[number]['value']>(0);
   const [sort, setSort] = useState<(typeof SORT_DEMO)[number]['value']>('subtotal');
+  const [alerts, setAlerts] = useState(true);
+  const [lowStock, setLowStock] = useState(false);
+  const [radioPick, setRadioPick] = useState('Shop');
   const [rangeStart, setRangeStart] = useState<Date | null>(null);
   const [rangeEnd, setRangeEnd] = useState<Date | null>(null);
 
@@ -403,7 +410,10 @@ export default function DesignSystemScreen() {
             </Card>
           </Section>
 
-          <Section title="Date range" description="The custom period of a report: tap the first day, then the last.">
+          <Section
+            title="Date range"
+            description="The custom period of a report: tap the first day, then the last."
+          >
             <Card variant="outlined" padding="lg">
               <DateRangeCalendar
                 start={rangeStart}
@@ -585,6 +595,38 @@ export default function DesignSystemScreen() {
                 value={sort}
                 onChange={setSort}
               />
+            </Card>
+          </Section>
+
+          <Section title="Switches and radios">
+            <Card variant="outlined" padding="lg" className="gap-2">
+              <GroupLabel>Switch</GroupLabel>
+              <ToggleRow label="Push notifications" value={alerts} onValueChange={setAlerts} />
+              <ToggleRow
+                label="Low stock"
+                value={lowStock}
+                onValueChange={setLowStock}
+                disabled={!alerts}
+              />
+              <Row>
+                <Switch value={alerts} onValueChange={setAlerts} accessibilityLabel="Bare switch" />
+              </Row>
+
+              <Divider />
+
+              <GroupLabel>Radio list</GroupLabel>
+              {['Shop', 'Godown'].map((place) => (
+                <Pressable
+                  key={place}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: radioPick === place }}
+                  onPress={() => setRadioPick(place)}
+                  className="min-h-touch-min flex-row items-center gap-4 rounded-md px-2 active:bg-surface-secondary"
+                >
+                  <RadioMark selected={radioPick === place} />
+                  <Text variant="body">{place}</Text>
+                </Pressable>
+              ))}
             </Card>
           </Section>
 
@@ -838,9 +880,7 @@ export default function DesignSystemScreen() {
               </Card>
 
               <Card variant="outlined" padding="lg">
-                <OfflineEmptyState
-                  onRetry={() => setLastAction('Offline empty state retry')}
-                />
+                <OfflineEmptyState onRetry={() => setLastAction('Offline empty state retry')} />
               </Card>
             </View>
           </Section>
@@ -874,9 +914,9 @@ export default function DesignSystemScreen() {
               button at the bottom of a scrolling screen is where a thumb lands.
             */}
             <Text variant="caption" tone="subtle">
-              Used for cancelling a sale or an order, removing a member, and deactivating a
-              product, supplier or customer. Not for ordinary saves — a dialog on every action
-              teaches people to dismiss dialogs.
+              Used for cancelling a sale or an order, removing a member, and deactivating a product,
+              supplier or customer. Not for ordinary saves — a dialog on every action teaches people
+              to dismiss dialogs.
             </Text>
           </Section>
         </View>

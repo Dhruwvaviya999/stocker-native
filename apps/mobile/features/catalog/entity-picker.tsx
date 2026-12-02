@@ -5,15 +5,13 @@ import { View } from 'react-native';
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
 import { Field, FIELD_ICON_SIZE, FieldFrame, SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Pressable, Text } from '@/components/ui';
+import { Pressable, RadioMark, Text } from '@/components/ui';
 import { typography } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 import { useBrands, useCategories } from './use-catalog';
-
-const CHECK_ICON_SIZE = 20;
 
 export type EntityKind = 'category' | 'brand';
 
@@ -160,15 +158,12 @@ export function EntityPicker({
                       'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
                       'active:bg-surface-secondary',
                       index > 0 && 'border-t border-border',
-                      selected && 'bg-primary/5',
                     )}
                   >
-                    <Text variant="body" weight={selected ? 'semibold' : 'regular'}>
+                    <RadioMark selected={selected} />
+                    <Text variant="body" weight="regular" className="flex-1">
                       {option.name}
                     </Text>
-                    {selected ? (
-                      <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-                    ) : null}
                   </Pressable>
                 );
               })}

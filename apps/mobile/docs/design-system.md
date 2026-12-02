@@ -281,6 +281,32 @@ shown in colour alone.
 
 ---
 
+## Switches and radios
+
+Both are the M3 controls, drawn by us, never the platform's own (Android's
+native `Switch` is the M2 thumb-on-a-line).
+
+- **`ToggleRow`** — a setting that is on or off: a label and the M3 switch
+  (52 x 32 track, the handle grows from 16 to 24 with a check when on). The
+  whole row is the `switch`, so the label is a target and a screen reader
+  reads it once. `Switch` is the bare control for a row we do not own.
+- **`RadioMark`** — the 20px radio of a one-of-N list in a sheet (theme, role,
+  sort, a picker's options). It leads the row; the row is the `radio`. The
+  selected row is not tinted or bolded, the filled dot says it.
+
+---
+
+## App bars and search
+
+- **Top app bar** (`Header`): no divider. Space, not a hairline, separates it
+  from the content, so a search bar under it never meets a line.
+- **Navigation bar** (the tabs): 80dp, 24px icons, a 32px tall active pill,
+  64 wide where it fits and narrower on a 360dp phone with six tabs. No divider.
+- **Search bar** (`SearchInput`): the 56px M3 pill on `surface-secondary`, with
+  a 24px leading search icon and a clear button once there is text.
+
+---
+
 ## Floating action button
 
 A list screen's one create action (New product, New order, New sale, New
@@ -402,7 +428,8 @@ being read does not cut it off), and a polite live region on web.
 
 ## Overlays
 
-- **`Modal`** — a centred dialog for a focused task with its own footer actions.
+- **`Modal`** — the M3 dialog: 28px corners, a Title Large heading, actions
+  under the content with no divider.
 - **`BottomSheet`** — pickers, filters and editors. The M3 modal bottom sheet.
 - **`ConfirmDialog`** — stands between a tap and something not easily undone.
 

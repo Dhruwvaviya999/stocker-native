@@ -1,28 +1,22 @@
-import { Switch, View } from 'react-native';
+import { useState } from 'react';
+import { View } from 'react-native';
 
 import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
 
+import { Pressable } from './pressable';
+import { SwitchTrack } from './switch';
 import { Text } from './text';
 
 /**
- * A labelled on/off row.
+ * A labelled on/off row with a Material 3 switch.
  *
- * ============ WHY THE NATIVE `Switch` ============
- * Because a switch is one of the few controls every platform already has a
- * correct, accessible, familiar implementation of. A hand-rolled pressable
- * would need to reproduce the platform's toggle semantics, its focus ring, its
- * reduced-motion behaviour and its screen-reader announcement ("switch, on") —
- * and would get at least one of them subtly wrong.
- *
- * The whole ROW is the target rather than just the switch: a 32-pixel toggle is
- * an awkward thing to hit on a phone, and the label beside it is the obvious
- * place to aim for.
- * ================================================
+ * The whole ROW is the control, not just the switch: it carries the switch role
+ * and its checked state, so a screen reader reads "Low stock, switch, on" once,
+ * and the label is as good a place to tap as the 52px track beside it.
  */
 export interface ToggleRowProps {
   label: string;
-  /** One line under the label. Say what turning it OFF means, not what it is. */
+  /** One short line under the label, only when the label alone is ambiguous. */
   description?: string;
   value: boolean;
   onValueChange: (value: boolean) => void;
@@ -38,17 +32,21 @@ export function ToggleRow({
   disabled = false,
   className,
 }: ToggleRowProps) {
-  const colors = useThemeColors();
+  const [pressed, setPressed] = useState(false);
 
   return (
-    <View
-      className={cn(
-        'min-h-touch-min flex-row items-center justify-between gap-4 py-2',
-        disabled && 'opacity-50',
-        className,
-      )}
+    <Pressable
+      onPress={() => onValueChange(!value)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      disabled={disabled}
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityHint={description}
+      accessibilityState={{ checked: value, disabled }}
+      className={cn('min-h-touch-min flex-row items-center justify-between gap-4 py-2', className)}
     >
-      <View className="flex-1 gap-0.5">
+      <View className={cn('flex-1 gap-0.5', disabled && 'opacity-40')}>
         <Text variant="body" weight="medium">
           {label}
         </Text>
@@ -59,15 +57,7 @@ export function ToggleRow({
         )}
       </View>
 
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        accessibilityLabel={label}
-        accessibilityHint={description}
-        trackColor={{ false: colors.border, true: colors.primary }}
-        thumbColor={colors.surface}
-      />
-    </View>
+      <SwitchTrack value={value} pressed={pressed} disabled={disabled} />
+    </Pressable>
   );
 }

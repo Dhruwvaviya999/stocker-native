@@ -115,7 +115,7 @@ export function ConfirmDialog({
         </View>
 
         <View className="flex-1 gap-2">
-          <Text variant="heading" accessibilityRole="header">
+          <Text variant="title" accessibilityRole="header">
             {title}
           </Text>
           <Text variant="body" tone="muted">

@@ -4,7 +4,7 @@ import { View } from 'react-native';
 
 import { EmptyState } from '@/components/feedback';
 import { Screen } from '@/components/layout';
-import { Avatar, Badge, Button, Card, Pressable, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Pressable, RadioMark, Text } from '@/components/ui';
 import { useLogout } from '@/features/auth';
 import {
   COMPANY_ROLE_LABEL,
@@ -16,7 +16,6 @@ import { useThemeColors } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompanyId, useCompanies } from '@/store/company-store';
 
-const CHECK_ICON_SIZE = 20;
 const ERROR_ICON_SIZE = 18;
 
 interface CompanyRowProps {
@@ -32,8 +31,6 @@ interface CompanyRowProps {
  * workplace is scanning names, and a row puts more of them on screen at once.
  */
 function CompanyRow({ membership, selected, disabled, divided, onPress }: CompanyRowProps) {
-  const colors = useThemeColors();
-
   return (
     <Pressable
       onPress={onPress}
@@ -49,6 +46,8 @@ function CompanyRow({ membership, selected, disabled, divided, onPress }: Compan
         disabled && 'opacity-60',
       )}
     >
+      <RadioMark selected={selected} />
+
       <Avatar name={membership.company.name} size="md" />
 
       <View className="flex-1 gap-0.5">
@@ -61,10 +60,6 @@ function CompanyRow({ membership, selected, disabled, divided, onPress }: Compan
       </View>
 
       <Badge label={COMPANY_ROLE_LABEL[membership.role]} tone="neutral" />
-
-      {selected ? (
-        <Ionicons name="checkmark-circle" size={CHECK_ICON_SIZE} color={colors.primary} />
-      ) : null}
     </Pressable>
   );
 }

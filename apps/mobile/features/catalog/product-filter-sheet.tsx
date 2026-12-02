@@ -1,12 +1,10 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Button, Pressable, Text } from '@/components/ui';
+import { Button, Pressable, RadioMark, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
 
 import { EntityPicker } from './entity-picker';
 import { SizeTypeChips } from './size-type-chips';
@@ -18,8 +16,6 @@ import {
   type ProductFilters,
   type ProductSort,
 } from './types';
-
-const CHECK_ICON_SIZE = 20;
 
 type StatusOption = 'any' | 'active' | 'inactive';
 
@@ -47,8 +43,6 @@ interface ChoiceRowProps {
 }
 
 function ChoiceRow({ label, selected, divided, onPress }: ChoiceRowProps) {
-  const colors = useThemeColors();
-
   return (
     <Pressable
       onPress={onPress}
@@ -59,13 +53,12 @@ function ChoiceRow({ label, selected, divided, onPress }: ChoiceRowProps) {
         'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
         'active:bg-surface-secondary',
         divided && 'border-t border-border',
-        selected && 'bg-primary/5',
       )}
     >
-      <Text variant="body" weight={selected ? 'semibold' : 'regular'}>
+      <RadioMark selected={selected} />
+      <Text variant="body" weight="regular" className="flex-1">
         {label}
       </Text>
-      {selected ? <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} /> : null}
     </Pressable>
   );
 }

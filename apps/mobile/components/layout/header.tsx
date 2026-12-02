@@ -28,8 +28,9 @@ export function Header({ title, subtitle, onBack, right, large = false, classNam
     <View
       className={cn(
         'min-h-touch-min flex-row items-center gap-3',
-        // Large headers float on the page; compact ones need a separating hairline.
-        large ? 'pb-4 pt-2' : 'border-b border-border py-3',
+        // M3 top app bar: no divider. Spacing, not a hairline, separates it
+        // from what follows, so a search bar below never touches a line.
+        large ? 'pb-4 pt-2' : 'py-3',
         className,
       )}
     >

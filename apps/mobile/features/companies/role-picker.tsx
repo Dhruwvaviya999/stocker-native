@@ -1,9 +1,7 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { View } from 'react-native';
 
-import { Pressable, Text } from '@/components/ui';
+import { Pressable, RadioMark, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
 
 import {
   ASSIGNABLE_COMPANY_ROLES,
@@ -11,8 +9,6 @@ import {
   COMPANY_ROLE_LABEL,
   type CompanyRole,
 } from './types';
-
-const CHECK_ICON_SIZE = 20;
 
 export interface RolePickerProps {
   value: CompanyRole;
@@ -32,8 +28,6 @@ export interface RolePickerProps {
  * here even if this component is reused elsewhere.
  */
 export function RolePicker({ value, onChange, disabled = false, label = 'Role' }: RolePickerProps) {
-  const colors = useThemeColors();
-
   return (
     <View className="w-full gap-1.5">
       <Text variant="label" tone="muted" weight="medium">
@@ -60,22 +54,18 @@ export function RolePicker({ value, onChange, disabled = false, label = 'Role' }
                 'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
                 'active:bg-surface-secondary',
                 index > 0 && 'border-t border-border',
-                selected && 'bg-primary/5',
                 disabled && 'opacity-60',
               )}
             >
+              <RadioMark selected={selected} />
               <View className="flex-1 gap-0.5">
-                <Text variant="body" weight={selected ? 'semibold' : 'medium'}>
+                <Text variant="body" weight="medium">
                   {COMPANY_ROLE_LABEL[role]}
                 </Text>
                 <Text variant="caption" tone="subtle">
                   {COMPANY_ROLE_DESCRIPTION[role]}
                 </Text>
               </View>
-
-              {selected ? (
-                <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-              ) : null}
             </Pressable>
           );
         })}

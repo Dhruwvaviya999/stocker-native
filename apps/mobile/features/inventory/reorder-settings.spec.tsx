@@ -217,7 +217,7 @@ describe('reorder settings on a stock position', () => {
 
     await renderWithProviders(<InventoryDetailScreen />);
     const toggle = await screen.findByLabelText('Alerts for this item');
-    await fireEvent(toggle, 'valueChange', false);
+    await fireEvent.press(toggle);
 
     await waitFor(() => {
       // ONLY the flag. The thresholds are untouched, which is what "mute"

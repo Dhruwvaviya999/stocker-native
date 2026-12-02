@@ -289,14 +289,14 @@ describe('NotificationSettingsScreen', () => {
     await renderWithProviders(<NotificationSettingsScreen />);
 
     const master = await screen.findByLabelText('Push notifications');
-    expect(master.props.value).toBe(true);
+    expect(master).toBeChecked();
   });
 
   it('sends only the switch that changed', async () => {
     await renderWithProviders(<NotificationSettingsScreen />);
 
     const low = await screen.findByLabelText('Low stock');
-    await fireEvent(low, 'valueChange', false);
+    await fireEvent.press(low);
 
     await waitFor(() => {
       // ONLY that key. Sending the whole object back would overwrite a change
@@ -315,7 +315,7 @@ describe('NotificationSettingsScreen', () => {
     // Still present: hiding them would lose settings a person had chosen and
     // make the master switch look as though it deleted something.
     const low = await screen.findByLabelText('Low stock');
-    expect(low.props.disabled).toBe(true);
+    expect(low).toBeDisabled();
   });
 
   it('says plainly that alerts still arrive without push', async () => {

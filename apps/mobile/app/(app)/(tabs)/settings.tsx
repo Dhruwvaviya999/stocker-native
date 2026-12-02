@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { Header, Screen } from '@/components/layout';
-import { Avatar, Badge, Button, Card, Pressable, Text } from '@/components/ui';
+import { Avatar, Badge, Button, Card, Pressable, RadioMark, Text } from '@/components/ui';
 import { useLogout, type AuthUser } from '@/features/auth';
 import { COMPANY_ROLE_LABEL, type CompanyMembership } from '@/features/companies';
 import { cn } from '@/lib/cn';
@@ -59,8 +59,6 @@ interface ThemeOptionRowProps {
 }
 
 function ThemeOptionRow({ label, description, selected, divided, onPress }: ThemeOptionRowProps) {
-  const colors = useThemeColors();
-
   return (
     <Pressable
       onPress={onPress}
@@ -74,6 +72,7 @@ function ThemeOptionRow({ label, description, selected, divided, onPress }: Them
         divided && 'border-t border-border',
       )}
     >
+      <RadioMark selected={selected} />
       <View className="flex-1 gap-0.5">
         <Text variant="body" weight="medium">
           {label}
@@ -84,7 +83,6 @@ function ThemeOptionRow({ label, description, selected, divided, onPress }: Them
           </Text>
         )}
       </View>
-      {selected ? <Ionicons name="checkmark" size={20} color={colors.primary} /> : null}
     </Pressable>
   );
 }

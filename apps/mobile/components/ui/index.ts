@@ -32,6 +32,12 @@ export type {
   SegmentedOption,
 } from './segmented-buttons';
 
+export { Switch, SwitchTrack } from './switch';
+export type { SwitchProps, SwitchTrackProps } from './switch';
+
+export { RadioMark } from './radio-mark';
+export type { RadioMarkProps } from './radio-mark';
+
 export { ToggleRow } from './toggle-row';
 export type { ToggleRowProps } from './toggle-row';
 
