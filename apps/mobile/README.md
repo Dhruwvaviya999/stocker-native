@@ -107,7 +107,7 @@ components/   Shared, presentational, feature-agnostic UI. Split by role:
                            and useToast, OfflineBanner, OfflineBannerHost,
                            OfflineEmptyState, StaleNotice, RefreshNotice,
                            UnknownResultNotice
-                overlay/   Modal, BottomSheet, ConfirmDialog
+                overlay/   Modal, BottomSheet, ConfirmDialog, OverlayHost
               Each folder has a barrel `index.ts` re-exporting its components and
               their prop types. Nothing here may know about a domain entity.
 

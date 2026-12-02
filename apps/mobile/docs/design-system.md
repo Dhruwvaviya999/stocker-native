@@ -439,10 +439,16 @@ flick or drag it down to dismiss, and the scrim fades with it. It sizes itself
 to its content, up to just below the status bar, then scrolls inside, so its
 children never scroll on their own (no `ScrollView` or `FlatList` in a sheet).
 A tap on the scrim, the Android back button and the parent setting `visible`
-to false all close it with the same animation. It is hosted in a native modal,
-so it is modal to screen readers and resizes with the keyboard on Android; on
-iOS it rises above the keyboard, because `TextInput` inside a sheet renders the
-sheet's own input (`SheetTextInput`). Built on `@gorhom/bottom-sheet`.
+to false all close it with the same animation. Built on `@gorhom/bottom-sheet`.
+
+Sheets and dialogs are drawn by `OverlayHost` at the root, in the app's own
+window, not in a native modal: Android reports the keyboard only for the app's
+window, so a field in a modal window of its own ended up under the keyboard.
+With the keyboard up, a sheet sits on top of it and shrinks to the space left
+(on iOS it rises by itself, through `SheetTextInput`), and a dialog centres in
+the space above it; either scrolls the field being typed in into view. While
+one is open the screens below are hidden from screen readers, and the Android
+back button (Escape on web) closes it.
 
 `ConfirmDialog` requires a `description`, not just a title: "Are you sure?"
 moves a decision without informing it. The backdrop does not dismiss it — a

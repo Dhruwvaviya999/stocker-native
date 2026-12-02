@@ -8,6 +8,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ErrorBoundary, OfflineBannerHost, ToastProvider } from '@/components/feedback';
+import { OverlayHost } from '@/components/overlay';
 import { useAuthBootstrap, useSessionRevalidation } from '@/features/auth';
 import { markBoot } from '@/lib/boot-timing';
 import { NetworkStatusProvider } from '@/lib/network';
@@ -80,6 +81,9 @@ function RootNavigator() {
  *   ToastProvider            above the navigator so a confirmation survives the
  *                            navigation that usually follows it; below the
  *                            banner so a toast never covers it.
+ *   OverlayHost              where every bottom sheet and dialog is drawn, over
+ *                            all the screens and the tab bar; inside the toast
+ *                            provider so a toast still shows above them.
  */
 export default function RootLayout() {
   // Created inside the component (not at module scope) so Fast Refresh cannot
@@ -104,7 +108,9 @@ export default function RootLayout() {
               <ErrorBoundary label="the app">
                 <OfflineBannerHost>
                   <ToastProvider>
-                    <RootNavigator />
+                    <OverlayHost>
+                      <RootNavigator />
+                    </OverlayHost>
                   </ToastProvider>
                 </OfflineBannerHost>
               </ErrorBoundary>
