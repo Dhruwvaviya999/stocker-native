@@ -8,6 +8,12 @@
     "scheme": "stocker",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d071b425-faa7-492e-8954-40afa1fd5205"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.stocker.app"
@@ -64,7 +70,11 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {}
-    }
+      "router": {},
+      "eas": {
+        "projectId": "d071b425-faa7-492e-8954-40afa1fd5205"
+      }
+    },
+    "owner": "dhruwvaviya"
   }
 }

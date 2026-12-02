@@ -70,8 +70,21 @@ pnpm dlx eas-cli@latest build --platform android --profile preview
 
 - **API**: push to `main`. Render redeploys when anything under `apps/api`
   (or the lockfile) changed.
-- **App**: run the build command again and send the new link. Installing over
-  the old app keeps the user signed in. The version code goes up by itself.
+- **App, JavaScript changes** (screens, logic, styles: almost everything): push
+  to `main`. The `Mobile update` workflow (`.github/workflows/eas-update.yml`)
+  type-checks, runs the tests and publishes an EAS Update to the `preview`
+  channel. Every installed APK downloads it in the background and runs it the
+  next time the app is opened. Nothing to install.
+- **App, native changes** (a new native package, `app.json` plugins or
+  permissions, the icon or splash, an Expo SDK upgrade): build a new APK with
+  the command above and send the new link. Installing over the old app keeps
+  the user signed in. The runtime fingerprint stops a JavaScript update from
+  reaching an APK it does not fit.
+
+The workflow needs an Expo access token (expo.dev → Account settings →
+Access tokens) saved in GitHub as the `EXPO_TOKEN` secret of the environment
+named in the workflow. Only APKs built with `expo-updates` (from this setup
+on) receive updates; an older APK has to be replaced once.
 
 ## Free plan notes
 

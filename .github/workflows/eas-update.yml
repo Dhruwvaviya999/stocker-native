@@ -1,0 +1,66 @@
+name: Mobile update
+
+# Sends the app's new JavaScript to every installed APK (EAS Update) when the
+# mobile app changes on main. Phones download it in the background and run it
+# the next time the app is opened.
+#
+# Native changes (a new native package, app.json plugins or permissions, the
+# icon, an Expo SDK upgrade) cannot travel this way and need a new APK. The
+# fingerprint runtime version (app.json) keeps an update from ever reaching a
+# build it does not fit; that build simply keeps its last compatible update.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/mobile/**'
+      - 'pnpm-lock.yaml'
+  workflow_dispatch:
+
+# One publish at a time, in push order.
+concurrency:
+  group: eas-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    # The GitHub environment that holds the EXPO_TOKEN secret.
+    environment: 'main - stocker-api'
+    steps:
+      - uses: actions/checkout@v4
+
+      # Reads the pnpm version from package.json's packageManager.
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          packager: npm
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Install the app's dependencies
+        run: pnpm install --frozen-lockfile --filter "@stocker/mobile..."
+
+      # Nothing reaches the phones unless it type-checks and its tests pass.
+      - name: Typecheck
+        run: pnpm --filter @stocker/mobile typecheck
+
+      - name: Test
+        run: pnpm --filter @stocker/mobile test --ci
+
+      - name: Publish the update
+        working-directory: apps/mobile
+        env:
+          # Baked into the JavaScript at bundle time, as in the APK (eas.json).
+          EXPO_PUBLIC_API_URL: https://stocker-api-91bb.onrender.com
+          EXPO_PUBLIC_API_TIMEOUT: '60000'
+          # Through the environment, never pasted into the script: a commit
+          # message is text anyone with push access controls.
+          MESSAGE: ${{ github.event.head_commit.message || 'Manual update' }}
+        run: eas update --channel preview --message "$MESSAGE" --non-interactive
