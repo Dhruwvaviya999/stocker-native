@@ -26,6 +26,8 @@ module.exports = {
         border: semantic('border'),
         'border-strong': semantic('border-strong'),
         scrim: semantic('scrim'),
+        'inverse-surface': semantic('inverse-surface'),
+        'inverse-foreground': semantic('inverse-foreground'),
         primary: {
           DEFAULT: semantic('primary'),
           foreground: semantic('primary-foreground'),

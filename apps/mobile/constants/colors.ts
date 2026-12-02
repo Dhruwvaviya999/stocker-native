@@ -21,6 +21,8 @@ export type ColorToken =
   | 'border'
   | 'borderStrong'
   | 'scrim'
+  | 'inverseSurface'
+  | 'inverseForeground'
   | 'primary'
   | 'primaryForeground'
   | 'primarySubtle'
@@ -56,6 +58,10 @@ export const lightColors: ColorPalette = {
 
   // Overlay scrim — dark in both themes, always used with an opacity modifier.
   scrim: '#141315',
+
+  // Inverse surface — the snackbar: dark here, light in the dark theme.
+  inverseSurface: '#322F35',
+  inverseForeground: '#F5EFF7',
 
   primary: '#6B47BB',
   primaryForeground: '#FFFFFF',
@@ -94,6 +100,9 @@ export const darkColors: ColorPalette = {
   borderStrong: '#938F96',
 
   scrim: '#000000',
+
+  inverseSurface: '#E6E1E4',
+  inverseForeground: '#322F35',
 
   primary: '#D0BCFF',
   primaryForeground: '#3B098B',

@@ -1,8 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Redirect, Tabs } from 'expo-router';
+import { Redirect, Tabs, useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { useWindowDimensions, View, type ColorValue } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useSetSnackbarOffset } from '@/components/feedback';
 import type { IoniconName } from '@/components/ui';
 import { typography } from '@/constants/theme';
 import { cn } from '@/lib/cn';
@@ -74,6 +76,19 @@ export default function TabsLayout() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const pillWidth = Math.min(PILL_MAX_WIDTH, Math.floor(windowWidth / VISIBLE_TABS) - PILL_GAP);
+
+  // M3 puts a snackbar above the navigation bar, not over it: lift it by the
+  // bar's height while the tabs are on screen, and drop it again once a
+  // pushed screen covers them.
+  const setSnackbarOffset = useSetSnackbarOffset();
+  useFocusEffect(
+    useCallback(() => {
+      setSnackbarOffset(BAR_HEIGHT);
+      return () => {
+        setSnackbarOffset(0);
+      };
+    }, [setSnackbarOffset]),
+  );
 
   if (activeCompanyId === null) {
     return <Redirect href="/select-company" />;

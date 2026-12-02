@@ -15,7 +15,7 @@ preview, where the surface behind it is neither theme (see
 
 | Group | Tokens |
 | --- | --- |
-| Surfaces | `background`, `surface`, `surface-secondary` |
+| Surfaces | `background`, `surface`, `surface-secondary`, and `inverse-surface` with its `inverse-foreground` ink (the snackbar) |
 | Ink | `foreground`, `muted`, `subtle` |
 | Lines | `border`, `border-strong` |
 | Overlay | `scrim` |
@@ -151,7 +151,7 @@ counterpart uses, so shape tells you what a thing is before you read it.
 
 | Token | Value | M3 name | Used on |
 | --- | --- | --- | --- |
-| `xs` | 4 | extra small | text fields and pickers, toasts, skeleton text bars |
+| `xs` | 4 | extra small | text fields and pickers, the snackbar, skeleton text bars |
 | `sm` | 8 | small | chips (filters and option choices), thumbnails |
 | `md` | 12 | medium | cards, notices, bordered list boxes, picker rows, product images |
 | `lg` | 16 | large | the floating action button |
@@ -171,7 +171,7 @@ or not.
 ## Elevation
 
 Used sparingly and on purpose, for the two things that float over the content:
-the floating action button and the toast. Bottom sheets and dialogs sit on a
+the floating action button and the snackbar. Bottom sheets and dialogs sit on a
 scrim instead, and the offline banner is a band in the layout, not a layer.
 **Cards are flat** — a list of twelve shadowed cards is visual noise that makes
 the one card that matters no easier to find.
@@ -415,14 +415,15 @@ in, Nike Air Max, size 9, Black, BIG at Shop".
 | Result unknown | `UnknownResultNotice` | neither success nor failure is claimed |
 | Done, otherwise silent | `useToast().success` | a save that navigates away, a status change; not for flows that end on a result screen, never for form errors |
 
-**Toasts** come one at a time: a new one replaces the last. A toast sits under
-the header row, clear of Back and the header actions: 72pt below the top safe
-area at the default text size (`TOAST_TOP_OFFSET`), and on iOS and Android
-lower as the system text grows, as far as the tallest compact header's controls
-move (`toastTopOffset`). It dismisses itself after 3 s (a replacement gets its
-own full 3 s), and a tap dismisses it sooner. Screen readers hear it once: a
-one-shot announcement on iOS and Android (queued on iOS, so the next screen
-being read does not cut it off), and a polite live region on web.
+**Toasts** are the M3 snackbar: one or two lines on the inverse surface
+(`inverse-surface`, dark in the light theme and light in the dark one), 4px
+corners, no status icon, at the bottom of the screen above the safe area (and
+above the keyboard on iOS). A FAB on the screen moves up out of its way and back
+down when it goes. One at a time: a new one replaces the last. It dismisses
+itself after 4 s, M3's shortest (a replacement gets its own full 4 s), and a
+tap dismisses it sooner. Screen readers hear it once: a one-shot announcement
+on iOS and Android (queued on iOS, so the next screen being read does not cut
+it off), and a polite live region on web.
 
 ---
 

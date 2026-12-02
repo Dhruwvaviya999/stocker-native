@@ -13,17 +13,15 @@ import {
   AccessibilityInfo,
   Animated,
   Easing,
+  Keyboard,
   Platform,
   StyleSheet,
-  useWindowDimensions,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Pressable, Text, type IoniconName } from '@/components/ui';
-import type { ColorToken } from '@/constants/colors';
+import { Pressable, SnackbarClearanceContext, Text } from '@/components/ui';
 import { duration } from '@/constants/theme';
-import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
 export type ToastTone = 'success' | 'error' | 'info';
@@ -42,80 +40,26 @@ export interface ToastApi {
   dismiss: () => void;
 }
 
-/** Long enough to read two short lines, short enough not to sit over the screen for long. */
-export const TOAST_DURATION_MS = 3000;
+/** M3's shortest snackbar duration: long enough to read two short lines. */
+export const TOAST_DURATION_MS = 4000;
 
-/**
- * Where the toast's top edge sits, below the top safe-area inset, at the
- * default text size: under the screen header's ROW, so the back chevron and the
- * header's right-hand actions stay tappable while a toast is up. Over them, the
- * first tap on Back only dismissed the toast. Larger text moves the header's
- * controls down, and `toastTopOffset` moves the toast with them.
- *
- * Measured from `Header`. Toasts land on pushed screens, which have the compact
- * header: `py-3` padding around one row, where the 44pt back button and the
- * actions (44pt touch targets) are centred beside a title on a 28pt line. A
- * subtitle adds `mt-0.5` and 20pt per line, up to two. NativeWind inlines rem as
- * 14px on iOS and Android and 16px on web, so at the default text size the back
- * button and actions end at:
- *
- *                          native (rem 14)               web (rem 16)
- *   title only             10.5 + 44          = 54.5     12 + 44      = 56
- *   + subtitle, 1 line     10.5 + 2.875 + 44  = 57.375   12 + 3 + 44  = 59
- *   + subtitle, 2 lines    10.5 + 12.875 + 44 = 67.375   12 + 13 + 44 = 69
- *
- * The large tab header (`pt-2`, a one-line title on a 36pt line and a one-line
- * subtitle) ends its whole row at 7 + 57.75 = 64.75 on native and 8 + 58 = 66
- * on web.
- *
- * 72 clears every one of those on both. What it may cover is the header's
- * hairline, the end of a two-line subtitle or a list's first toolbar row:
- * nothing that is being reached for the moment a confirmation appears, and all
- * of it is back after three seconds or a tap.
- */
-export const TOAST_TOP_OFFSET = 72;
+/** Space between the snackbar and the bottom of the screen (above the inset). */
+export const SNACKBAR_MARGIN = 16;
 
-/**
- * Where the lowest control of the tallest compact header, the one with a
- * two-line subtitle, ends below the top inset on iOS and Android at font scale
- * `s`. Text lines grow with `s`; the padding, the subtitle's `mt-0.5` and the
- * 44pt back button do not.
- */
-function headerControlsEnd(s: number): number {
-  // A 28pt title line, `mt-0.5` and two 20pt subtitle lines: 68s + 1.75.
-  const text = 28 * s + 1.75 + 2 * 20 * s;
-  // 44 for Back and the icon actions. A small labelled Button is its 36pt box,
-  // or its 20pt label line once that is taller (past s = 1.8), plus 4pt of
-  // slop above and below.
-  const control = Math.max(44, Math.max(36, 20 * s) + 8);
-  // `py-3`, then the control centred on the text: 67.375 at s = 1.
-  return 10.5 + (text + control) / 2;
-}
+/** Air left between a lifted FAB and the snackbar under it. */
+const FAB_GAP = 8;
 
-/**
- * `TOAST_TOP_OFFSET` at the system font scale, `useWindowDimensions().fontScale`
- * (1 at the default text size). Nothing in the app caps font scaling, so larger
- * text moves the header's controls down: 34pt for each 1.0 of scale, half of
- * the 68 that a two-line header's text grows by, and 44 from 1.8 on, where a
- * small labelled Button starts to grow too.
- *
- * The toast moves down as far as they do, keeping at least the 4.625pt that 72
- * leaves below them on native at the default size: 89 at Android's 150% text,
- * 108 at its 200%. Never less than 72, since smaller text only moves them up.
- * Web always gets 72: react-native-web reports a font scale of 1.
- */
-export function toastTopOffset(fontScale: number): number {
-  return TOAST_TOP_OFFSET + Math.max(0, headerControlsEnd(fontScale) - headerControlsEnd(1));
-}
+/** The widest a snackbar grows on a tablet or a browser window, per M3. */
+const SNACKBAR_MAX_WIDTH = 560;
 
-/** How far the toast travels as it arrives. Small: it settles, it does not fly. */
-const ENTER_OFFSET = -12;
+/** How far the snackbar rises as it arrives. Small: it settles, it does not fly. */
+const ENTER_OFFSET = 12;
 
 const styles = StyleSheet.create({
   /**
    * The full-width band the card sits in. `box-none` lets a touch beside the
-   * card through to the screen; only the card itself is a target. Only `top`,
-   * which depends on the inset and the text size, is passed inline.
+   * card through to the screen; only the card itself is a target. Only
+   * `bottom`, which depends on the inset and the keyboard, is passed inline.
    *
    * In a StyleSheet ON PURPOSE. react-native-web compiles `pointerEvents` to
    * CSS only for registered styles (`box-none` becomes `pointer-events: none`
@@ -139,12 +83,6 @@ const styles = StyleSheet.create({
   },
 });
 
-const TONE: Record<ToastTone, { icon: IoniconName; ink: ColorToken; chip: string }> = {
-  success: { icon: 'checkmark-circle', ink: 'success', chip: 'bg-success-subtle' },
-  error: { icon: 'alert-circle', ink: 'destructive', chip: 'bg-destructive-subtle' },
-  info: { icon: 'information-circle', ink: 'info', chip: 'bg-info-subtle' },
-};
-
 const noop = (): void => undefined;
 
 /**
@@ -156,6 +94,18 @@ const NOOP_TOAST: ToastApi = { show: noop, success: noop, error: noop, info: noo
 
 const ToastContext = createContext<ToastApi>(NOOP_TOAST);
 
+const SnackbarOffsetContext = createContext<(offset: number) => void>(noop);
+
+/**
+ * For a navigator that draws a bar along the bottom (the tab layout): returns
+ * a setter for that bar's height above the safe area, so the snackbar sits
+ * above the bar rather than over it. Set it while the bar is on screen and put
+ * it back to 0 when it is not.
+ */
+export function useSetSnackbarOffset(): (offset: number) => void {
+  return useContext(SnackbarOffsetContext);
+}
+
 /**
  * A short confirmation that something the user asked for has happened.
  *
@@ -165,7 +115,7 @@ const ToastContext = createContext<ToastApi>(NOOP_TOAST);
  * confirmation is a confirmation, two is noise.
  *
  * NOT FOR FORM ERRORS. Those stay inline beside the field, where they can be
- * fixed; a message that disappears after three seconds is the wrong place for
+ * fixed; a message that disappears after four seconds is the wrong place for
  * something the user still has to act on.
  */
 export function useToast(): ToastApi {
@@ -212,6 +162,8 @@ export interface ToastProviderProps {
  */
 export function ToastProvider({ children }: ToastProviderProps) {
   const [toast, setToast] = useState<ToastState | null>(null);
+  const [height, setHeight] = useState(0);
+  const [offset, setOffset] = useState(0);
   const nextId = useRef(0);
 
   const dismiss = useCallback(() => {
@@ -255,9 +207,14 @@ export function ToastProvider({ children }: ToastProviderProps) {
 
   return (
     <ToastContext.Provider value={api}>
-      <View className="flex-1">
-        {children}
-        {/*
+      <SnackbarOffsetContext.Provider value={setOffset}>
+        <View className="flex-1">
+          <SnackbarClearanceContext.Provider
+            value={toast !== null && height > 0 ? height + FAB_GAP : 0}
+          >
+            {children}
+          </SnackbarClearanceContext.Provider>
+          {/*
           Web only, where the announcer does nothing, so this is what a screen
           reader hears. ALWAYS mounted, and only its text changes: a live region
           inserted together with its text is often not read at all. The text is
@@ -265,28 +222,46 @@ export function ToastProvider({ children }: ToastProviderProps) {
           Not rendered on iOS or Android, which announce natively and would
           otherwise read every toast twice.
         */}
-        {Platform.OS === 'web' ? (
-          <View style={styles.liveRegion} role="status" aria-live="polite">
-            {toast === null ? null : <Text key={toast.id}>{spokenText(toast)}</Text>}
-          </View>
-        ) : null}
-        {/* Keyed by id so a replacement toast replays its entrance. */}
-        {toast === null ? null : <ToastView key={toast.id} toast={toast} onDismiss={dismiss} />}
-      </View>
+          {Platform.OS === 'web' ? (
+            <View style={styles.liveRegion} role="status" aria-live="polite">
+              {toast === null ? null : <Text key={toast.id}>{spokenText(toast)}</Text>}
+            </View>
+          ) : null}
+          {/* Keyed by id so a replacement toast replays its entrance. */}
+          {toast === null ? null : (
+            <ToastView
+              key={toast.id}
+              toast={toast}
+              offset={offset}
+              onDismiss={dismiss}
+              onMeasure={setHeight}
+            />
+          )}
+        </View>
+      </SnackbarOffsetContext.Provider>
     </ToastContext.Provider>
   );
 }
 
 interface ToastViewProps {
   toast: ToastState;
+  /** The height of a bar along the bottom of the screen, above the safe area. */
+  offset: number;
   onDismiss: () => void;
+  /** Reports the snackbar's height, so the FAB can move up out of its way. */
+  onMeasure: (height: number) => void;
 }
 
-function ToastView({ toast, onDismiss }: ToastViewProps) {
+/**
+ * The Material 3 snackbar: a 4px-cornered card on the inverse surface (dark in
+ * the light theme, light in the dark one), at the bottom of the screen. One or
+ * two lines of text, no status icon, and a close glyph. The whole card is the
+ * dismiss button, so the target is the card rather than a 24px icon.
+ */
+function ToastView({ toast, offset, onDismiss, onMeasure }: ToastViewProps) {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
-  const spec = TONE[toast.tone];
+  const keyboard = useKeyboardHeight();
 
   // Created once per toast; see the note in `offline-banner.tsx` on why this is
   // state rather than a ref.
@@ -322,41 +297,82 @@ function ToastView({ toast, onDismiss }: ToastViewProps) {
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [ENTER_OFFSET, 0] });
 
   return (
-    // Top, not bottom: the bottom of the screen belongs to the tab bar and to
-    // every form's submit button, and a toast over either hides the thing the
-    // user is about to tap next. Below the header row rather than on it, for
-    // the same reason: see `TOAST_TOP_OFFSET` and `toastTopOffset`.
+    // Bottom, as M3 places it: above the safe area, above the tab bar on a tab
+    // screen (`useSetSnackbarOffset`), and above the keyboard on iOS, which
+    // overlays the screen (Android resizes the window for it instead). A FAB
+    // on the screen moves up out of the way (`SnackbarClearanceContext`).
     <View
-      style={[styles.overlay, { top: insets.top + toastTopOffset(fontScale) }]}
+      style={[
+        styles.overlay,
+        { bottom: Math.max(insets.bottom + offset, keyboard) + SNACKBAR_MARGIN },
+      ]}
       className="px-gutter"
     >
-      <Animated.View style={{ opacity: progress, transform: [{ translateY }] }}>
+      <Animated.View
+        onLayout={(event) => {
+          onMeasure(event.nativeEvent.layout.height);
+        }}
+        style={{
+          width: '100%',
+          maxWidth: SNACKBAR_MAX_WIDTH,
+          alignSelf: 'center',
+          opacity: progress,
+          transform: [{ translateY }],
+        }}
+      >
         <Pressable
           onPress={onDismiss}
+          ripple="inverseForeground"
           accessibilityRole="button"
           accessibilityLabel={spoken}
           accessibilityHint="Dismisses this message"
-          className={cn(
-            'min-h-touch-min flex-row items-center gap-3 rounded-xs border border-border bg-surface px-4 py-3 shadow-md',
-            'active:bg-surface-secondary',
-          )}
+          // px, not rem: M3's 48 high (one line) and 16 / 12 side padding on
+          // native too, where rem is 14px.
+          className="min-h-[48px] flex-row items-center gap-[12px] rounded-xs bg-inverse-surface py-[14px] pl-[16px] pr-[12px] shadow-md active:opacity-90"
         >
-          <View className={cn('h-8 w-8 items-center justify-center rounded-full', spec.chip)}>
-            <Ionicons name={spec.icon} size={18} color={colors[spec.ink]} />
-          </View>
-          <View className="flex-1 gap-0.5">
-            <Text variant="bodySm" weight="semibold" numberOfLines={2}>
+          <View className="flex-1">
+            <Text
+              variant="bodySm"
+              tone="onInverseSurface"
+              numberOfLines={toast.description === undefined ? 2 : 1}
+            >
               {toast.message}
             </Text>
             {toast.description === undefined ? null : (
-              <Text variant="caption" tone="muted" numberOfLines={2}>
+              <Text variant="bodySm" tone="onInverseSurface" numberOfLines={1}>
                 {toast.description}
               </Text>
             )}
           </View>
-          <Ionicons name="close" size={16} color={colors.subtle} />
+          <Ionicons name="close" size={24} color={colors.inverseForeground} />
         </Pressable>
       </Animated.View>
     </View>
   );
+}
+
+/**
+ * The height of the on-screen keyboard on iOS, where it overlays the window;
+ * 0 elsewhere. Android resizes the window for the keyboard (the same
+ * assumption `Screen`'s KeyboardAvoidingView makes), so there the snackbar is
+ * already above it.
+ */
+function useKeyboardHeight(): number {
+  const [height, setHeight] = useState(0);
+
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    const shown = Keyboard.addListener('keyboardWillShow', (event) => {
+      setHeight(event.endCoordinates.height);
+    });
+    const hidden = Keyboard.addListener('keyboardWillHide', () => {
+      setHeight(0);
+    });
+    return () => {
+      shown.remove();
+      hidden.remove();
+    };
+  }, []);
+
+  return height;
 }
