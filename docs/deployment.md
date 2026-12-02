@@ -82,8 +82,8 @@ pnpm dlx eas-cli@latest build --platform android --profile preview
   reaching an APK it does not fit.
 
 The workflow needs an Expo access token (expo.dev → Account settings →
-Access tokens) saved in GitHub as the `EXPO_TOKEN` secret of the environment
-named in the workflow. Only APKs built with `expo-updates` (from this setup
+Access tokens) saved in GitHub as the repository secret `EXPO_TOKEN`
+(Settings → Secrets and variables → Actions → Repository secrets). Only APKs built with `expo-updates` (from this setup
 on) receive updates; an older APK has to be replaced once.
 
 ## Free plan notes
