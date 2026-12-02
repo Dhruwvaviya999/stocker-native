@@ -61,4 +61,4 @@ services:
       # The app sends no Origin header; production refuses "*", so this names
       # the API's own origin until a web dashboard exists.
       - key: CORS_ORIGINS
-        value: https://stocker-api.onrender.com
+        value: https://stocker-api-91bb.onrender.com

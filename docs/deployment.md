@@ -32,7 +32,7 @@ the database user's password is what protects it. Keep it long and random.
    `stocker` by the Blueprint.
 
 4. Apply, and wait for the first deploy to go live.
-5. Open `https://stocker-api.onrender.com/health`. It must answer with the
+5. Open `https://stocker-api-91bb.onrender.com/health`. It must answer with the
    service's status.
 
 If Render gives the service a different address (the name was taken), put that
