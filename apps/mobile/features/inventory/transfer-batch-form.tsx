@@ -265,12 +265,7 @@ export function TransferBatchForm({ onDone, onViewTransfers }: TransferBatchForm
         <Text variant="label" tone="muted" weight="semibold" className="uppercase">
           Items
         </Text>
-        {lines.length === 0 ? (
-          <Text variant="bodySm" tone="muted">
-            Add every article and size going in this delivery. They are moved together, under one
-            transfer number.
-          </Text>
-        ) : (
+        {lines.length === 0 ? null : (
           <Card variant="outlined" padding="none" className="overflow-hidden">
             {lines.map((line, index) => (
               <LineRow

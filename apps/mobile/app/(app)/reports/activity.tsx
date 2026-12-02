@@ -183,10 +183,8 @@ export default function ActivityReportScreen() {
           </View>
         )}
 
-        {/* Said plainly rather than discovered by scrolling into an empty page. */}
         <Text variant="caption" tone="subtle" className="text-center">
-          The feed shows the most recent 200 events. For older records, use the history on the
-          sales, purchase and stock screens.
+          Shows the most recent 200 events.
         </Text>
       </View>
     </Screen>

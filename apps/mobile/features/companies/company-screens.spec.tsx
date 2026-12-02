@@ -413,14 +413,14 @@ describe('CompanyMembersScreen', () => {
     /*
      * Deactivating is reversible and goes straight through above. REMOVING
      * takes access away immediately and cannot be undone by the same button, so
-     * it asks first — and the dialog says what survives.
+     * it asks first — and the dialog offers the reversible alternative.
      */
     companyApi.removeCompanyMember.mockResolvedValueOnce(undefined);
     await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
     await fireEvent.press(screen.getByRole('button', { name: 'Remove from company' }));
 
     expect(await screen.findByText('Remove from company?')).toBeTruthy();
-    expect(screen.getByText(/stays in the audit trail/)).toBeTruthy();
+    expect(screen.getByText(/deactivate them instead/)).toBeTruthy();
     expect(companyApi.removeCompanyMember).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByLabelText('Remove'));

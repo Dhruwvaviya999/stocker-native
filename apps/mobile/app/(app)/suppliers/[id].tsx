@@ -168,8 +168,7 @@ export default function SupplierDetailScreen() {
           <Card padding="md" className="gap-1">
             <Badge label="Inactive" tone="neutral" size="md" />
             <Text variant="caption" tone="muted">
-              New purchase orders cannot be placed with this supplier. Existing orders are
-              unaffected.
+              No new purchase orders can be placed.
             </Text>
           </Card>
         )}
@@ -301,10 +300,6 @@ export default function SupplierDetailScreen() {
               }}
               fullWidth
             />
-            {/* Deactivation, never deletion — an old order must keep resolving. */}
-            <Text variant="caption" tone="subtle" className="text-center">
-              Suppliers are never deleted. Deactivating only stops new orders.
-            </Text>
           </View>
         ) : null}
       </View>

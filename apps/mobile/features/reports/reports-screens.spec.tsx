@@ -663,7 +663,7 @@ describe('SalesReportScreen', () => {
     await renderWithProviders(<SalesReportScreen />);
 
     expect(await screen.findByText('1 walk-in sale')).toBeTruthy();
-    expect(screen.getByText(/excluded from the ranking/)).toBeTruthy();
+    expect(screen.getByText(/Not in the ranking/)).toBeTruthy();
   });
 
   it('opens a customer from the ranking', async () => {
@@ -684,17 +684,16 @@ describe('SalesReportScreen', () => {
 /* ========================================================================= */
 
 describe('PurchaseReportScreen', () => {
-  it('keeps ordered and received apart and says why they differ', async () => {
+  it('keeps ordered and received apart', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<PurchaseReportScreen />);
 
     // Awaits CONTENT, not a heading. `ReportSection` renders its title straight
     // away and fills in underneath, so waiting on "Received" would resolve
     // before the figures had arrived.
-    expect(await screen.findByText(/never added together/)).toBeTruthy();
+    expect(await screen.findByText('Order value')).toBeTruthy();
     expect(screen.getByText('Received')).toBeTruthy();
     expect(screen.getByText('Ordered')).toBeTruthy();
-    expect(screen.getByText('Order value')).toBeTruthy();
   });
 
   it('states that the gap between sales and purchases is NOT profit', async () => {
@@ -841,13 +840,6 @@ describe('ProductReportScreen', () => {
       );
     });
   });
-
-  it('does not invent a low-stock threshold', async () => {
-    signedIn(MANAGER);
-    await renderWithProviders(<ProductReportScreen />);
-
-    expect(await screen.findByText(/Low-stock warnings need a reorder level/)).toBeTruthy();
-  });
 });
 
 /* ========================================================================= */
@@ -859,8 +851,7 @@ describe('CustomerReportScreen', () => {
     signedIn(MANAGER);
     await renderWithProviders(<CustomerReportScreen />);
 
-    expect(await screen.findByText('Walk-in sales are counted, not ranked')).toBeTruthy();
-    expect(screen.getByText('Walk-in sales')).toBeTruthy();
+    expect(await screen.findByText('Walk-in sales')).toBeTruthy();
   });
 
   it('never renders a walk-in as a named customer row', async () => {

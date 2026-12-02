@@ -59,7 +59,7 @@ export default function ReturnPurchaseOrderScreen() {
         <Header title="Return to supplier" onBack={goBack} />
         <ErrorState
           title="Nothing can be returned"
-          description="Goods can only be returned on a purchase order that has received stock not already sent back."
+          description="Only received goods can be returned."
         />
       </Screen>
     );

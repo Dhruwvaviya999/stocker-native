@@ -63,7 +63,7 @@ export default function EditSaleScreen() {
         <Header title="Edit sale" onBack={goBack} />
         <ErrorState
           title="This sale can no longer be edited"
-          description="Only drafts are editable. Once a sale is confirmed its lines are fixed."
+          description="Only drafts can be edited."
         />
       </Screen>
     );

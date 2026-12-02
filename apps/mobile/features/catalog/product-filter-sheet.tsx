@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
@@ -20,7 +20,6 @@ import {
 } from './types';
 
 const CHECK_ICON_SIZE = 20;
-const SHEET_MAX_HEIGHT = 460;
 
 type StatusOption = 'any' | 'active' | 'inactive';
 
@@ -131,117 +130,114 @@ export function ProductFilterSheet({
 
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Filter and sort">
-      <ScrollView style={{ maxHeight: SHEET_MAX_HEIGHT }} keyboardShouldPersistTaps="handled">
-        <View className="gap-5 pb-2">
-          <EntityPicker
-            kind="category"
-            label="Category"
-            value={draft.categoryId}
-            onChange={(id) => setDraft((current) => ({ ...current, categoryId: id }))}
+      <View className="gap-5 pb-2">
+        <EntityPicker
+          kind="category"
+          label="Category"
+          value={draft.categoryId}
+          onChange={(id) => setDraft((current) => ({ ...current, categoryId: id }))}
+        />
+
+        <EntityPicker
+          kind="brand"
+          label="Brand"
+          value={draft.brandId}
+          onChange={(id) => setDraft((current) => ({ ...current, brandId: id }))}
+        />
+
+        <View className="gap-1.5">
+          <Text variant="label" tone="muted" weight="medium">
+            Status
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            className="overflow-hidden rounded-md border border-border"
+          >
+            {STATUS_OPTIONS.map((option, index) => (
+              <ChoiceRow
+                key={option.value}
+                label={option.label}
+                selected={toStatusOption(draft.isActive) === option.value}
+                divided={index > 0}
+                onPress={() =>
+                  setDraft((current) => ({
+                    ...current,
+                    isActive: fromStatusOption(option.value),
+                  }))
+                }
+              />
+            ))}
+          </View>
+        </View>
+
+        <View className="gap-1.5">
+          <Text variant="label" tone="muted" weight="medium">
+            Size type
+          </Text>
+          <SizeTypeChips
+            includeAll
+            value={draft.sizeType}
+            onChange={(sizeType) => setDraft((current) => ({ ...current, sizeType }))}
           />
+        </View>
 
-          <EntityPicker
-            kind="brand"
-            label="Brand"
-            value={draft.brandId}
-            onChange={(id) => setDraft((current) => ({ ...current, brandId: id }))}
-          />
-
-          <View className="gap-1.5">
-            <Text variant="label" tone="muted" weight="medium">
-              Status
-            </Text>
-            <View
-              accessibilityRole="radiogroup"
-              className="overflow-hidden rounded-md border border-border"
-            >
-              {STATUS_OPTIONS.map((option, index) => (
-                <ChoiceRow
-                  key={option.value}
-                  label={option.label}
-                  selected={toStatusOption(draft.isActive) === option.value}
-                  divided={index > 0}
-                  onPress={() =>
-                    setDraft((current) => ({
-                      ...current,
-                      isActive: fromStatusOption(option.value),
-                    }))
-                  }
-                />
-              ))}
-            </View>
-          </View>
-
-          <View className="gap-1.5">
-            <Text variant="label" tone="muted" weight="medium">
-              Size type
-            </Text>
-            <SizeTypeChips
-              includeAll
-              value={draft.sizeType}
-              onChange={(sizeType) => setDraft((current) => ({ ...current, sizeType }))}
-            />
-          </View>
-
-          <View className="gap-1.5">
-            <Text variant="label" tone="muted" weight="medium">
-              Selling price
-            </Text>
-            <View className="flex-row items-start gap-3">
-              <View className="flex-1">
-                <TextInput
-                  value={minPrice}
-                  onChangeText={setMinPrice}
-                  placeholder="Min"
-                  keyboardType="decimal-pad"
-                  accessibilityLabel="Minimum price"
-                />
-              </View>
-              <View className="flex-1">
-                <TextInput
-                  value={maxPrice}
-                  onChangeText={setMaxPrice}
-                  placeholder="Max"
-                  keyboardType="decimal-pad"
-                  accessibilityLabel="Maximum price"
-                />
-              </View>
-            </View>
-            <Text variant="caption" tone="subtle">
-              In rupees. Leave either side blank for no limit.
-            </Text>
-          </View>
-
-          <View className="gap-1.5">
-            <Text variant="label" tone="muted" weight="medium">
-              Sort by
-            </Text>
-            <View
-              accessibilityRole="radiogroup"
-              className="overflow-hidden rounded-md border border-border"
-            >
-              {PRODUCT_SORTS.map((sort: ProductSort, index) => (
-                <ChoiceRow
-                  key={sort}
-                  label={PRODUCT_SORT_LABEL[sort]}
-                  selected={draft.sort === sort}
-                  divided={index > 0}
-                  onPress={() => setDraft((current) => ({ ...current, sort }))}
-                />
-              ))}
-            </View>
-          </View>
-
-          <View className="flex-row gap-3 pt-1">
+        <View className="gap-1.5">
+          <Text variant="label" tone="muted" weight="medium">
+            Selling price
+          </Text>
+          <View className="flex-row items-start gap-3">
             <View className="flex-1">
-              <Button label="Clear" variant="outline" fullWidth onPress={clear} />
+              <TextInput
+                value={minPrice}
+                onChangeText={setMinPrice}
+                label="Min"
+                prefix="₹"
+                keyboardType="decimal-pad"
+                accessibilityLabel="Minimum price"
+              />
             </View>
             <View className="flex-1">
-              <Button label="Apply" fullWidth onPress={apply} />
+              <TextInput
+                value={maxPrice}
+                onChangeText={setMaxPrice}
+                label="Max"
+                prefix="₹"
+                keyboardType="decimal-pad"
+                accessibilityLabel="Maximum price"
+              />
             </View>
           </View>
         </View>
-      </ScrollView>
+
+        <View className="gap-1.5">
+          <Text variant="label" tone="muted" weight="medium">
+            Sort by
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            className="overflow-hidden rounded-md border border-border"
+          >
+            {PRODUCT_SORTS.map((sort: ProductSort, index) => (
+              <ChoiceRow
+                key={sort}
+                label={PRODUCT_SORT_LABEL[sort]}
+                selected={draft.sort === sort}
+                divided={index > 0}
+                onPress={() => setDraft((current) => ({ ...current, sort }))}
+              />
+            ))}
+          </View>
+        </View>
+
+        <View className="flex-row gap-3 pt-1">
+          <View className="flex-1">
+            <Button label="Clear" variant="outline" fullWidth onPress={clear} />
+          </View>
+          <View className="flex-1">
+            <Button label="Apply" fullWidth onPress={apply} />
+          </View>
+        </View>
+      </View>
     </BottomSheet>
   );
 }

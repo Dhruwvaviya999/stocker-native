@@ -375,12 +375,9 @@ export function StockOperationForm({
     <View className="gap-5 px-gutter py-4">
       <View className="flex-row items-start gap-3">
         <Ionicons name={config.icon} size={ICON_SIZE} color={colors.foreground} />
-        <View className="flex-1 gap-0.5">
+        <View className="flex-1">
           <Text variant="body" weight="semibold">
             {productName}
-          </Text>
-          <Text variant="caption" tone="subtle">
-            {config.description}
           </Text>
         </View>
       </View>
@@ -485,18 +482,10 @@ export function StockOperationForm({
           {kind === 'adjustment' ? (
             <Text variant="caption" tone="muted">
               {predicted === currentHere
-                ? 'No change — the count matches. This is still recorded, as evidence the count happened.'
+                ? 'No change — the count matches.'
                 : `Difference of ${formatDelta({ type: 'ADJUSTMENT', quantity: (predicted ?? 0) - currentHere })}.`}
             </Text>
           ) : null}
-
-          {/*
-            Said out loud, because the alternative is somebody trusting this
-            number over the one the server returns a second later.
-          */}
-          <Text variant="caption" tone="subtle">
-            Expected result. The server confirms the final figure.
-          </Text>
         </Card>
       ) : null}
 

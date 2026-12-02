@@ -3,6 +3,7 @@ import { View, type ViewProps } from 'react-native';
 import { cn } from '@/lib/cn';
 
 import { Pressable } from './pressable';
+import { SurfaceProvider } from './surface';
 
 export type CardVariant = 'elevated' | 'outlined' | 'flat';
 export type CardPadding = 'none' | 'sm' | 'md' | 'lg';
@@ -50,6 +51,12 @@ export function Card({
   // Deliberately no `overflow-hidden`: on iOS it clips the elevated variant's shadow.
   // Cards that need to clip full-bleed children can pass it through `className`.
   const base = cn('rounded-md', spec.container, PADDING[padding]);
+  // What the content sits on, for the outlined fields inside to cut their notch in.
+  const content = (
+    <SurfaceProvider value={variant === 'flat' ? 'surfaceSecondary' : 'surface'}>
+      {children}
+    </SurfaceProvider>
+  );
 
   if (onPress) {
     return (
@@ -59,14 +66,14 @@ export function Card({
         className={cn(base, spec.pressed, className)}
         {...rest}
       >
-        {children}
+        {content}
       </Pressable>
     );
   }
 
   return (
     <View className={cn(base, className)} {...rest}>
-      {children}
+      {content}
     </View>
   );
 }

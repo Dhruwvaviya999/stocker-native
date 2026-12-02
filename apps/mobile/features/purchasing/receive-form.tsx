@@ -357,7 +357,7 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
         </Text>
         <LocationChips value={location} onChange={setLocation} includeAll={false} />
         <Text variant="caption" tone="subtle" className="px-gutter">
-          Every unit on this receipt goes to one location. Split deliveries are two receipts.
+          One location per receipt.
         </Text>
       </View>
 

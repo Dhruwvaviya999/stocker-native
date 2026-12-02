@@ -221,7 +221,6 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
           name="articleNo"
           label="Article number"
           required
-          hint="Unique within your company. Stored in uppercase."
           placeholder="AIR-1024"
           autoCapitalize="characters"
           autoCorrect={false}
@@ -319,6 +318,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
               name="purchasePrice"
               label="Purchase"
               required
+              prefix="₹"
               placeholder="0.00"
               keyboardType="decimal-pad"
               returnKeyType="next"
@@ -330,29 +330,26 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
               name="sellingPrice"
               label="Selling"
               required
+              prefix="₹"
               placeholder="0.00"
               keyboardType="decimal-pad"
               returnKeyType="done"
             />
           </View>
         </View>
-        <Text variant="caption" tone="subtle">
-          In rupees. Variants can override either price.
-        </Text>
       </Section>
 
       {isEditing ? (
         <Section title="Variants">
           <Text variant="bodySm" tone="muted">
-            Variants are managed on the product page, one at a time — that keeps the identifiers
-            future stock records point at intact.
+            Edit variants on the product page.
           </Text>
         </Section>
       ) : (
         <Section title="Variants">
           {pendingVariants.length === 0 ? (
             <Text variant="bodySm" tone="muted">
-              Optional. Add one for each size or colour you stock — you can also add them later.
+              Optional. You can add them later.
             </Text>
           ) : (
             <Card variant="outlined" padding="none" className="overflow-hidden">

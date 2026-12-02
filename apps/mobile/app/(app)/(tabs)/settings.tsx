@@ -14,10 +14,10 @@ import { useTheme, useThemeColors, type ThemeMode } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompany, useCompanies, useHasPermission } from '@/store/company-store';
 
-const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description: string }[] = [
-  { mode: 'light', label: 'Light', description: 'Always use the light palette' },
-  { mode: 'dark', label: 'Dark', description: 'Always use the dark palette' },
-  { mode: 'system', label: 'System', description: 'Follow the device appearance setting' },
+const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description?: string }[] = [
+  { mode: 'light', label: 'Light' },
+  { mode: 'dark', label: 'Dark' },
+  { mode: 'system', label: 'System', description: 'Follows the device setting' },
 ];
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
@@ -52,7 +52,7 @@ function Section({ title, footnote, children }: SectionProps) {
 
 interface ThemeOptionRowProps {
   label: string;
-  description: string;
+  description?: string;
   selected: boolean;
   divided: boolean;
   onPress: () => void;
@@ -78,9 +78,11 @@ function ThemeOptionRow({ label, description, selected, divided, onPress }: Them
         <Text variant="body" weight="medium">
           {label}
         </Text>
-        <Text variant="caption" tone="subtle">
-          {description}
-        </Text>
+        {description === undefined ? null : (
+          <Text variant="caption" tone="subtle">
+            {description}
+          </Text>
+        )}
       </View>
       {selected ? <Ionicons name="checkmark" size={20} color={colors.primary} /> : null}
     </Pressable>
@@ -113,13 +115,12 @@ function InfoRow({ label, value, divided }: InfoRowProps) {
 
 interface NavRowProps {
   label: string;
-  description: string;
   icon: keyof typeof Ionicons.glyphMap;
   divided: boolean;
   onPress: () => void;
 }
 
-function NavRow({ label, description, icon, divided, onPress }: NavRowProps) {
+function NavRow({ label, icon, divided, onPress }: NavRowProps) {
   const colors = useThemeColors();
 
   return (
@@ -127,7 +128,6 @@ function NavRow({ label, description, icon, divided, onPress }: NavRowProps) {
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint={description}
       className={cn(
         'min-h-touch-min flex-row items-center gap-3 px-4 py-3',
         'active:bg-surface-secondary',
@@ -135,14 +135,9 @@ function NavRow({ label, description, icon, divided, onPress }: NavRowProps) {
       )}
     >
       <Ionicons name={icon} size={20} color={colors.subtle} />
-      <View className="flex-1 gap-0.5">
-        <Text variant="body" weight="medium">
-          {label}
-        </Text>
-        <Text variant="caption" tone="subtle">
-          {description}
-        </Text>
-      </View>
+      <Text variant="body" weight="medium" className="flex-1">
+        {label}
+      </Text>
       <Ionicons name="chevron-forward" size={CHEVRON_SIZE} color={colors.subtle} />
     </Pressable>
   );
@@ -227,7 +222,6 @@ export default function SettingsScreen() {
       ? {
           key: 'categories',
           label: 'Categories',
-          description: 'How products are grouped',
           icon: 'pricetags-outline' as const,
           href: '/categories' as const,
         }
@@ -236,7 +230,6 @@ export default function SettingsScreen() {
       ? {
           key: 'brands',
           label: 'Brands',
-          description: 'Manufacturers and labels',
           icon: 'ribbon-outline' as const,
           href: '/brands' as const,
         }
@@ -248,7 +241,6 @@ export default function SettingsScreen() {
       ? {
           key: 'profile',
           label: 'Company profile',
-          description: 'Name and company code',
           icon: 'business-outline' as const,
           href: '/company-profile' as const,
         }
@@ -257,7 +249,6 @@ export default function SettingsScreen() {
       ? {
           key: 'members',
           label: 'Members',
-          description: 'Create users, roles and passwords',
           icon: 'people-outline' as const,
           href: '/company-members' as const,
         }
@@ -265,11 +256,9 @@ export default function SettingsScreen() {
     canReadAudit
       ? {
           key: 'audit',
+          // "Activity log", not "Audit log": the right word for the collection
+          // is the wrong one for a menu row.
           label: 'Activity log',
-          // Says what it answers rather than what it is. "Audit log" is the
-          // right word for the collection and the wrong one for a menu row:
-          // the question people arrive with is who did something.
-          description: 'Who did what, and when',
           icon: 'time-outline' as const,
           href: '/audit' as const,
         }
@@ -286,7 +275,6 @@ export default function SettingsScreen() {
             <Card variant="outlined" padding="none" className="overflow-hidden">
               <NavRow
                 label="Companies"
-                description="Create companies and their first admin"
                 icon="business-outline"
                 divided={false}
                 onPress={() => router.push('/platform-companies')}
@@ -296,14 +284,7 @@ export default function SettingsScreen() {
         ) : null}
 
         {activeCompany ? (
-          <Section
-            title="Company"
-            footnote={
-              companies.length > 1
-                ? 'You belong to more than one company. Switching changes what every screen shows.'
-                : undefined
-            }
-          >
+          <Section title="Company">
             <Card variant="outlined" padding="none" className="overflow-hidden">
               <CompanyCard membership={activeCompany} />
 
@@ -311,7 +292,6 @@ export default function SettingsScreen() {
                 <NavRow
                   key={row.key}
                   label={row.label}
-                  description={row.description}
                   icon={row.icon}
                   divided={index === 0 ? true : true}
                   onPress={() => router.push(row.href)}
@@ -333,13 +313,12 @@ export default function SettingsScreen() {
         ) : null}
 
         {catalogRows.length > 0 ? (
-          <Section title="Catalog" footnote="Products themselves live on the Products tab.">
+          <Section title="Catalog" footnote="Products are on the Products tab.">
             <Card variant="outlined" padding="none" className="overflow-hidden">
               {catalogRows.map((row, index) => (
                 <NavRow
                   key={row.key}
                   label={row.label}
-                  description={row.description}
                   icon={row.icon}
                   divided={index > 0}
                   onPress={() => router.push(row.href)}
@@ -349,21 +328,16 @@ export default function SettingsScreen() {
           </Section>
         ) : null}
 
-        <Section
-          title="Notifications"
-          footnote="Alerts always appear in the notification centre. These settings control the buzz."
-        >
+        <Section title="Notifications">
           <Card variant="outlined" padding="none" className="overflow-hidden">
             <NavRow
               label="Push notifications"
-              description="Choose which alerts reach this device"
               icon="notifications-outline"
               divided={false}
               onPress={() => router.push('/notification-settings')}
             />
             <NavRow
               label="Notification centre"
-              description="Everything you have been told"
               icon="list-outline"
               divided
               onPress={() => router.push('/notifications')}
@@ -371,7 +345,7 @@ export default function SettingsScreen() {
           </Card>
         </Section>
 
-        <Section title="Account" footnote="Signing out clears the saved session on this device.">
+        <Section title="Account">
           {user ? <AccountCard user={user} /> : null}
 
           <Button
@@ -390,10 +364,7 @@ export default function SettingsScreen() {
           />
         </Section>
 
-        <Section
-          title="Appearance"
-          footnote="System follows the device setting and updates without a restart."
-        >
+        <Section title="Appearance">
           <Card variant="outlined" padding="none" className="overflow-hidden">
             <View accessibilityRole="radiogroup">
               {THEME_OPTIONS.map((option, index) => (
@@ -412,11 +383,10 @@ export default function SettingsScreen() {
 
         {/* The component gallery lost its tab when Sales gained one — seven tabs
             put every target under the minimum touch size. It keeps its route. */}
-        <Section title="Developer" footnote="A gallery of the shared components and their states.">
+        <Section title="Developer">
           <Card variant="outlined" padding="none" className="overflow-hidden">
             <NavRow
               label="Design system"
-              description="Every shared component, in both themes"
               icon="layers-outline"
               divided={false}
               onPress={() => router.push('/design-system')}

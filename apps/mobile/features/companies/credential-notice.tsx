@@ -56,7 +56,7 @@ export function CredentialNotice({ name, companyCode, username }: CredentialNoti
       </View>
 
       <Text variant="caption" tone="subtle">
-        Share these with them together with the password you set.
+        Share these with the password you set.
       </Text>
     </View>
   );

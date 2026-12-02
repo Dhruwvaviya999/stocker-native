@@ -319,7 +319,7 @@ export function ReturnForm({ order, onDone }: ReturnFormProps) {
         </Text>
         <LocationChips value={location} onChange={setLocation} includeAll={false} />
         <Text variant="caption" tone="subtle" className="px-gutter">
-          Every unit on this return leaves one location. Goods in both places are two returns.
+          One location per return.
         </Text>
       </View>
 

@@ -174,11 +174,6 @@ export default function AuditDetailScreen() {
           )}
           <DetailRow label="Event id" value={log.id} mono />
         </Card>
-
-        <Text variant="caption" tone="subtle" className="px-gutter text-center">
-          Activity records cannot be edited or removed. A mistake is corrected by the operation that
-          puts it right, which is recorded here too.
-        </Text>
       </View>
     </Screen>
   );

@@ -35,5 +35,8 @@ export type {
 export { ToggleRow } from './toggle-row';
 export type { ToggleRowProps } from './toggle-row';
 
+export { SurfaceProvider, useSurface } from './surface';
+export type { SurfaceProviderProps, SurfaceToken } from './surface';
+
 export { Text } from './text';
 export type { TextProps, TextTone, TextVariant, TextWeight } from './text';

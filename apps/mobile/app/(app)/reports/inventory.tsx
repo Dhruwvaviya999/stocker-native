@@ -219,12 +219,9 @@ export default function InventoryReportScreen() {
                   </View>
                 ))}
               </View>
-              {/* Said explicitly, because "3 at zero" and "12 with stock" look
-                  contradictory until you know they count different things. */}
               <Text variant="caption" tone="subtle">
                 {formatCount(current.variantsWithStock)} variant
-                {current.variantsWithStock === 1 ? '' : 's'} hold stock somewhere. A variant can
-                be empty at one location and stocked at another, so it counts in both figures.
+                {current.variantsWithStock === 1 ? ' holds' : 's hold'} stock somewhere.
               </Text>
             </>
           )}
@@ -301,21 +298,12 @@ export default function InventoryReportScreen() {
                 ))}
               </Card>
 
-              <Text variant="caption" tone="subtle">
-                The figure on the right is the effect on stock. An adjustment carries its own
-                sign, so a write-off of three reads as −3 rather than as three units moved.
-              </Text>
-
               {/* Only shown when there is one, because "net adjustment 0" every
                   day trains people to stop reading the line. */}
               {moved.netAdjustmentUnits === 0 ? null : (
-                <Card padding="md" className="gap-1">
+                <Card padding="md">
                   <Text variant="bodySm" weight="medium">
                     Net adjustment {formatSigned(moved.netAdjustmentUnits)} units
-                  </Text>
-                  <Text variant="caption" tone="subtle">
-                    The difference counts corrected in this period: positive found, negative
-                    written off.
                   </Text>
                 </Card>
               )}
@@ -347,10 +335,6 @@ export default function InventoryReportScreen() {
                 stock without changing how much there is, so plotting them
                 against real arrivals and departures would put a non-event on
                 the same axis. */}
-            <Text variant="caption" tone="subtle">
-              Transfers between locations are not plotted — they move stock without changing how
-              much the business holds.
-            </Text>
           </Card>
         </ReportSection>
       </View>

@@ -194,8 +194,7 @@ export default function ProductDetailScreen() {
         {item.isActive ? null : (
           <View className="rounded-md bg-surface-secondary px-4 py-3">
             <Text variant="bodySm" tone="muted">
-              This product is inactive. It stays in the catalog and in past records, but is not
-              offered for sale.
+              Inactive: no new sales or purchases.
             </Text>
           </View>
         )}
@@ -262,9 +261,6 @@ export default function ProductDetailScreen() {
               divided
             />
           </Card>
-          <Text variant="caption" tone="subtle">
-            Variants without their own price use these.
-          </Text>
         </View>
 
         <View className="gap-3">
@@ -334,9 +330,6 @@ export default function ProductDetailScreen() {
                     : 'Puts the product back on sale.'
                 }
               />
-              <Text variant="caption" tone="subtle">
-                Products are never deleted — past sales and stock records must keep resolving.
-              </Text>
               {setStatus.errorMessage === null ? null : (
                 <Text variant="caption" tone="destructive" accessibilityRole="alert">
                   {setStatus.errorMessage}

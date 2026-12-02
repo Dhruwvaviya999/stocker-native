@@ -99,14 +99,21 @@ has no hierarchy at all. Weights beyond the scale's are a deliberate `weight`.
 
 ## Text fields and date picking
 
-**`TextInput` is the M3 filled text field**: a 56px tinted box with an
-underline, the label resting inside it and floating to the top when the field
-is focused or holds a value. Hint and error sit below (from `Field`); an error
-turns the underline and label red. Filled rather than outlined because an
-outlined field's floating label must cut its outline in the colour of whatever
-is behind it, and forms here sit on cards and tinted screens alike. The
-pickers that open a list (category, brand, supplier, customer) use the same
-filled box with their label inside, so a form reads as one set of fields.
+**`TextInput` is the M3 outlined text field**: a 56px box with a 1px outline,
+the label resting inside it and floating onto the outline when the field is
+focused or holds a value. Focus thickens the outline to 2px `primary` without
+moving anything; an error makes the outline, label and supporting text
+`destructive`. A `prefix` ("₹") appears once the label has floated. Hint and
+error sit below as M3 supporting text (from `Field`, 4px under the field,
+aligned with its content). The frame itself is `FieldFrame`, and the pickers
+that open a list (category, brand, supplier, customer) render their value in
+the same frame with a chevron, so a form reads as one set of fields.
+
+**The notch.** The floating label hides the outline under it with its own
+background, painted in the colour of whatever the field sits on. Screens are
+`background`; `Card`, `Modal` and `BottomSheet` tell the fields inside them
+through `SurfaceProvider` (`useSurface`), so a form never has to say where it
+lives. Wrap any new tinted container in a `SurfaceProvider`.
 
 **Dates are picked, never typed.** `DateRangeCalendar` is the M3 range picker:
 a month grid where the first tap picks the first day and the second the last,
@@ -144,7 +151,7 @@ counterpart uses, so shape tells you what a thing is before you read it.
 
 | Token | Value | M3 name | Used on |
 | --- | --- | --- | --- |
-| `xs` | 4 | extra small | the top corners of filled text fields and pickers, toasts, skeleton text bars |
+| `xs` | 4 | extra small | text fields and pickers, toasts, skeleton text bars |
 | `sm` | 8 | small | chips (filters and option choices), thumbnails |
 | `md` | 12 | medium | cards, notices, bordered list boxes, picker rows, product images |
 | `lg` | 16 | large | the floating action button |
@@ -154,10 +161,10 @@ counterpart uses, so shape tells you what a thing is before you read it.
 **Pills mean "press me" or "one of these".** Every button and icon button is a
 pill, and so is a segmented choice (equal-width options in a row, e.g. the
 transfer direction). **Chips are not pills**: a row of 8px filter chips never
-reads as a row of buttons. A filled text field is rounded at the top only
-(`rounded-t-xs`), because its bottom edge is the underline. Focus draws no ring
-around it: a 2px `primary` active indicator is laid over that 1px line, so
-nothing shifts, and an error makes the indicator `destructive`, focused or not.
+reads as a row of buttons. A text field's outline has 4px corners, drawn as a
+layer under the content so going from the 1px line to the 2px focus stroke
+never shifts anything, and an error makes the outline `destructive`, focused
+or not.
 
 ---
 
@@ -396,8 +403,18 @@ being read does not cut it off), and a polite live region on web.
 ## Overlays
 
 - **`Modal`** — a centred dialog for a focused task with its own footer actions.
-- **`BottomSheet`** — pickers and editors; keyboard-aware, safe-area aware.
+- **`BottomSheet`** — pickers, filters and editors. The M3 modal bottom sheet.
 - **`ConfirmDialog`** — stands between a tap and something not easily undone.
+
+`BottomSheet` follows the finger: drag the handle or the content to move it,
+flick or drag it down to dismiss, and the scrim fades with it. It sizes itself
+to its content, up to just below the status bar, then scrolls inside, so its
+children never scroll on their own (no `ScrollView` or `FlatList` in a sheet).
+A tap on the scrim, the Android back button and the parent setting `visible`
+to false all close it with the same animation. It is hosted in a native modal,
+so it is modal to screen readers and resizes with the keyboard on Android; on
+iOS it rises above the keyboard, because `TextInput` inside a sheet renders the
+sheet's own input (`SheetTextInput`). Built on `@gorhom/bottom-sheet`.
 
 `ConfirmDialog` requires a `description`, not just a title: "Are you sure?"
 moves a decision without informing it. The backdrop does not dismiss it — a

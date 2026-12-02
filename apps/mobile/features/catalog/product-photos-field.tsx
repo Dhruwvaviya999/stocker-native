@@ -89,11 +89,7 @@ export function ProductPhotosField({ value, onChange, onBusyChange }: ProductPho
 
   return (
     <View className="gap-3">
-      {value.length === 0 && !uploading ? (
-        <Text variant="bodySm" tone="muted">
-          Optional. A photo makes the article easy to recognise in lists and at the counter.
-        </Text>
-      ) : (
+      {value.length === 0 && !uploading ? null : (
         <View className="flex-row flex-wrap gap-3">
           {value.map((image, index) => (
             <View key={image.url}>
@@ -169,7 +165,7 @@ export function ProductPhotosField({ value, onChange, onBusyChange }: ProductPho
 
       {full ? (
         <Text variant="caption" tone="subtle">
-          {`Up to ${String(MAX_PRODUCT_PHOTOS)} photos per product.`}
+          {`Up to ${String(MAX_PRODUCT_PHOTOS)} photos.`}
         </Text>
       ) : null}
     </View>

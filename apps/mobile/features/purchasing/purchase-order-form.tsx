@@ -303,7 +303,7 @@ export function PurchaseOrderForm({
           <Card padding="lg" className="items-center gap-1">
             <Ionicons name="cube-outline" size={28} color={colors.subtle} />
             <Text variant="bodySm" tone="muted" className="text-center">
-              No items yet. Search the catalog to add what you are ordering.
+              No items yet.
             </Text>
           </Card>
         ) : (
@@ -378,11 +378,6 @@ export function PurchaseOrderForm({
                 {formatPaise(subtotalPaise)}
               </Text>
             </View>
-            {/* Said out loud, because otherwise somebody trusts this over the
-                figure the server stores a moment later. */}
-            <Text variant="caption" tone="subtle">
-              The server recalculates this when the order is saved.
-            </Text>
           </Card>
         )}
       </View>

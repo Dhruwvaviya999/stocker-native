@@ -176,8 +176,7 @@ export default function CustomerDetailScreen() {
           <Card padding="md" className="gap-1">
             <Badge label="Inactive" tone="neutral" />
             <Text variant="bodySm" tone="muted">
-              New sales cannot be recorded against this customer. Their existing sales are
-              unaffected and still resolve.
+              No new sales can be recorded.
             </Text>
           </Card>
         )}
@@ -185,7 +184,7 @@ export default function CustomerDetailScreen() {
         {contactRows.length === 0 ? (
           <Card padding="md">
             <Text variant="bodySm" tone="muted">
-              Only a name is on file. That is enough to record a sale.
+              No contact details on file.
             </Text>
           </Card>
         ) : (
@@ -314,15 +313,6 @@ export default function CustomerDetailScreen() {
               }}
               fullWidth
             />
-            {/*
-              Said plainly because "delete" is what somebody expects to find, and
-              its absence is deliberate: a customer with sales history has to keep
-              resolving, or every sale that names them becomes unreadable.
-            */}
-            <Text variant="caption" tone="subtle" className="text-center">
-              Customers are never deleted. Deactivating stops new sales while leaving their history
-              intact.
-            </Text>
           </View>
         ) : null}
 

@@ -113,7 +113,6 @@ export default function NotificationSettingsScreen() {
         <Card padding="md" className="gap-1">
           <ToggleRow
             label="Push notifications"
-            description="Off means alerts appear only in the notification centre."
             value={current.pushEnabled}
             disabled={update.isPending}
             onValueChange={(pushEnabled) => { update.mutate({ pushEnabled }); }}
@@ -123,7 +122,6 @@ export default function NotificationSettingsScreen() {
 
           <ToggleRow
             label="Low stock"
-            description="When an item falls to its reorder point."
             value={current.lowStockPushEnabled}
             // Disabled rather than hidden when push is off entirely: hiding
             // them would lose the settings a person had chosen, and make the
@@ -133,7 +131,6 @@ export default function NotificationSettingsScreen() {
           />
           <ToggleRow
             label="Out of stock"
-            description="When an item runs out completely."
             value={current.outOfStockPushEnabled}
             disabled={update.isPending || pushOff}
             onValueChange={(outOfStockPushEnabled) => { update.mutate({ outOfStockPushEnabled }); }}
@@ -177,11 +174,6 @@ export default function NotificationSettingsScreen() {
             </>
           )}
         </Card>
-
-        <Text variant="caption" tone="subtle" className="px-gutter">
-          Alerts go to admins and managers. They are raised when an item crosses a
-          threshold, not repeatedly while it stays there.
-        </Text>
       </View>
     </Screen>
   );

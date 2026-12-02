@@ -185,12 +185,6 @@ export default function PurchaseReportScreen() {
                   {formatCount(kpi.ordered.units)}
                 </Text>
               </View>
-              {/* The one sentence that stops these two blocks reading as a
-                  contradiction when they differ, which they usually will. */}
-              <Text variant="caption" tone="subtle">
-                Ordered and received are measured on different dates and are never added
-                together. An order placed this month may arrive in the next one.
-              </Text>
             </Card>
           )}
         </ReportSection>
@@ -239,8 +233,7 @@ export default function PurchaseReportScreen() {
               formatValue={formatCompactPaise}
             />
             <Text variant="caption" tone="subtle">
-              The gap between these is not profit. Stock sold this period was bought in earlier
-              ones, and no tax, cost of goods or operating expense is modelled.
+              The gap between these is not profit.
             </Text>
           </Card>
         </ReportSection>

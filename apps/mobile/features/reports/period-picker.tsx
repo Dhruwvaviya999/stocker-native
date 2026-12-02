@@ -113,8 +113,7 @@ export function PeriodPicker({ value, onChange }: PeriodPickerProps) {
           {/* Said plainly, because an exclusive end date is the single most
               common way a range report is misread. */}
           <Text variant="caption" tone="subtle">
-            Tap the first day, then the last. Both days are included; one day on its own reports
-            just that day.
+            Both days are included.
           </Text>
 
           <Button label="Apply" onPress={applyCustom} disabled={start === null} fullWidth />

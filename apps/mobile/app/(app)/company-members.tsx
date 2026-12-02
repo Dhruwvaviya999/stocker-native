@@ -250,7 +250,7 @@ export default function CompanyMembersScreen() {
         ) : (
           <View className="gap-4">
             <Text variant="bodySm" tone="muted">
-              The username is created for you from the role, e.g. staff01.
+              The username is generated, e.g. staff01.
             </Text>
 
             {createMember.errorMessage ? (
@@ -477,7 +477,7 @@ export default function CompanyMembersScreen() {
       <ConfirmDialog
         visible={confirmingRemove && selected !== null}
         title="Remove from company?"
-        description={`${selected?.user.name ?? 'This member'} loses access to this company immediately. Their past activity stays in the audit trail. To keep their account, deactivate them instead.`}
+        description={`${selected?.user.name ?? 'This member'} loses access immediately. To keep their account, deactivate them instead.`}
         confirmLabel="Remove"
         cancelLabel="Keep member"
         loading={removeMember.isPending}

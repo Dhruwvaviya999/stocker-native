@@ -3,7 +3,7 @@ import { View } from 'react-native';
 
 import { FormField } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Button, Text } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { z, zodResolver } from '@/lib/validation';
 
 import { BARCODE_MESSAGE, BARCODE_PATTERN } from '@/features/catalog';
@@ -71,11 +71,6 @@ export function ManualBarcodeEntry({
   return (
     <BottomSheet visible={visible} onClose={close} title="Enter barcode">
       <View className="gap-4 pb-2">
-        <Text variant="bodySm" tone="muted">
-          Type the digits printed under the barcode. This finds the same product
-          the camera would.
-        </Text>
-
         <FormField
           control={control}
           name="barcode"
@@ -97,7 +92,6 @@ export function ManualBarcodeEntry({
               onSubmit(values.barcode);
             })();
           }}
-          hint="6 to 64 digits"
         />
 
         <View className="gap-2">

@@ -4,7 +4,7 @@ import { RefreshControl, View } from 'react-native';
 
 import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, SegmentedButtons, Text } from '@/components/ui';
+import { SegmentedButtons } from '@/components/ui';
 import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   defaultRange,
@@ -174,17 +174,6 @@ export default function CustomerReportScreen() {
                   detail={formatPaise(kpi.walkInSubtotalPaise)}
                 />
               </KpiGrid>
-
-              <Card padding="md" className="gap-1">
-                <Text variant="bodySm" weight="medium">
-                  Walk-in sales are counted, not ranked
-                </Text>
-                <Text variant="caption" tone="subtle">
-                  A sale recorded without a customer is a real sale and is included in every
-                  total. It has no customer to attribute, so it cannot appear in the ranking
-                  below.
-                </Text>
-              </Card>
             </>
           )}
         </ReportSection>

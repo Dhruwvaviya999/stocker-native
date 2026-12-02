@@ -117,15 +117,6 @@ export function CustomerForm({
         />
       </View>
 
-      {/*
-        Said out loud because two people called "Priya Sharma" is normal and the
-        server deliberately allows it — otherwise somebody assumes a duplicate
-        name was rejected and goes looking for a record that does not exist.
-      */}
-      <Text variant="caption" tone="subtle">
-        Two customers may share a name. Phone numbers are the practical way to tell them apart.
-      </Text>
-
       {errorMessage === null ? null : (
         <Card padding="md">
           <Text variant="bodySm" tone="destructive">

@@ -1,6 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
@@ -8,7 +8,7 @@ import { BottomSheet } from '@/components/overlay';
 import { Badge, Pressable, Text } from '@/components/ui';
 import { formatPaise } from '@/lib/format';
 import { EMPTY_PRODUCT_FILTERS, useProduct, useProductList } from '@/features/catalog';
-import type { ProductListItem, ProductVariant } from '@/features/catalog';
+import type { ProductVariant } from '@/features/catalog';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -106,6 +106,8 @@ export function VariantPicker({
 
   if (productId !== null) {
     const product = productQuery.data;
+    const variants =
+      product === undefined ? [] : product.variants.filter((variant) => variant.isActive);
 
     return (
       <BottomSheet visible={visible} onClose={close} title="Select variant">
@@ -130,54 +132,50 @@ export function VariantPicker({
                 {product.articleName}
               </Text>
 
-              <FlatList
-                data={product.variants.filter((variant) => variant.isActive)}
-                keyExtractor={(item) => item.id}
-                keyboardShouldPersistTaps="handled"
-                style={{ maxHeight: 340 }}
-                renderItem={({ item }) => {
-                  const already = excludeVariantIds.includes(item.id);
-                  const attributes = formatVariantLabel(item);
+              {/* Plain rows, not a list: the sheet itself scrolls. */}
+              {variants.length === 0 ? (
+                <EmptyState icon="cube-outline" title="No active variants" />
+              ) : (
+                <View>
+                  {variants.map((item) => {
+                    const already = excludeVariantIds.includes(item.id);
+                    const attributes = formatVariantLabel(item);
 
-                  return (
-                    <Pressable
-                      onPress={() => pick(product, item)}
-                      disabled={already}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${item.sku}${attributes === '' ? '' : `, ${attributes}`}`}
-                      accessibilityState={{ disabled: already }}
-                      className={cn(
-                        'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
-                        already ? 'opacity-40' : 'active:bg-surface-secondary',
-                      )}
-                    >
-                      <View className="flex-1 gap-0.5">
-                        <Text variant="body" numberOfLines={1}>
-                          {attributes === '' ? item.sku : attributes}
-                        </Text>
-                        <Text variant="caption" tone="subtle" numberOfLines={1}>
-                          {item.sku}
-                        </Text>
-                      </View>
+                    return (
+                      <Pressable
+                        key={item.id}
+                        onPress={() => pick(product, item)}
+                        disabled={already}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${item.sku}${attributes === '' ? '' : `, ${attributes}`}`}
+                        accessibilityState={{ disabled: already }}
+                        className={cn(
+                          'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
+                          already ? 'opacity-40' : 'active:bg-surface-secondary',
+                        )}
+                      >
+                        <View className="flex-1 gap-0.5">
+                          <Text variant="body" numberOfLines={1}>
+                            {attributes === '' ? item.sku : attributes}
+                          </Text>
+                          <Text variant="caption" tone="subtle" numberOfLines={1}>
+                            {item.sku}
+                          </Text>
+                        </View>
 
-                      <View className="items-end gap-1">
-                        <Text variant="bodySm" tone="muted">
-                          {formatPaise(item.effectivePurchasePricePaise)}
-                        </Text>
-                        {/* Shown greyed rather than removed, so the row does not
-                            reflow under a thumb that is already moving. */}
-                        {already ? <Badge label={addedLabel} tone="neutral" /> : null}
-                      </View>
-                    </Pressable>
-                  );
-                }}
-                ListEmptyComponent={
-                  <EmptyState
-                    icon="cube-outline"
-                    title="No active variants"
-                  />
-                }
-              />
+                        <View className="items-end gap-1">
+                          <Text variant="bodySm" tone="muted">
+                            {formatPaise(item.effectivePurchasePricePaise)}
+                          </Text>
+                          {/* Shown greyed rather than removed, so the row does not
+                              reflow under a thumb that is already moving. */}
+                          {already ? <Badge label={addedLabel} tone="neutral" /> : null}
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              )}
             </>
           )}
         </View>
@@ -200,39 +198,38 @@ export function VariantPicker({
 
         {query.isPending ? <LoadingState label="Loading products" size="sm" /> : null}
 
+        {/* Plain rows, not a list: the sheet itself scrolls. */}
         {query.isSuccess ? (
-          <FlatList
-            data={products}
-            keyExtractor={(item: ProductListItem) => item.id}
-            keyboardShouldPersistTaps="handled"
-            style={{ maxHeight: 360 }}
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => setProductId(item.id)}
-                accessibilityRole="button"
-                accessibilityLabel={item.articleName}
-                accessibilityHint="Shows this product's variants"
-                className="min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3 active:bg-surface-secondary"
-              >
-                <View className="flex-1 gap-0.5">
-                  <Text variant="body" numberOfLines={1}>
-                    {item.articleName}
-                  </Text>
-                  <Text variant="caption" tone="subtle" numberOfLines={1}>
-                    {item.articleNo} · {item.variantCount} variant
-                    {item.variantCount === 1 ? '' : 's'}
-                  </Text>
-                </View>
-                <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
-              </Pressable>
-            )}
-            ListEmptyComponent={
-              <EmptyState
-                icon="search-outline"
-                title={debouncedSearch === '' ? 'No products yet' : 'No matching products'}
-              />
-            }
-          />
+          products.length === 0 ? (
+            <EmptyState
+              icon="search-outline"
+              title={debouncedSearch === '' ? 'No products yet' : 'No matching products'}
+            />
+          ) : (
+            <View>
+              {products.map((item) => (
+                <Pressable
+                  key={item.id}
+                  onPress={() => setProductId(item.id)}
+                  accessibilityRole="button"
+                  accessibilityLabel={item.articleName}
+                  accessibilityHint="Shows this product's variants"
+                  className="min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3 active:bg-surface-secondary"
+                >
+                  <View className="flex-1 gap-0.5">
+                    <Text variant="body" numberOfLines={1}>
+                      {item.articleName}
+                    </Text>
+                    <Text variant="caption" tone="subtle" numberOfLines={1}>
+                      {item.articleNo} · {item.variantCount} variant
+                      {item.variantCount === 1 ? '' : 's'}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
+                </Pressable>
+              ))}
+            </View>
+          )
         ) : null}
       </View>
     </BottomSheet>

@@ -671,9 +671,6 @@ describe('StockOperationScreen', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('0'), '10');
 
     expect(await screen.findByText('33')).toBeTruthy();
-    // Said out loud, because otherwise somebody trusts this over the figure the
-    // server returns a second later.
-    expect(screen.getByText('Expected result. The server confirms the final figure.')).toBeTruthy();
   });
 
   it('warns before submitting when the shelf does not hold enough', async () => {
@@ -757,7 +754,7 @@ describe('StockOperationScreen', () => {
     await fireEvent.changeText(screen.getByPlaceholderText('0'), '23');
 
     expect(
-      await screen.findByText(/No change — the count matches\. This is still recorded/),
+      await screen.findByText(/No change — the count matches\./),
     ).toBeTruthy();
 
     await fireEvent.changeText(screen.getByPlaceholderText('Why the count differs'), 'Verified');

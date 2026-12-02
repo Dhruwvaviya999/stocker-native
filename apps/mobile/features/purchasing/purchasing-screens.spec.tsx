@@ -396,7 +396,7 @@ describe('SupplierDetailScreen', () => {
     );
   });
 
-  it('offers deactivation only to an admin, and says nothing is deleted', async () => {
+  it('offers deactivation only to an admin', async () => {
     signedIn(ADMIN);
     mockParams = { id: 'sup-1' };
 
@@ -404,7 +404,6 @@ describe('SupplierDetailScreen', () => {
     await screen.findByText('Ravi Menon');
 
     expect(screen.getByLabelText('Deactivate supplier')).toBeTruthy();
-    expect(screen.getByText(/Suppliers are never deleted/)).toBeTruthy();
   });
 
   it('withholds deactivation from a manager', async () => {
@@ -603,9 +602,6 @@ describe('PurchaseDetailScreen', () => {
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
-    expect(
-      screen.getByText(/partly delivered order cannot be cancelled/),
-    ).toBeTruthy();
   });
 
   it('offers nothing but history on a RECEIVED order', async () => {
@@ -619,7 +615,6 @@ describe('PurchaseDetailScreen', () => {
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
     expect(screen.queryByLabelText('Edit order')).toBeNull();
-    expect(screen.getByText(/This order is complete/)).toBeTruthy();
   });
 
   it('withholds every action from STAFF', async () => {

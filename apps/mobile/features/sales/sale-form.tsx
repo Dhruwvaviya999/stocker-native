@@ -258,9 +258,6 @@ export function SaleForm({
             setCustomerName(name);
           }}
         />
-        <Text variant="caption" tone="subtle">
-          A walk-in sale is complete without a name. Add one only if it is worth keeping.
-        </Text>
       </View>
 
       {/* ----------------------------------------------------------------- */}
@@ -293,7 +290,7 @@ export function SaleForm({
           <Card padding="lg" className="items-center gap-1">
             <Ionicons name="cart-outline" size={28} color={colors.subtle} />
             <Text variant="bodySm" tone="muted" className="text-center">
-              No items yet. Search the catalog to add what is being sold.
+              No items yet.
             </Text>
           </Card>
         ) : (
@@ -382,11 +379,6 @@ export function SaleForm({
                 {totalQuantity}
               </Text>
             </View>
-            {/* Said out loud, because otherwise somebody trusts this over the
-                figure the server stores a moment later. */}
-            <Text variant="caption" tone="subtle">
-              The server recalculates this when the sale is saved.
-            </Text>
           </Card>
         )}
       </View>
@@ -417,7 +409,7 @@ export function SaleForm({
         goods will be surprised by the stock refusal later.
       */}
       <Text variant="caption" tone="subtle">
-        Saving records the sale only. No stock moves until it is fulfilled.
+        No stock moves until the sale is fulfilled.
       </Text>
 
       {errorMessage === null ? null : (

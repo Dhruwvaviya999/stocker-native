@@ -734,9 +734,7 @@ describe('ScanScreen — what a result offers', () => {
     expect(await screen.findByText(SCANNED_LABEL)).toBeTruthy();
     expect(screen.getByText('Inactive')).toBeTruthy();
     expect(
-      screen.getByText(
-        'This variant is inactive, so it cannot take new stock movements or be sold.',
-      ),
+      screen.getByText('Inactive variant: no stock movements or sales.'),
     ).toBeTruthy();
     // A button whose only outcome is a 409 is worse than no button.
     expect(screen.queryByLabelText('Stock in')).toBeNull();
@@ -755,9 +753,7 @@ describe('ScanScreen — what a result offers', () => {
     expect(await screen.findByText(SCANNED_LABEL)).toBeTruthy();
     expect(screen.getByText('Inactive')).toBeTruthy();
     expect(
-      screen.getByText(
-        'This product is inactive, so it cannot take new stock movements or be sold.',
-      ),
+      screen.getByText('Inactive product: no stock movements or sales.'),
     ).toBeTruthy();
     expect(screen.queryByLabelText('Stock in')).toBeNull();
     expect(screen.queryByLabelText('Stock out')).toBeNull();

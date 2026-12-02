@@ -185,16 +185,6 @@ export default function ProductReportScreen() {
                   {formatCount(kpi.newProducts)}
                 </Text>
               </Card>
-
-              {/*
-                Zero stock is the reliable current-state fact. A low-stock alert
-                would need a reorder threshold per variant, and none is modelled
-                — inventing one would be a number nobody agreed to.
-              */}
-              <Text variant="caption" tone="subtle">
-                Products without stock are counted exactly. Low-stock warnings need a reorder
-                level per variant, which is not yet part of the catalog.
-              </Text>
             </>
           )}
         </ReportSection>

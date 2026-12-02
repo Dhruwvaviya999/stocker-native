@@ -9,6 +9,8 @@
 /* eslint-disable @typescript-eslint/no-require-imports */
 
 import { configure as configureTestingLibrary } from '@testing-library/react-native';
+// The gesture handler's native module, for the root view the sheet renders in.
+import 'react-native-gesture-handler/jestSetup';
 
 /**
  * How long `findBy*` and `waitFor` are allowed to wait.
@@ -76,7 +78,41 @@ jest.mock('expo-secure-store', () => {
 });
 
 /** Fixed insets, so `Screen` can lay out without a native safe-area provider. */
-jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+
+/**
+ * The bottom sheet's gestures and springs are native. Its own mock renders the
+ * sheet's content in place, so a test opens a sheet and reads what is in it;
+ * the native modal that hosts it still gates on `visible`.
+ *
+ * The library's mock makes `close()` a no-op, so a sheet would never report
+ * that it has gone and would stay on screen. Here closing reports at once, as
+ * the real sheet does when its closing animation ends.
+ */
+jest.mock('@gorhom/bottom-sheet', () => {
+  const mock = require('@gorhom/bottom-sheet/mock');
+
+  class BottomSheet extends mock.default {
+    close(): void {
+      this.props.onClose?.();
+    }
+
+    forceClose(): void {
+      this.props.onClose?.();
+    }
+  }
+
+  return {
+    // The mock is CommonJS; without this flag Babel's interop would hand the
+    // whole module object to `import BottomSheet from ...`.
+    __esModule: true,
+    ...mock,
+    default: BottomSheet,
+  };
+});
 
 /*
  * ============ REDUCE MOTION IS ON IN TESTS ============
@@ -123,9 +159,8 @@ jest.mock('expo-network', () => require('./network-mock'));
  * AsyncStorage ships its own in-memory Jest mock, so the persistence layer runs
  * for real against something with the same contract.
  */
-jest.mock(
-  '@react-native-async-storage/async-storage',
-  () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
 );
 
 /**
@@ -139,8 +174,7 @@ interface AsyncStorageLike {
 
 export function resetAsyncStorage(): Promise<void> {
   const mock = jest.requireMock('@react-native-async-storage/async-storage') as
-    | AsyncStorageLike
-    | { default: AsyncStorageLike };
+    AsyncStorageLike | { default: AsyncStorageLike };
   const storage = 'clear' in mock ? mock : mock.default;
   return storage.clear();
 }

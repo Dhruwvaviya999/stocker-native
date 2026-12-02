@@ -440,15 +440,6 @@ describe('ProductDetailScreen', () => {
     });
   });
 
-  it('explains that products are never deleted', async () => {
-    signedIn(FULL);
-    api.fetchProduct.mockResolvedValue(detail());
-
-    await renderWithProviders(<ProductDetailScreen />);
-
-    expect(await screen.findByText(/never deleted/i)).toBeOnTheScreen();
-  });
-
   it('adds a variant', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());

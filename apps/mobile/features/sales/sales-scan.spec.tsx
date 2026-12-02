@@ -572,7 +572,7 @@ describe('scanning items onto a new sale', () => {
     }
     // The one sales call that would move goods.
     expect(salesApi.fulfilSale).not.toHaveBeenCalled();
-    expect(screen.getByText(/No stock moves until it is fulfilled/)).toBeOnTheScreen();
+    expect(screen.getByText(/No stock moves until the sale is fulfilled/)).toBeOnTheScreen();
   });
 });
 

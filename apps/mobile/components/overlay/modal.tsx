@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Modal as RNModal, ScrollView, View } from 'react-native';
 
-import { IconButton, Pressable, Text } from '@/components/ui';
+import { IconButton, Pressable, SurfaceProvider, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 export interface ModalProps {
@@ -59,35 +59,37 @@ export function Modal({
           accessibilityViewIsModal
           className="max-h-[80%] w-full max-w-[440px] overflow-hidden rounded-xl bg-surface"
         >
-          {title ? (
-            <View className="flex-row items-center justify-between gap-3 px-gutter-lg pb-3 pt-gutter-lg">
-              <Text variant="heading" className="flex-1">
-                {title}
-              </Text>
-              <IconButton
-                icon="close"
-                accessibilityLabel="Close"
-                variant="ghost"
-                size="sm"
-                onPress={onClose}
-              />
-            </View>
-          ) : null}
+          <SurfaceProvider value="surface">
+            {title ? (
+              <View className="flex-row items-center justify-between gap-3 px-gutter-lg pb-3 pt-gutter-lg">
+                <Text variant="heading" className="flex-1">
+                  {title}
+                </Text>
+                <IconButton
+                  icon="close"
+                  accessibilityLabel="Close"
+                  variant="ghost"
+                  size="sm"
+                  onPress={onClose}
+                />
+              </View>
+            ) : null}
 
-          <ScrollView
-            className="shrink"
-            keyboardShouldPersistTaps="handled"
-            alwaysBounceVertical={false}
-            showsVerticalScrollIndicator={false}
-          >
-            <View className={cn('px-gutter-lg pb-gutter-lg', title ? undefined : 'pt-gutter-lg')}>
-              {children}
-            </View>
-          </ScrollView>
+            <ScrollView
+              className="shrink"
+              keyboardShouldPersistTaps="handled"
+              alwaysBounceVertical={false}
+              showsVerticalScrollIndicator={false}
+            >
+              <View className={cn('px-gutter-lg pb-gutter-lg', title ? undefined : 'pt-gutter-lg')}>
+                {children}
+              </View>
+            </ScrollView>
 
-          {footer ? (
-            <View className="border-t border-border px-gutter-lg py-4">{footer}</View>
-          ) : null}
+            {footer ? (
+              <View className="border-t border-border px-gutter-lg py-4">{footer}</View>
+            ) : null}
+          </SurfaceProvider>
         </View>
       </View>
     </RNModal>

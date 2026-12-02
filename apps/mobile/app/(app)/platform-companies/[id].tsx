@@ -182,7 +182,7 @@ export default function PlatformCompanyScreen() {
         {members.data && members.data.length > 0 ? (
           <>
             <Text variant="bodySm" tone="muted">
-              Choose a member to set a new password for them.
+              Choose a member to reset their password.
             </Text>
             <Card variant="outlined" padding="none" className="overflow-hidden">
               {members.data.map((member, index) => (
@@ -235,8 +235,7 @@ export default function PlatformCompanyScreen() {
             {/* The notice says they can sign in; a deactivated member cannot. */}
             {selected.isActive ? null : (
               <Text variant="bodySm" tone="muted">
-                Their access to this company is deactivated, so they cannot sign in until a company
-                admin reactivates it.
+                Deactivated: cannot sign in until reactivated.
               </Text>
             )}
             <CredentialNotice

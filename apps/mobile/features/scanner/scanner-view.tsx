@@ -156,7 +156,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
             icon="help-circle-outline"
             tone="warning"
             title="Barcode not found"
-            description="No product in this company carries that barcode. Check the label, or add the barcode to the product in the catalog."
+            description="Check the label, or add it to the product."
             barcode={state.barcode}
             primary={again}
             {...(alternative === undefined ? {} : { secondary: alternative })}
@@ -168,7 +168,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
             icon="alert-circle-outline"
             tone="warning"
             title="That is not a product barcode"
-            description="Stocker reads product barcodes of 6 to 64 digits. Check the label, or type the digits printed under it."
+            description="Product barcodes are 6 to 64 digits."
             barcode={state.barcode}
             primary={again}
             {...(alternative === undefined ? {} : { secondary: alternative })}
@@ -237,7 +237,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
           icon="phone-portrait-outline"
           tone="neutral"
           title="Scanning needs a phone camera"
-          description="Barcode scanning is available in the Stocker app on a phone or tablet. You can still find a product by typing its barcode."
+          description="Use the Stocker app on a phone or tablet."
           primary={{ label: 'Enter barcode', onPress: () => setManualOpen(true) }}
         />
       ),

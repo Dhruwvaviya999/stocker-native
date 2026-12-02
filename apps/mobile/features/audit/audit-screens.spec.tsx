@@ -467,17 +467,6 @@ describe('one event in full', () => {
     expect(screen.queryByText('should not be rendered')).toBeNull();
   });
 
-  it('says out loud that the record cannot be changed', async () => {
-    signedIn(MANAGER_PERMISSIONS);
-    mockParams = { id: 'audit-1' };
-    mockGet.mockResolvedValue(serverRecord());
-
-    await renderWithProviders(<AuditDetailScreen />);
-    await screen.findByText('Sale fulfilled');
-
-    expect(screen.getByText(/cannot be edited or removed/)).toBeTruthy();
-  });
-
   it('offers no way to edit or delete', async () => {
     signedIn(MANAGER_PERMISSIONS);
     mockParams = { id: 'audit-1' };

@@ -1,5 +1,5 @@
 /**
- * The Material 3 form fields' contract: the filled text field keeps its label
+ * The Material 3 form fields' contract: the outlined text field keeps its label
  * as the field's accessible name while the label floats, and the range
  * calendar picks a range in two taps without ever offering a day it forbids.
  */
@@ -20,7 +20,7 @@ function dayName(date: Date): string {
   });
 }
 
-describe('TextInput (filled, floating label)', () => {
+describe('TextInput (outlined, floating label)', () => {
   it('keeps the label as the accessible name of the field', async () => {
     await renderWithProviders(<TextInput label="Company code" value="" onChangeText={jest.fn()} />);
 
@@ -45,6 +45,20 @@ describe('TextInput (filled, floating label)', () => {
     );
 
     expect(await screen.findByLabelText('Article name, required')).toBeOnTheScreen();
+  });
+
+  it('shows a prefix only once the label has floated', async () => {
+    const view = await renderWithProviders(
+      <TextInput label="Price" prefix="₹" value="" onChangeText={jest.fn()} />,
+    );
+    await screen.findByLabelText('Price');
+    expect(screen.queryByText('₹')).toBeNull();
+
+    await view.rerender(
+      <TextInput label="Price" prefix="₹" value="1499" onChangeText={jest.fn()} />,
+    );
+
+    expect(screen.getByText('₹')).toBeOnTheScreen();
   });
 });
 

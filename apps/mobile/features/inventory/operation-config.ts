@@ -49,8 +49,9 @@ export interface OperationConfig {
   reasonRequired: boolean;
   /** Label above the quantity field. */
   quantityLabel: string;
-  quantityHint: string;
-  /** Sentence under the title explaining what this does to stock. */
+  /** Under the quantity field. Only where it changes what the person types. */
+  quantityHint?: string;
+  /** What this does to stock. The accessibility hint on the operation's buttons. */
   description: string;
 }
 
@@ -65,7 +66,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:stock_in',
     reasonRequired: false,
     quantityLabel: 'Quantity received',
-    quantityHint: 'How many units arrived',
     description: 'Books goods in and records a purchase movement.',
   },
   'stock-out': {
@@ -78,7 +78,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:stock_out',
     reasonRequired: false,
     quantityLabel: 'Quantity issued',
-    quantityHint: 'How many units left this location',
     description: 'Takes goods out and records a sale movement.',
   },
   transfer: {
@@ -91,7 +90,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:transfer',
     reasonRequired: false,
     quantityLabel: 'Quantity to move',
-    quantityHint: 'Both locations change together, or neither does',
     description: 'Moves stock between locations. The total on hand does not change.',
   },
   adjustment: {
@@ -120,7 +118,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:return',
     reasonRequired: false,
     quantityLabel: 'Quantity returned',
-    quantityHint: 'How many units came back',
     description: 'Puts goods a customer brought back into stock.',
   },
 };

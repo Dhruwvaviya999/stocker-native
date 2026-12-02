@@ -85,7 +85,6 @@ function lowStockFigure(inventory: InventorySummary): {
 interface QuickLink {
   key: string;
   label: string;
-  description: string;
   icon: IoniconName;
   open: () => void;
   visible: boolean;
@@ -158,7 +157,6 @@ export default function DashboardScreen() {
         {
           key: 'sales',
           label: 'Sales report',
-          description: 'Trend, top products and customers',
           icon: 'trending-up-outline' as const,
           open: () => router.push('/reports/sales'),
           visible: canSeeSales,
@@ -166,7 +164,6 @@ export default function DashboardScreen() {
         {
           key: 'purchases',
           label: 'Purchase report',
-          description: 'Ordered against received',
           icon: 'cart-outline' as const,
           open: () => router.push('/reports/purchases'),
           visible: canSeePurchases,
@@ -174,7 +171,6 @@ export default function DashboardScreen() {
         {
           key: 'inventory',
           label: 'Inventory report',
-          description: 'Where stock sits and what moved it',
           icon: 'file-tray-full-outline' as const,
           open: () => router.push('/reports/inventory'),
           visible: canSeeInventory,
@@ -182,7 +178,6 @@ export default function DashboardScreen() {
         {
           key: 'products',
           label: 'Product report',
-          description: 'Catalog coverage and best sellers',
           icon: 'cube-outline' as const,
           open: () => router.push('/reports/products'),
           visible: canSeeProducts,
@@ -190,7 +185,6 @@ export default function DashboardScreen() {
         {
           key: 'customers',
           label: 'Customer report',
-          description: 'Who buys, and how often',
           icon: 'people-outline' as const,
           open: () => router.push('/reports/customers'),
           visible: canSeeCustomers,
@@ -591,18 +585,12 @@ export default function DashboardScreen() {
                     onPress={link.open}
                     accessibilityRole="button"
                     accessibilityLabel={link.label}
-                    accessibilityHint={link.description}
                     className="min-h-touch-min flex-row items-center gap-3 px-4 py-3 active:bg-surface-secondary"
                   >
                     <Ionicons name={link.icon} size={20} color={colors.subtle} />
-                    <View className="flex-1 gap-0.5">
-                      <Text variant="body" weight="medium">
-                        {link.label}
-                      </Text>
-                      <Text variant="caption" tone="subtle">
-                        {link.description}
-                      </Text>
-                    </View>
+                    <Text variant="body" weight="medium" className="flex-1">
+                      {link.label}
+                    </Text>
                     <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
                   </Pressable>
                 </View>

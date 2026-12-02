@@ -247,8 +247,8 @@ export function ScanActions({
         <Card padding="md" variant="flat">
           <Text variant="bodySm" tone="muted">
             {lookup.variant.isActive
-              ? 'This product is inactive, so it cannot take new stock movements or be sold.'
-              : 'This variant is inactive, so it cannot take new stock movements or be sold.'}
+              ? 'Inactive product: no stock movements or sales.'
+              : 'Inactive variant: no stock movements or sales.'}
           </Text>
         </Card>
       )}

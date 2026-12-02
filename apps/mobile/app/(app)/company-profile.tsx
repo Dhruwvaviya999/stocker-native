@@ -161,11 +161,7 @@ export default function CompanyProfileScreen() {
               accessibilityHint="Saves the company name"
             />
           </View>
-        ) : (
-          <Text variant="bodySm" tone="subtle">
-            Only company administrators can change these details.
-          </Text>
-        )}
+        ) : null}
       </View>
     </Screen>
   );

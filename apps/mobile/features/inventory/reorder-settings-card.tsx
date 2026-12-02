@@ -158,7 +158,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
         <View className="gap-3">
           <TextInput
             label="Min stock"
-            hint="Alert when stock at this location falls to this level. Leave blank for no alert."
+            hint="Blank means no alert."
             value={point}
             onChangeText={setPoint}
             keyboardType="number-pad"
@@ -167,7 +167,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
           />
           <TextInput
             label="Reorder up to"
-            hint="What a restock should bring it up to. Used only to suggest a quantity."
+            hint="Blank means no suggested order."
             value={target}
             onChangeText={setTarget}
             keyboardType="number-pad"
@@ -238,8 +238,7 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
 
           {position.reorderPoint === null ? (
             <Text variant="caption" tone="subtle">
-              No min stock is set, so this location is only reported when it runs out
-              completely.
+              No min stock set: alerts only at zero.
             </Text>
           ) : null}
 
@@ -247,7 +246,6 @@ export function ReorderSettingsCard({ position }: ReorderSettingsCardProps) {
             <>
               <ToggleRow
                 label="Alerts for this item"
-                description="Off keeps the thresholds and stops the notifications."
                 value={position.isReorderEnabled}
                 disabled={update.isPending}
                 onValueChange={(next) => { update.mutate({ isReorderEnabled: next }); }}

@@ -354,38 +354,6 @@ export default function SaleDetailScreen() {
             />
           ) : null}
         </View>
-
-        {/*
-          Each of these explains an ABSENCE. A screen that simply omits the
-          button leaves somebody hunting for it; saying why is cheaper than the
-          support call.
-        */}
-        {sale.status === 'CONFIRMED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            Confirming committed to this sale. No stock has moved yet — that happens when it is
-            fulfilled.
-          </Text>
-        ) : null}
-
-        {sale.status === 'FULFILLED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            The goods have left. A fulfilled sale cannot be cancelled — taking the goods back is a
-            return, which is recorded in its own right.
-          </Text>
-        ) : null}
-
-        {sale.status === 'RETURNED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            The stock is back. Further corrections are made through an inventory adjustment, which
-            is itself recorded.
-          </Text>
-        ) : null}
-
-        {sale.status === 'CANCELLED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            This sale was cancelled before any goods left. Nothing was moved.
-          </Text>
-        ) : null}
       </View>
 
       {/*

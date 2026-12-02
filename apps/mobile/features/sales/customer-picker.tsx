@@ -1,9 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
-import { SearchInput } from '@/components/form';
+import { Field, FIELD_ICON_SIZE, FieldFrame, SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
 import { Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
@@ -81,40 +81,34 @@ export function CustomerPicker({
       : valueName !== undefined && valueName !== null && valueName !== ''
         ? valueName
         : 'Selected customer';
+  const hasError = typeof error === 'string' && error.length > 0;
 
   return (
-    <View className="gap-1.5">
-      <Pressable
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel="Choose customer"
-        accessibilityValue={{ text: label }}
-        accessibilityState={{ disabled }}
-        // M3 filled dropdown field: the label sits inside, above the value.
-        // px like TextInput's box (rem is 14px on native), so the two line up.
-        className={cn(
-          'min-h-[56px] flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-[16px] py-[8px]',
-          error === undefined ? 'border-border-strong' : 'border-destructive',
-          disabled && 'opacity-50',
-        )}
-      >
-        <View className="flex-1">
-          <Text variant="caption" tone={error === undefined ? 'muted' : 'destructive'}>
-            Customer
-          </Text>
-          <Text variant="body" tone={value === null ? 'subtle' : 'default'} numberOfLines={1}>
-            {label}
-          </Text>
-        </View>
-        <Ionicons name="chevron-down" size={18} color={colors.subtle} />
-      </Pressable>
-
-      {error === undefined ? null : (
-        <Text variant="caption" tone="destructive">
-          {error}
-        </Text>
-      )}
+    <View>
+      <Field error={error}>
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel="Choose customer"
+          accessibilityValue={{ text: label }}
+          accessibilityState={{ disabled }}
+          className="active:opacity-80"
+        >
+          {/* M3 outlined dropdown field. Always floated: a walk-in is a value, not a blank. */}
+          <FieldFrame
+            label="Customer"
+            floated
+            error={hasError}
+            disabled={disabled}
+            trailing={<Ionicons name="chevron-down" size={FIELD_ICON_SIZE} color={colors.muted} />}
+          >
+            <Text variant="body" numberOfLines={1}>
+              {label}
+            </Text>
+          </FieldFrame>
+        </Pressable>
+      </Field>
 
       <BottomSheet visible={open} onClose={close} title="Select customer">
         <View className="gap-3 pb-2">
@@ -144,46 +138,44 @@ export function CustomerPicker({
 
           {query.isPending ? <LoadingState label="Loading customers" size="sm" /> : null}
 
+          {/* Plain rows, not a list: the sheet itself scrolls. */}
           {query.isSuccess ? (
-            <FlatList
-              data={customers}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-              // Bounded so the sheet cannot grow past the screen on a long list.
-              style={{ maxHeight: 320 }}
-              renderItem={({ item }) => (
-                <Pressable
-                  onPress={() => select(item)}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.name}
-                  accessibilityState={{ selected: item.id === value }}
-                  className={cn(
-                    'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
-                    'active:bg-surface-secondary',
-                  )}
-                >
-                  <View className="flex-1 gap-0.5">
-                    <Text variant="body" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    {item.phone === undefined ? null : (
-                      <Text variant="caption" tone="subtle" numberOfLines={1}>
-                        {item.phone}
-                      </Text>
+            customers.length === 0 ? (
+              <EmptyState
+                icon="people-outline"
+                title={debouncedSearch === '' ? 'No customers yet' : 'No matching customers'}
+              />
+            ) : (
+              <View>
+                {customers.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => select(item)}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.name}
+                    accessibilityState={{ selected: item.id === value }}
+                    className={cn(
+                      'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
+                      'active:bg-surface-secondary',
                     )}
-                  </View>
-                  {item.id === value ? (
-                    <Ionicons name="checkmark" size={18} color={colors.primary} />
-                  ) : null}
-                </Pressable>
-              )}
-              ListEmptyComponent={
-                <EmptyState
-                  icon="people-outline"
-                  title={debouncedSearch === '' ? 'No customers yet' : 'No matching customers'}
-                />
-              }
-            />
+                  >
+                    <View className="flex-1 gap-0.5">
+                      <Text variant="body" numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      {item.phone === undefined ? null : (
+                        <Text variant="caption" tone="subtle" numberOfLines={1}>
+                          {item.phone}
+                        </Text>
+                      )}
+                    </View>
+                    {item.id === value ? (
+                      <Ionicons name="checkmark" size={18} color={colors.primary} />
+                    ) : null}
+                  </Pressable>
+                ))}
+              </View>
+            )
           ) : null}
         </View>
       </BottomSheet>

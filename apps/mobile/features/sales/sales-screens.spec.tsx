@@ -385,16 +385,6 @@ describe('SaleDetailScreen', () => {
     expect(screen.queryByLabelText('Confirm sale')).toBeNull();
   });
 
-  it('says that confirming has moved no stock', async () => {
-    // The single most surprising property of Phase 7, so it is stated rather
-    // than discovered at fulfilment.
-    signedIn(MANAGER);
-    await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
-
-    expect(screen.getByText(/No stock has moved yet/)).toBeTruthy();
-  });
-
   it('offers Edit, Confirm and Cancel on a DRAFT — and never Fulfil', async () => {
     signedIn(MANAGER);
     api.fetchSale.mockResolvedValue(detail({ status: 'DRAFT' }));
@@ -418,7 +408,6 @@ describe('SaleDetailScreen', () => {
 
     expect(screen.queryByLabelText('Cancel sale')).toBeNull();
     expect(screen.getByLabelText('Return sale')).toBeTruthy();
-    expect(screen.getByText(/cannot be cancelled/)).toBeTruthy();
   });
 
   it('offers nothing at all on a terminal sale', async () => {
@@ -532,12 +521,13 @@ describe('NewSaleScreen', () => {
     expect(screen.getByText('3 · NOTES')).toBeTruthy();
   });
 
-  it('defaults to a walk-in, which is a complete sale on its own', async () => {
+  it('defaults to a walk-in', async () => {
     signedIn(STAFF);
 
     await renderWithProviders(<NewSaleScreen />);
 
-    expect(await screen.findByText(/A walk-in sale is complete without a name/)).toBeTruthy();
+    const picker = await screen.findByLabelText('Choose customer');
+    expect(picker).toHaveAccessibilityValue({ text: 'Walk-in customer' });
   });
 
   it('says that saving moves no stock', async () => {
@@ -545,7 +535,7 @@ describe('NewSaleScreen', () => {
 
     await renderWithProviders(<NewSaleScreen />);
 
-    expect(await screen.findByText(/No stock moves until it is fulfilled/)).toBeTruthy();
+    expect(await screen.findByText(/No stock moves until the sale is fulfilled/)).toBeTruthy();
   });
 
   it('offers only active customers, because the server refuses the rest', async () => {
@@ -590,7 +580,7 @@ describe('FulfilScreen', () => {
     await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText(/Quantity for/)).toBeNull();
-    expect(screen.getByText(/There is no partial fulfilment/)).toBeTruthy();
+    expect(screen.getByText('The whole sale leaves one location.')).toBeTruthy();
   });
 
   it('shows what is on the shelf at the chosen location', async () => {
@@ -961,7 +951,7 @@ describe('CustomerDetailScreen', () => {
     expect(api.fetchCustomerSales).toHaveBeenCalledWith('cus-1', 1, 20, expect.anything());
   });
 
-  it('says a name alone is enough when nothing else is on file', async () => {
+  it('says when nothing but a name is on file', async () => {
     signedIn(MANAGER);
     api.fetchCustomer.mockResolvedValue(
       customer({ phone: undefined, email: undefined, address: undefined, notes: undefined }),
@@ -969,17 +959,16 @@ describe('CustomerDetailScreen', () => {
 
     await renderWithProviders(<CustomerDetailScreen />);
 
-    expect(await screen.findByText(/That is enough to record a sale/)).toBeTruthy();
+    expect(await screen.findByText('No contact details on file.')).toBeTruthy();
   });
 
-  it('offers deactivation only to an admin, and says nothing is deleted', async () => {
+  it('offers deactivation only to an admin', async () => {
     signedIn(ADMIN);
 
     await renderWithProviders(<CustomerDetailScreen />);
     await screen.findByText('+91 98200 12345');
 
     expect(screen.getByLabelText('Deactivate customer')).toBeTruthy();
-    expect(screen.getByText(/Customers are never deleted/)).toBeTruthy();
   });
 
   it('withholds deactivation from a manager', async () => {
@@ -1011,12 +1000,12 @@ describe('CustomerDetailScreen', () => {
     });
   });
 
-  it('explains that an inactive customer keeps their history', async () => {
+  it('says that an inactive customer takes no new sales', async () => {
     signedIn(ADMIN);
     api.fetchCustomer.mockResolvedValue(customer({ isActive: false }));
 
     await renderWithProviders(<CustomerDetailScreen />);
 
-    expect(await screen.findByText(/Their existing sales are unaffected/)).toBeTruthy();
+    expect(await screen.findByText('No new sales can be recorded.')).toBeTruthy();
   });
 });

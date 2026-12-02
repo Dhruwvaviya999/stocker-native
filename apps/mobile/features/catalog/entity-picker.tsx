@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
-import { SearchInput } from '@/components/form';
+import { Field, FIELD_ICON_SIZE, FieldFrame, SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
 import { Pressable, Text } from '@/components/ui';
+import { typography } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -13,9 +14,6 @@ import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useBrands, useCategories } from './use-catalog';
 
 const CHECK_ICON_SIZE = 20;
-const CHEVRON_SIZE = 18;
-/** Tall enough to show several options, short enough to leave context visible. */
-const LIST_MAX_HEIGHT = 320;
 
 export type EntityKind = 'category' | 'brand';
 
@@ -82,44 +80,36 @@ export function EntityPicker({
 
   return (
     <View className="w-full">
-      <Pressable
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={`Opens the ${kind} picker`}
-        accessibilityState={{ disabled }}
-        // M3 filled dropdown field: the label sits inside, above the value.
-        // px like TextInput's box (rem is 14px on native), so the two line up.
-        className={cn(
-          'min-h-[56px] flex-row items-center justify-between gap-2 rounded-t-xs border-b bg-surface-secondary px-[16px] py-[8px]',
-          hasError ? 'border-destructive' : 'border-border-strong',
-          disabled && 'opacity-60',
-        )}
-      >
-        <View className="flex-1">
-          <Text variant="caption" tone={hasError ? 'destructive' : 'muted'}>
-            {label}
-            {required ? <Text variant="caption" tone="destructive">{' *'}</Text> : null}
-          </Text>
-          <Text variant="body" tone={displayName === null ? 'subtle' : 'default'} numberOfLines={1}>
-            {displayName ?? `Select a ${kind}`}
-          </Text>
-        </View>
-        <Ionicons name="chevron-down" size={CHEVRON_SIZE} color={colors.subtle} />
-      </Pressable>
-
-      {hasError ? (
-        <Text
-          variant="caption"
-          tone="destructive"
-          className="mt-1.5"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
+      <Field error={error}>
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint={`Opens the ${kind} picker`}
+          accessibilityState={{ disabled }}
+          className="active:opacity-80"
         >
-          {error}
-        </Text>
-      ) : null}
+          {/* M3 outlined dropdown field: the resting label is the prompt. */}
+          <FieldFrame
+            label={label}
+            required={required}
+            floated={displayName !== null}
+            error={hasError}
+            disabled={disabled}
+            trailing={<Ionicons name="chevron-down" size={FIELD_ICON_SIZE} color={colors.muted} />}
+          >
+            {/* One body line tall even while empty, so the field stays 56px. */}
+            <View style={{ minHeight: typography.body.lineHeight }} className="justify-center">
+              {displayName === null ? null : (
+                <Text variant="body" numberOfLines={1}>
+                  {displayName}
+                </Text>
+              )}
+            </View>
+          </FieldFrame>
+        </Pressable>
+      </Field>
 
       <BottomSheet
         visible={open}
@@ -152,40 +142,37 @@ export function EntityPicker({
           ) : null}
 
           {options.length > 0 ? (
-            <ScrollView
-              style={{ maxHeight: LIST_MAX_HEIGHT }}
-              keyboardShouldPersistTaps="handled"
-              className="rounded-md border border-border"
+            <View
+              accessibilityRole="radiogroup"
+              className="overflow-hidden rounded-md border border-border"
             >
-              <View accessibilityRole="radiogroup">
-                {options.map((option, index) => {
-                  const selected = option.id === value;
+              {options.map((option, index) => {
+                const selected = option.id === value;
 
-                  return (
-                    <Pressable
-                      key={option.id}
-                      onPress={() => select(option)}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.name}
-                      accessibilityState={{ selected, checked: selected }}
-                      className={cn(
-                        'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
-                        'active:bg-surface-secondary',
-                        index > 0 && 'border-t border-border',
-                        selected && 'bg-primary/5',
-                      )}
-                    >
-                      <Text variant="body" weight={selected ? 'semibold' : 'regular'}>
-                        {option.name}
-                      </Text>
-                      {selected ? (
-                        <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+                return (
+                  <Pressable
+                    key={option.id}
+                    onPress={() => select(option)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={option.name}
+                    accessibilityState={{ selected, checked: selected }}
+                    className={cn(
+                      'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
+                      'active:bg-surface-secondary',
+                      index > 0 && 'border-t border-border',
+                      selected && 'bg-primary/5',
+                    )}
+                  >
+                    <Text variant="body" weight={selected ? 'semibold' : 'regular'}>
+                      {option.name}
+                    </Text>
+                    {selected ? (
+                      <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
+                    ) : null}
+                  </Pressable>
+                );
+              })}
+            </View>
           ) : null}
         </View>
       </BottomSheet>

@@ -234,6 +234,6 @@ describe('reorder settings on a stock position', () => {
 
     await renderWithProviders(<InventoryDetailScreen />);
 
-    expect(await screen.findByText(/only reported when it runs out completely/i)).toBeTruthy();
+    expect(await screen.findByText(/alerts only at zero/i)).toBeTruthy();
   });
 });

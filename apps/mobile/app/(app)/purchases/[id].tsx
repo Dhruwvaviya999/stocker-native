@@ -438,19 +438,6 @@ export default function PurchaseOrderDetailScreen() {
             />
           ) : null}
         </View>
-
-        {order.status === 'RECEIVED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            This order is complete. Faulty or excess goods can be returned to the supplier; other
-            corrections are made through an inventory adjustment, which is itself recorded.
-          </Text>
-        ) : null}
-
-        {order.status === 'PARTIAL' && !showCancel ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            A partly delivered order cannot be cancelled — some of these goods are already in stock.
-          </Text>
-        ) : null}
       </View>
 
       <ConfirmDialog

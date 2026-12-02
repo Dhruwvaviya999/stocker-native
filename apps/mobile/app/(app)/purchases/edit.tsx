@@ -63,7 +63,7 @@ export default function EditPurchaseOrderScreen() {
         <Header title="Edit order" onBack={goBack} />
         <ErrorState
           title="This order can no longer be edited"
-          description="Only drafts are editable. Once an order is placed with a supplier its terms are fixed."
+          description="Only drafts can be edited."
         />
       </Screen>
     );

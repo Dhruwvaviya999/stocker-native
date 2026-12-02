@@ -207,10 +207,6 @@ export default function SalesReportScreen() {
                     {formatPaise(kpi.salesAfterReturnsPaise)}
                   </Text>
                 </View>
-                <Text variant="caption" tone="subtle">
-                  Returns are counted in the period they happened, which may not be the period
-                  the sale was made in. This figure can be negative.
-                </Text>
               </Card>
             </>
           )}
@@ -276,8 +272,7 @@ export default function SalesReportScreen() {
               {customers.data.walkInOrders === 1 ? '' : 's'}
             </Text>
             <Text variant="caption" tone="subtle">
-              Worth {formatPaise(customers.data.walkInSubtotalPaise)}. Not attributable to a
-              named customer, so they are excluded from the ranking above.
+              Worth {formatPaise(customers.data.walkInSubtotalPaise)}. Not in the ranking above.
             </Text>
           </Card>
         )}

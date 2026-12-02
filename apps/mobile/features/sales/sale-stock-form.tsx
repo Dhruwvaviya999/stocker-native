@@ -40,8 +40,7 @@ const COPY = {
     action: 'Fulfil sale',
     review: 'Review fulfilment',
     destinationLabel: 'TAKING STOCK FROM',
-    destinationHint:
-      'Every unit on this sale leaves one location. Splitting a sale across the shop and the godown is not supported.',
+    destinationHint: 'The whole sale leaves one location.',
     doneTitle: 'Sale fulfilled',
     replayTitle: 'Already fulfilled',
     replayBody:
@@ -54,8 +53,7 @@ const COPY = {
     action: 'Return sale',
     review: 'Review return',
     destinationLabel: 'PUTTING STOCK BACK INTO',
-    destinationHint:
-      'Every unit comes back to one location. It need not be the one the goods left from.',
+    destinationHint: 'The whole sale returns to one location.',
     doneTitle: 'Sale returned',
     replayTitle: 'Already returned',
     replayBody:
@@ -442,13 +440,6 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
             </View>
           </Card>
         ))}
-        {/*
-          Said plainly, because the absence of quantity fields is the surprise
-          here for anybody who has used the receiving screen.
-        */}
-        <Text variant="caption" tone="subtle">
-          The whole sale moves at once. There is no partial {mode === 'fulfil' ? 'fulfilment' : 'return'}.
-        </Text>
       </View>
 
       <View className="px-gutter">

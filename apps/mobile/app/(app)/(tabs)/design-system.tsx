@@ -455,6 +455,14 @@ export default function DesignSystemScreen() {
                 onChangeText={setPassword}
               />
               <TextInput
+                label="Selling price"
+                prefix="₹"
+                keyboardType="decimal-pad"
+                defaultValue="1499.00"
+                hint="A prefix shows once the label has floated."
+              />
+              <TextInput label="Notes" multiline defaultValue="Three lines before it scrolls." />
+              <TextInput
                 label="Read only"
                 value="Locked while a sync is running"
                 editable={false}
