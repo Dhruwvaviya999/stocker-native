@@ -19,7 +19,9 @@ export type TextTone =
   /** Ink for text sitting on the tonal `primary-subtle` fill (FAB, selected chips and segments). */
   | 'onPrimarySubtle'
   /** Ink for text sitting on a solid `destructive` fill. */
-  | 'onDestructive';
+  | 'onDestructive'
+  /** Ink for text sitting on the `inverse-surface` (the snackbar). */
+  | 'onInverseSurface';
 
 export type TextWeight = 'regular' | 'medium' | 'semibold' | 'bold';
 
@@ -66,6 +68,7 @@ const TONE: Record<TextTone, string> = {
   inverse: 'text-primary-foreground',
   onPrimarySubtle: 'text-primary-subtle-foreground',
   onDestructive: 'text-destructive-foreground',
+  onInverseSurface: 'text-inverse-foreground',
 };
 
 export interface TextProps extends Omit<RNTextProps, 'style'> {

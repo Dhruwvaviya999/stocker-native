@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
-import { Keyboard, View } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Keyboard, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { GUTTER } from '@/constants/theme';
+import { duration, GUTTER } from '@/constants/theme';
 import { useThemeColors } from '@/lib/theme';
 
 import type { IoniconName } from './button';
 import { Pressable } from './pressable';
+import { useSnackbarClearance } from './snackbar-clearance';
 import { Text } from './text';
 
 const FAB_HEIGHT = 56;
@@ -46,6 +47,7 @@ export function Fab({ label, icon, onPress, accessibilityHint, aboveTabBar = fal
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const keyboardVisible = useKeyboardVisible();
+  const lift = useSnackbarLift();
 
   if (keyboardVisible) return null;
 
@@ -64,25 +66,65 @@ export function Fab({ label, icon, onPress, accessibilityHint, aboveTabBar = fal
       collapsable={false}
       style={{ position: 'absolute', top: insets.top + 1, right: 0, bottom: 0, left: 0 }}
     >
-      <Pressable
-        onPress={onPress}
-        ripple="primarySubtleForeground"
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={accessibilityHint}
-        style={{ bottom: GUTTER + (aboveTabBar ? 0 : insets.bottom) }}
-        // A minimum height, not a fixed one, so the label can grow with the
-        // system text size instead of spilling out of the pill. px, not rem:
-        // M3's 56 (FAB_HEIGHT) on native too, where rem is 14px.
-        className="absolute right-gutter min-h-[56px] flex-row items-center gap-[12px] rounded-lg bg-primary-subtle py-[8px] pl-[16px] pr-[20px] shadow-md active:opacity-90"
+      <Animated.View
+        style={{
+          position: 'absolute',
+          right: GUTTER,
+          bottom: GUTTER + (aboveTabBar ? 0 : insets.bottom),
+          transform: [{ translateY: lift }],
+        }}
       >
-        <Ionicons name={icon} size={ICON_SIZE} color={colors.primarySubtleForeground} />
-        <Text variant="body" weight="semibold" tone="onPrimarySubtle">
-          {label}
-        </Text>
-      </Pressable>
+        <Pressable
+          onPress={onPress}
+          ripple="primarySubtleForeground"
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint={accessibilityHint}
+          // A minimum height, not a fixed one, so the label can grow with the
+          // system text size instead of spilling out of the pill. px, not rem:
+          // M3's 56 (FAB_HEIGHT) on native too, where rem is 14px.
+          className="min-h-[56px] flex-row items-center gap-[12px] rounded-lg bg-primary-subtle py-[8px] pl-[16px] pr-[20px] shadow-md active:opacity-90"
+        >
+          <Ionicons name={icon} size={ICON_SIZE} color={colors.primarySubtleForeground} />
+          <Text variant="body" weight="semibold" tone="onPrimarySubtle">
+            {label}
+          </Text>
+        </Pressable>
+      </Animated.View>
     </View>
   );
+}
+
+/**
+ * The FAB's vertical offset: up out of a snackbar's way while one is showing,
+ * back down once it goes, as M3 moves it. Jumps rather than slides when the
+ * system asks for reduced motion.
+ */
+function useSnackbarLift(): Animated.Value {
+  const clearance = useSnackbarClearance();
+  const [lift] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((reduceMotion) => {
+      if (cancelled) return;
+      if (reduceMotion) {
+        lift.setValue(-clearance);
+        return;
+      }
+      Animated.timing(lift, {
+        toValue: -clearance,
+        duration: duration.base,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }).start();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [clearance, lift]);
+
+  return lift;
 }
 
 function useKeyboardVisible(): boolean {

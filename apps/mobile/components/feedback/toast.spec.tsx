@@ -4,40 +4,29 @@
  */
 
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
-import { AccessibilityInfo, Dimensions, Platform, StyleSheet } from 'react-native';
+import { useEffect } from 'react';
+import { AccessibilityInfo, Platform, StyleSheet, Text } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/ui';
+import { Button, useSnackbarClearance } from '@/components/ui';
 import { renderWithProviders } from '@/test-utils';
 
 import {
+  SNACKBAR_MARGIN,
   TOAST_DURATION_MS,
-  TOAST_TOP_OFFSET,
   ToastProvider,
-  toastTopOffset,
+  useSetSnackbarOffset,
   useToast,
 } from './toast';
 
 /** What a screen reader hears for the default trigger: the message, then the description. */
 const SPOKEN = 'Product created. AB-101 is in the catalog';
 
-/** A status bar's worth of top inset, so "below the inset" and "below the top" differ. */
+/** A home indicator's worth of bottom inset, so "above the inset" and "above the bottom" differ. */
 const METRICS = {
   frame: { x: 0, y: 0, width: 390, height: 844 },
   insets: { top: 47, right: 0, bottom: 34, left: 0 },
 };
-
-/**
- * Sets the system text size through `Dimensions.set`, where the OS's change
- * event lands, so `useWindowDimensions` reports it. React Native's Jest
- * environment starts at 2, its mock device's, not at the default of 1.
- */
-function setFontScale(fontScale: number): void {
-  Dimensions.set({
-    window: { ...Dimensions.get('window'), fontScale },
-    screen: { ...Dimensions.get('screen'), fontScale },
-  });
-}
 
 interface TriggerProps {
   label?: string;
@@ -62,21 +51,8 @@ function Trigger({
 }
 
 describe('Toast', () => {
-  /** What React Native's Jest environment reports, put back once these tests are done. */
-  const environmentFontScale = Dimensions.get('window').fontScale;
-
-  beforeEach(() => {
-    // The default text size, so where a toast sits is the app's choice and not
-    // the mock device's.
-    setFontScale(1);
-  });
-
   afterEach(() => {
     jest.useRealTimers();
-  });
-
-  afterAll(() => {
-    setFontScale(environmentFontScale);
   });
 
   it('shows the message and its description', async () => {
@@ -134,8 +110,8 @@ describe('Toast', () => {
   });
 
   it('replaces the toast on screen, and gives the new one its full time', async () => {
-    // The arithmetic below is for a three-second toast.
-    expect(TOAST_DURATION_MS).toBe(3000);
+    // The arithmetic below is for a four-second toast.
+    expect(TOAST_DURATION_MS).toBe(4000);
     jest.useFakeTimers();
     await renderWithProviders(
       <ToastProvider>
@@ -144,23 +120,23 @@ describe('Toast', () => {
       </ToastProvider>,
     );
 
-    // A at 0 s, then B at 2 s, a second before A would have gone on its own.
+    // A at 0 s, then B at 3 s, a second before A would have gone on its own.
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
     await act(async () => {
-      jest.advanceTimersByTime(2000);
+      jest.advanceTimersByTime(3000);
     });
     await fireEvent.press(screen.getByRole('button', { name: 'Archive' }));
 
-    // 4 s: past A's three seconds, inside B's. Only B, and B is still up.
+    // 5 s: past A's four seconds, inside B's. Only B, and B is still up.
     await act(async () => {
       jest.advanceTimersByTime(2000);
     });
     expect(screen.getByText('Product archived')).toBeTruthy();
     expect(screen.queryByText('Product created')).toBeNull();
 
-    // 5 s: three seconds after B appeared, not after A did.
+    // 7 s: four seconds after B appeared, not after A did.
     await act(async () => {
-      jest.advanceTimersByTime(1000);
+      jest.advanceTimersByTime(2000);
     });
     expect(screen.queryByText('Product archived')).toBeNull();
   });
@@ -194,7 +170,7 @@ describe('Toast', () => {
     clearTimer.mockRestore();
   });
 
-  /** Shows the default toast under a status bar's inset; resolves to the band the card sits in. */
+  /** Shows the default toast above a home indicator's inset; resolves to the band the card sits in. */
   async function showToastBand() {
     await renderWithProviders(
       <SafeAreaProvider initialMetrics={METRICS}>
@@ -210,36 +186,71 @@ describe('Toast', () => {
     return (await screen.findByLabelText(SPOKEN)).parent?.parent;
   }
 
-  it('sits below the inset and the header row, and lets a touch beside the card through', async () => {
+  it('sits at the bottom, above the inset, and lets a touch beside the card through', async () => {
     const band = await showToastBand();
 
     expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
       position: 'absolute',
-      top: METRICS.insets.top + TOAST_TOP_OFFSET,
+      bottom: METRICS.insets.bottom + SNACKBAR_MARGIN,
       pointerEvents: 'box-none',
     });
   });
 
-  it('moves down with the header when the system text is larger', async () => {
-    // Android's 150% text: the header's lines are taller, so its controls end lower.
-    setFontScale(1.5);
-    const band = await showToastBand();
+  it('sits above a bar the navigator draws along the bottom', async () => {
+    /** Stands in for the tab layout: an 80pt bar above the safe area. */
+    function TabBar() {
+      const setOffset = useSetSnackbarOffset();
+      useEffect(() => {
+        setOffset(80);
+        return () => {
+          setOffset(0);
+        };
+      }, [setOffset]);
+      return null;
+    }
 
-    expect(toastTopOffset(1.5)).toBeGreaterThan(TOAST_TOP_OFFSET);
+    await renderWithProviders(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <ToastProvider>
+          <TabBar />
+          <Trigger />
+        </ToastProvider>
+      </SafeAreaProvider>,
+    );
+
+    await fireEvent.press(await screen.findByRole('button', { name: 'Save' }));
+    const band = (await screen.findByLabelText(SPOKEN)).parent?.parent;
+
     expect(StyleSheet.flatten(band?.props.style)).toMatchObject({
-      top: METRICS.insets.top + toastTopOffset(1.5),
+      bottom: METRICS.insets.bottom + 80 + SNACKBAR_MARGIN,
     });
   });
 
-  it('is 72 at the default text size or smaller, and clears a two-line header at larger', () => {
-    // iOS's smallest text size, then the default.
-    expect(toastTopOffset(0.823)).toBe(TOAST_TOP_OFFSET);
-    expect(toastTopOffset(1)).toBe(TOAST_TOP_OFFSET);
-    // A header with a two-line subtitle, on native: Back ends at 84.375 at
-    // 1.5, and a small labelled Button's touch target at 103.375 at 2. Each
-    // keeps the 4.625pt that 72 leaves below them at 1.
-    expect(toastTopOffset(1.5)).toBe(89);
-    expect(toastTopOffset(2)).toBe(108);
+  it('tells the FAB how far to move up while it is showing, and to come back after', async () => {
+    function Clearance() {
+      return <Text testID="clearance">{String(useSnackbarClearance())}</Text>;
+    }
+
+    await renderWithProviders(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <ToastProvider>
+          <Trigger />
+          <Clearance />
+        </ToastProvider>
+      </SafeAreaProvider>,
+    );
+    expect(screen.getByTestId('clearance')).toHaveTextContent('0');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+    const band = (await screen.findByLabelText(SPOKEN)).parent?.parent;
+    // The card's measured height: a two-line snackbar.
+    await fireEvent(band?.children[0] as never, 'layout', {
+      nativeEvent: { layout: { x: 0, y: 0, width: 358, height: 68 } },
+    });
+    expect(screen.getByTestId('clearance')).toHaveTextContent('76');
+
+    await fireEvent.press(screen.getByLabelText(SPOKEN));
+    expect(screen.getByTestId('clearance')).toHaveTextContent('0');
   });
 });
 

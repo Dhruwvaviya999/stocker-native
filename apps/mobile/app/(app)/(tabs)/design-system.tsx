@@ -15,6 +15,7 @@ import {
   StaleNotice,
   SuccessState,
   UnknownResultNotice,
+  useToast,
 } from '@/components/feedback';
 import { DateRangeCalendar, Field, FormField, SearchInput, TextInput } from '@/components/form';
 import { Header, Screen } from '@/components/layout';
@@ -175,6 +176,7 @@ const SORT_DEMO = [
 
 export default function DesignSystemScreen() {
   const [lastAction, setLastAction] = useState<string | null>(null);
+  const toast = useToast();
   const [search, setSearch] = useState('');
   const [warehouse, setWarehouse] = useState('');
   const [prefix, setPrefix] = useState('STK-');
@@ -904,6 +906,12 @@ export default function DesignSystemScreen() {
                 variant="outline"
                 label="Open confirm dialog"
                 onPress={() => setConfirmVisible(true)}
+              />
+              <Button
+                fullWidth
+                variant="outline"
+                label="Show snackbar"
+                onPress={() => toast.success('Product created', 'AB-101 is in the catalog')}
               />
             </Card>
 

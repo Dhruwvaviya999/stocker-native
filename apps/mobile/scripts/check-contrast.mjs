@@ -241,6 +241,23 @@ function buildChecks({ destructivePressedAlpha, rippleAlpha }) {
     });
   }
 
+  // The snackbar: its text on the inverse surface, at rest and under the
+  // ripple a tap paints in that same ink.
+  checks.push({
+    group: 'Text on the inverse surface',
+    fg: 'inverse-foreground',
+    bg: 'inverse-surface',
+    min: AA_TEXT,
+  });
+  checks.push({
+    group: 'Label under its Android ripple (alpha-blended)',
+    fg: 'inverse-foreground',
+    bg: 'inverse-foreground',
+    alpha: rippleAlpha,
+    over: 'inverse-surface',
+    min: AA_TEXT,
+  });
+
   checks.push({
     group: 'Control boundary (WCAG 1.4.11)',
     fg: 'border-strong',

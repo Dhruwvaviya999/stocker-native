@@ -37,6 +37,12 @@
      inverts. Used with an opacity modifier, e.g. `bg-scrim/40`. */
   --color-scrim: 20 19 21;
 
+  /* Inverse surface — M3's inverse-surface / inverse-on-surface: the snackbar,
+     a dark card in the light theme and a light one in the dark theme, so it
+     stands apart from whatever screen it floats over. Neutral tones 20 / 95. */
+  --color-inverse-surface: 50 47 53;
+  --color-inverse-foreground: 245 239 247;
+
   /* Accent — the brand violet. For the action a screen exists for, the active
      tab, links and selection. Never for a status: see `info`.
 
@@ -94,6 +100,9 @@
   /* Pure black in dark mode: the surfaces behind are already dark, so the
      scrim needs to go further to read as a separate layer. */
   --color-scrim: 0 0 0;
+
+  --color-inverse-surface: 230 225 228;
+  --color-inverse-foreground: 50 47 53;
 
   --color-primary: 208 188 255;
   --color-primary-foreground: 59 9 139;
