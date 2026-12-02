@@ -434,8 +434,9 @@ describe('countActiveInventoryFilters', () => {
         location: 'SHOP',
         stockState: 'out',
         brandId: 'b1',
+        sizeType: 'SMALL',
       }),
-    ).toBe(3);
+    ).toBe(4);
   });
 });
 

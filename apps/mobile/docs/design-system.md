@@ -303,7 +303,10 @@ native `Switch` is the M2 thumb-on-a-line).
 - **Navigation bar** (the tabs): 80dp, 24px icons, a 32px tall active pill,
   64 wide where it fits and narrower on a 360dp phone with six tabs. No divider.
 - **Search bar** (`SearchInput`): the 56px M3 pill on `surface-secondary`, with
-  a 24px leading search icon and a clear button once there is text.
+  a 24px leading search icon and a clear button once there is text. A list with
+  filters puts its filter icon at the bar's end (`filter`), with the count of
+  filters on; the filters themselves open in a sheet, so no chip rows sit
+  between the bar and the list.
 
 ---
 

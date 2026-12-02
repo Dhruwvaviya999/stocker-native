@@ -35,6 +35,8 @@ export type {
 export { Switch, SwitchTrack } from './switch';
 export type { SwitchProps, SwitchTrackProps } from './switch';
 
+export { ChoiceRow } from './choice-row';
+export type { ChoiceRowProps } from './choice-row';
 export { RadioMark } from './radio-mark';
 export { SnackbarClearanceContext, useSnackbarClearance } from './snackbar-clearance';
 export type { RadioMarkProps } from './radio-mark';

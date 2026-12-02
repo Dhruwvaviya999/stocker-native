@@ -497,6 +497,7 @@ export default function DesignSystemScreen() {
               <SearchInput
                 value={search}
                 onChangeText={setSearch}
+                filter={{ onPress: () => setLastAction('Filter'), activeCount: 2 }}
                 placeholder="Search components"
                 onClear={() => setSearch('')}
               />

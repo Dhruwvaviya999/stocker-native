@@ -13,6 +13,8 @@ export interface LocationChipsProps {
   includeAll?: boolean;
   /** Rendered disabled rather than hidden — see the comment below. */
   disabledValues?: readonly InventoryLocation[];
+  /** Horizontal scroll with edge gutters, for list toolbars. Off in a sheet or form. */
+  scrollable?: boolean;
   className?: string;
 }
 
@@ -32,8 +34,40 @@ export function LocationChips({
   onChange,
   includeAll = true,
   disabledValues = [],
+  scrollable = true,
   className,
 }: LocationChipsProps) {
+  const chips = (
+    <View className="flex-row gap-2">
+      {includeAll ? (
+        <Chip
+          label="All"
+          selected={value === null}
+          disabled={false}
+          onPress={() => {
+            onChange(null);
+          }}
+        />
+      ) : null}
+
+      {LOCATION_OPTIONS.map((location) => (
+        <Chip
+          key={location}
+          label={LOCATION_LABEL[location]}
+          selected={value === location}
+          disabled={disabledValues.includes(location)}
+          onPress={() => {
+            onChange(location);
+          }}
+        />
+      ))}
+    </View>
+  );
+
+  if (!scrollable) {
+    return <View className={className}>{chips}</View>;
+  }
+
   return (
     <ScrollView
       horizontal
@@ -42,30 +76,7 @@ export function LocationChips({
       contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
       className={cn('grow-0', className)}
     >
-      <View className="flex-row gap-2">
-        {includeAll ? (
-          <Chip
-            label="All"
-            selected={value === null}
-            disabled={false}
-            onPress={() => {
-              onChange(null);
-            }}
-          />
-        ) : null}
-
-        {LOCATION_OPTIONS.map((location) => (
-          <Chip
-            key={location}
-            label={LOCATION_LABEL[location]}
-            selected={value === location}
-            disabled={disabledValues.includes(location)}
-            onPress={() => {
-              onChange(location);
-            }}
-          />
-        ))}
-      </View>
+      {chips}
     </ScrollView>
   );
 }

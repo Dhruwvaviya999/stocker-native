@@ -98,7 +98,7 @@ app/          expo-router routes. File-based, so this tree IS the navigation gra
 components/   Shared, presentational, feature-agnostic UI. Split by role:
                 ui/        Text, Button, IconButton, Card, Badge, Divider, Avatar,
                            Pressable, Chip, SegmentedButtons, Fab, ToggleRow,
-                           Switch, RadioMark, SurfaceProvider
+                           Switch, RadioMark, ChoiceRow, SurfaceProvider
                 form/      Field, FieldFrame, TextInput, SearchInput, FormField,
                            DateRangeCalendar
                 layout/    Screen, Header

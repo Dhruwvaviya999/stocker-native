@@ -3,8 +3,7 @@ import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Button, Pressable, RadioMark, Text } from '@/components/ui';
-import { cn } from '@/lib/cn';
+import { Button, ChoiceRow, Text } from '@/components/ui';
 
 import { EntityPicker } from './entity-picker';
 import { SizeTypeChips } from './size-type-chips';
@@ -33,34 +32,6 @@ function toStatusOption(isActive: boolean | null): StatusOption {
 function fromStatusOption(option: StatusOption): boolean | null {
   if (option === 'any') return null;
   return option === 'active';
-}
-
-interface ChoiceRowProps {
-  label: string;
-  selected: boolean;
-  divided: boolean;
-  onPress: () => void;
-}
-
-function ChoiceRow({ label, selected, divided, onPress }: ChoiceRowProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityLabel={label}
-      accessibilityState={{ selected, checked: selected }}
-      className={cn(
-        'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
-        'active:bg-surface-secondary',
-        divided && 'border-t border-border',
-      )}
-    >
-      <RadioMark selected={selected} />
-      <Text variant="body" weight="regular" className="flex-1">
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 export interface ProductFilterSheetProps {

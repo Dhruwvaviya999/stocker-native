@@ -48,11 +48,7 @@ export {
 } from './reorder-settings-card';
 export type { ReorderSettingsCardProps } from './reorder-settings-card';
 
-export {
-  groupMovements,
-  isGroupedTransfer,
-  transferQuantity,
-} from './transfer-grouping';
+export { groupMovements, isGroupedTransfer, transferQuantity } from './transfer-grouping';
 export type { MovementEntry } from './transfer-grouping';
 
 export { TransferRow } from './transfer-row';
@@ -67,6 +63,8 @@ export type { TransferRowProps } from './transfer-row';
 export { StockStateBadge, stockStateTone } from './stock-state-badge';
 export type { StockStateBadgeProps } from './stock-state-badge';
 
+export { InventoryFilterSheet } from './inventory-filter-sheet';
+export type { InventoryFilterSheetProps } from './inventory-filter-sheet';
 export { LocationChips } from './location-chips';
 export type { LocationChipsProps } from './location-chips';
 
@@ -87,11 +85,7 @@ export type { MovementDirection } from './movement-display';
 export { MovementEntryRow } from './movement-entry-row';
 export type { MovementEntryRowProps } from './movement-entry-row';
 
-export {
-  MOVEMENT_RANGE_LABEL,
-  MOVEMENT_RANGES,
-  rangeStart,
-} from './movement-range';
+export { MOVEMENT_RANGE_LABEL, MOVEMENT_RANGES, rangeStart } from './movement-range';
 export type { MovementRange } from './movement-range';
 
 export { MovementRow } from './movement-row';

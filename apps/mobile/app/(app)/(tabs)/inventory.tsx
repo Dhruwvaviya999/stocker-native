@@ -3,26 +3,31 @@ import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Chip, Pressable, Text } from '@/components/ui';
+import { Button } from '@/components/ui';
 import {
+  countActiveInventoryFilters,
   EMPTY_INVENTORY_FILTERS,
   InventoryCard,
-  LocationChips,
-  STOCK_STATE_LABEL,
+  InventoryFilterSheet,
   useInventoryList,
   type Inventory,
   type InventoryFilters,
-  type StockState,
 } from '@/features/inventory';
 import { ScanButton, ScanIconButton } from '@/features/scanner';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
-import { SizeTypeChips } from '@/features/catalog/size-type-chips';
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const VIEW_HISTORY = 'inventory:history';
@@ -50,6 +55,7 @@ export default function InventoryScreen() {
 
   const [searchInput, setSearchInput] = useState('');
   const [filters, setFilters] = useState<InventoryFilters>(EMPTY_INVENTORY_FILTERS);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   // The FIELD updates on every keystroke so typing never feels laggy; the QUERY
   // follows the debounced value, so "sneaker" is one request rather than seven.
@@ -110,10 +116,20 @@ export default function InventoryScreen() {
   );
 
   const stockInHandler = usePerItemHandler(
-    useCallback((inventoryId: string) => { openOperation('stock-in', inventoryId); }, [openOperation]),
+    useCallback(
+      (inventoryId: string) => {
+        openOperation('stock-in', inventoryId);
+      },
+      [openOperation],
+    ),
   );
   const stockOutHandler = usePerItemHandler(
-    useCallback((inventoryId: string) => { openOperation('stock-out', inventoryId); }, [openOperation]),
+    useCallback(
+      (inventoryId: string) => {
+        openOperation('stock-out', inventoryId);
+      },
+      [openOperation],
+    ),
   );
 
   const renderItem = useCallback(
@@ -136,15 +152,8 @@ export default function InventoryScreen() {
     }
   }, [query]);
 
-  const setStockState = useCallback((value: StockState | null) => {
-    setFilters((current) => ({ ...current, stockState: value }));
-  }, []);
-
-  const hasFiltersOrSearch =
-    debouncedSearch !== '' ||
-    filters.location !== null ||
-    filters.stockState !== null ||
-    filters.sizeType !== null;
+  const activeFilterCount = countActiveInventoryFilters(appliedFilters);
+  const hasFiltersOrSearch = activeFilterCount > 0 || debouncedSearch !== '';
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -156,9 +165,7 @@ export default function InventoryScreen() {
           right={
             <ScanIconButton
               accessibilityLabel="Scan a barcode"
-              onPress={() =>
-                router.push({ pathname: '/scan', params: { context: 'inventory' } })
-              }
+              onPress={() => router.push({ pathname: '/scan', params: { context: 'inventory' } })}
             />
           }
         />
@@ -209,65 +216,12 @@ export default function InventoryScreen() {
             value={searchInput}
             onChangeText={setSearchInput}
             placeholder="Search name, article, SKU or barcode"
+            filter={{
+              onPress: () => setFilterOpen(true),
+              activeCount: activeFilterCount,
+              accessibilityLabel: 'Filter and sort',
+            }}
           />
-        </View>
-      </View>
-
-      {/*
-        Outside the gutter padding so the chips can scroll edge to edge — a row
-        that stops short of the screen edge reads as clipped rather than
-        scrollable.
-      */}
-      <View className="gap-2 pb-3">
-        <LocationChips
-          value={filters.location}
-          onChange={(location) => {
-            setFilters((current) => ({ ...current, location }));
-          }}
-        />
-
-        <SizeTypeChips
-          includeAll
-          scrollable
-          value={filters.sizeType}
-          onChange={(sizeType) => {
-            setFilters((current) => ({ ...current, sizeType }));
-          }}
-        />
-
-        <View className="flex-row items-center gap-2 px-gutter">
-          {(['in_stock', 'out'] as const).map((state) => {
-            const selected = filters.stockState === state;
-            return (
-              <Chip
-                key={state}
-                label={STOCK_STATE_LABEL[state]}
-                selected={selected}
-                icon={state === 'out' ? 'alert-circle-outline' : 'checkmark-circle-outline'}
-                onPress={() => {
-                  // Tapping the active chip clears it. A filter you cannot turn
-                  // off without hunting for a "clear" button is a trap.
-                  setStockState(selected ? null : state);
-                }}
-              />
-            );
-          })}
-
-          {hasFiltersOrSearch ? (
-            <Pressable
-              onPress={() => {
-                setFilters(EMPTY_INVENTORY_FILTERS);
-                setSearchInput('');
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Clear filters and search"
-              className="h-touch-min justify-center px-2 active:opacity-60"
-            >
-              <Text variant="bodySm" tone="primary" weight="medium">
-                Clear
-              </Text>
-            </Pressable>
-          ) : null}
         </View>
       </View>
 
@@ -313,10 +267,7 @@ export default function InventoryScreen() {
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           refreshControl={
-            <RefreshControl
-              refreshing={reliability.refreshing}
-              onRefresh={reliability.onRefresh}
-            />
+            <RefreshControl refreshing={reliability.refreshing} onRefresh={reliability.onRefresh} />
           }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
@@ -353,6 +304,13 @@ export default function InventoryScreen() {
           }
         />
       ) : null}
+
+      <InventoryFilterSheet
+        visible={filterOpen}
+        filters={appliedFilters}
+        onClose={() => setFilterOpen(false)}
+        onApply={setFilters}
+      />
     </View>
   );
 }

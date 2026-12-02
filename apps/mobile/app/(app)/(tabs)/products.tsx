@@ -1,13 +1,19 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Badge, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
+import { Fab, FAB_CLEARANCE } from '@/components/ui';
 import {
   countActiveFilters,
   EMPTY_PRODUCT_FILTERS,
@@ -18,48 +24,13 @@ import {
   type ProductListItem,
 } from '@/features/catalog';
 import { ScanIconButton } from '@/features/scanner';
-import { cn } from '@/lib/cn';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
-import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
-const TOOLBAR_ICON_SIZE = 18;
-
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const CREATE_PRODUCT = 'product:create';
-
-interface ToolbarButtonProps {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  badge?: number;
-  onPress: () => void;
-}
-
-function ToolbarButton({ label, icon, badge, onPress }: ToolbarButtonProps) {
-  const colors = useThemeColors();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className={cn(
-        'h-touch-min flex-row items-center gap-1.5 rounded-sm border border-border-strong px-3',
-        'active:bg-surface-secondary',
-      )}
-    >
-      <Ionicons name={icon} size={TOOLBAR_ICON_SIZE} color={colors.foreground} />
-      <Text variant="bodySm" weight="medium">
-        {label}
-      </Text>
-      {badge !== undefined && badge > 0 ? (
-        <Badge label={String(badge)} tone="primary" size="sm" />
-      ) : null}
-    </Pressable>
-  );
-}
 
 /**
  * The product catalog.
@@ -156,36 +127,17 @@ export default function ProductsScreen() {
           }
         />
 
-        <View className="gap-3 pb-3">
+        <View className="pb-3">
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}
             placeholder="Search name, article, SKU or barcode"
+            filter={{
+              onPress: () => setFilterOpen(true),
+              activeCount: activeFilterCount,
+              accessibilityLabel: 'Filter and sort',
+            }}
           />
-
-          <View className="flex-row items-center gap-2">
-            <ToolbarButton
-              label="Filter"
-              icon="options-outline"
-              badge={activeFilterCount}
-              onPress={() => setFilterOpen(true)}
-            />
-            {hasFiltersOrSearch ? (
-              <Pressable
-                onPress={() => {
-                  setFilters(EMPTY_PRODUCT_FILTERS);
-                  setSearchInput('');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Clear filters and search"
-                className="h-touch-min justify-center px-2 active:opacity-60"
-              >
-                <Text variant="bodySm" tone="primary" weight="medium">
-                  Clear
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
         </View>
       </View>
 

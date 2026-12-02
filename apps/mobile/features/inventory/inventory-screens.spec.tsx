@@ -81,8 +81,26 @@ let mockPickerWording: { addedLabel?: string } = {};
 jest.mock('@/features/purchasing/variant-picker', () => {
   const { Pressable, Text } = jest.requireActual<typeof import('react-native')>('react-native');
   const picks = [
-    { variantId: 'var-1', sku: 'AIR-1024-9-BLACK', articleNo: 'AIR-1024', articleName: 'Nike Air Max', size: '9', color: 'Black', sizeType: 'BIG', purchasePricePaise: 300000 },
-    { variantId: 'var-2', sku: 'AIR-1024-10-BLACK', articleNo: 'AIR-1024', articleName: 'Nike Air Max', size: '10', color: 'Black', sizeType: 'BIG', purchasePricePaise: 300000 },
+    {
+      variantId: 'var-1',
+      sku: 'AIR-1024-9-BLACK',
+      articleNo: 'AIR-1024',
+      articleName: 'Nike Air Max',
+      size: '9',
+      color: 'Black',
+      sizeType: 'BIG',
+      purchasePricePaise: 300000,
+    },
+    {
+      variantId: 'var-2',
+      sku: 'AIR-1024-10-BLACK',
+      articleNo: 'AIR-1024',
+      articleName: 'Nike Air Max',
+      size: '10',
+      color: 'Black',
+      sizeType: 'BIG',
+      purchasePricePaise: 300000,
+    },
   ];
   return {
     VariantPicker: ({
@@ -236,12 +254,7 @@ function signedIn(permissions: readonly string[]): void {
 }
 
 /** What a STAFF member gets: the two everyday operations, and reads. */
-const STAFF = [
-  'inventory:read',
-  'inventory:history',
-  'inventory:stock_in',
-  'inventory:stock_out',
-];
+const STAFF = ['inventory:read', 'inventory:history', 'inventory:stock_in', 'inventory:stock_out'];
 
 /** MANAGER adds the supervisory acts. */
 const MANAGER = [...STAFF, 'inventory:adjust', 'inventory:transfer', 'inventory:return'];
@@ -314,7 +327,10 @@ describe('InventoryScreen', () => {
     await fireEvent.press(
       await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop'),
     );
-    expect(mockPush).toHaveBeenCalledWith({ pathname: '/inventory/[id]', params: { id: 'inv-shop' } });
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/[id]',
+      params: { id: 'inv-shop' },
+    });
   });
 
   it('offers no row actions to someone who may only look', async () => {
@@ -488,12 +504,20 @@ describe('InventoryScreen', () => {
     expect(within(row).queryByText('In stock')).toBeNull();
   });
 
+  /** Opens the filter sheet from the search bar. */
+  async function openFilters() {
+    await fireEvent.press(screen.getByLabelText('Filter and sort'));
+    await screen.findByText('Sort by');
+  }
+
   it('filters by location through the server, not on the client', async () => {
     signedIn(STAFF);
     await renderWithProviders(<InventoryScreen />);
     await screen.findByText('Nike Air Max');
 
+    await openFilters();
     await fireEvent.press(screen.getByLabelText('Godown'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
 
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenCalledWith(
@@ -503,26 +527,32 @@ describe('InventoryScreen', () => {
     });
   });
 
-  it('clears a stock-state chip when it is tapped again', async () => {
+  it('counts the filters on, on the search bar, and clears them from the sheet', async () => {
     signedIn(STAFF);
     await renderWithProviders(<InventoryScreen />);
     await screen.findByText('Nike Air Max');
 
+    await openFilters();
     await fireEvent.press(screen.getByLabelText('Out of stock'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenCalledWith(
         expect.objectContaining({ stockState: 'out' }),
         expect.anything(),
       );
     });
+    expect(screen.getByLabelText('Filter and sort')).toHaveAccessibilityValue({ text: '1 on' });
 
-    await fireEvent.press(screen.getByLabelText('Out of stock'));
+    await openFilters();
+    await fireEvent.press(screen.getByRole('button', { name: 'Clear' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
     await waitFor(() => {
       expect(api.fetchInventory).toHaveBeenLastCalledWith(
         expect.objectContaining({ stockState: null }),
         expect.anything(),
       );
     });
+    expect(screen.getByLabelText('Filter and sort')).not.toHaveAccessibilityValue({ text: '1 on' });
   });
 
   it('offers the history only to someone who may read it', async () => {
@@ -717,7 +747,10 @@ describe('StockOperationScreen', () => {
     await screen.findByText('Currently 23 at Shop');
 
     await fireEvent.changeText(screen.getByPlaceholderText('0'), '12');
-    await fireEvent.changeText(screen.getByPlaceholderText('Why the count differs'), 'Physical count');
+    await fireEvent.changeText(
+      screen.getByPlaceholderText('Why the count differs'),
+      'Physical count',
+    );
     await fireEvent.press(screen.getByLabelText('Save count'));
 
     await waitFor(() => {
@@ -753,9 +786,7 @@ describe('StockOperationScreen', () => {
 
     await fireEvent.changeText(screen.getByPlaceholderText('0'), '23');
 
-    expect(
-      await screen.findByText(/No change — the count matches\./),
-    ).toBeTruthy();
+    expect(await screen.findByText(/No change — the count matches\./)).toBeTruthy();
 
     await fireEvent.changeText(screen.getByPlaceholderText('Why the count differs'), 'Verified');
     await fireEvent.press(screen.getByLabelText('Save count'));
@@ -790,8 +821,23 @@ describe('StockOperationScreen', () => {
           position({ id: 'inv-godown', location: 'GODOWN', quantity: 20 }),
         ],
         movements: [
-          movement({ id: 'mv-out', type: 'TRANSFER_OUT', quantity: 10, counterpartLocation: 'GODOWN', inventoryBefore: 23, inventoryAfter: 13 }),
-          movement({ id: 'mv-in', type: 'TRANSFER_IN', quantity: 10, location: 'GODOWN', counterpartLocation: 'SHOP', inventoryBefore: 10, inventoryAfter: 20 }),
+          movement({
+            id: 'mv-out',
+            type: 'TRANSFER_OUT',
+            quantity: 10,
+            counterpartLocation: 'GODOWN',
+            inventoryBefore: 23,
+            inventoryAfter: 13,
+          }),
+          movement({
+            id: 'mv-in',
+            type: 'TRANSFER_IN',
+            quantity: 10,
+            location: 'GODOWN',
+            counterpartLocation: 'SHOP',
+            inventoryBefore: 10,
+            inventoryAfter: 20,
+          }),
         ],
       }),
     );
@@ -1455,7 +1501,13 @@ describe('NewTransferScreen', () => {
         details: [
           {
             field: 'quantity',
-            constraints: ['requested 5', 'available 2', 'location GODOWN', 'line 1', 'variant var-2'],
+            constraints: [
+              'requested 5',
+              'available 2',
+              'location GODOWN',
+              'line 1',
+              'variant var-2',
+            ],
           },
         ],
       }),
@@ -1604,9 +1656,7 @@ describe('NewTransferScreen', () => {
     await fireEvent.changeText(screen.getByLabelText(size10), '3');
     await fireEvent.press(screen.getByRole('button', { name: 'Transfer items' }));
 
-    expect(
-      await screen.findByText(/already recorded before the connection dropped/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/already recorded before the connection dropped/)).toBeTruthy();
     expect(screen.queryByText(/Nothing was moved/)).toBeNull();
 
     const keys = (): string[] =>

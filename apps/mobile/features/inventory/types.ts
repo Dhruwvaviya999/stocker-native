@@ -299,9 +299,13 @@ export const EMPTY_INVENTORY_FILTERS: InventoryFilters = {
  * it is a chip row, but "Shop only" is a real narrowing a person can forget.
  */
 export function countActiveInventoryFilters(filters: InventoryFilters): number {
-  return [filters.location, filters.categoryId, filters.brandId, filters.stockState].filter(
-    (value) => value !== null,
-  ).length;
+  return [
+    filters.location,
+    filters.categoryId,
+    filters.brandId,
+    filters.stockState,
+    filters.sizeType,
+  ].filter((value) => value !== null).length;
 }
 
 /** Filters for the movement history feed. Independent of the list filters. */
