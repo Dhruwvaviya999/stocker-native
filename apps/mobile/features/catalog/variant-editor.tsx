@@ -17,7 +17,6 @@ import { DEFAULT_SIZE_TYPE, type SizeType } from './variant-label';
 export interface VariantDraft {
   /** Absent for a variant that has not been saved yet. */
   id?: string;
-  sku?: string;
   barcode?: string;
   size?: string;
   color?: string;
@@ -48,7 +47,6 @@ function toFormValues(variant: ProductVariant | VariantDraft | null): VariantFor
   }
 
   return {
-    sku: variant.sku ?? '',
     barcode: variant.barcode ?? '',
     size: variant.size ?? '',
     color: variant.color ?? '',
@@ -105,7 +103,7 @@ export function VariantEditor({
     if (variant !== null && 'id' in variant && variant.id !== undefined) {
       draft.id = variant.id;
     }
-    if (values.sku !== '') draft.sku = values.sku;
+    // No SKU: the server generates it on create and keeps it on edit.
     if (values.barcode !== '') draft.barcode = values.barcode;
     // Required by the schema, so always present — and always sent, which is what
     // completes a legacy variant that was saved without them.
@@ -188,17 +186,6 @@ export function VariantEditor({
               />
             </View>
           )}
-        />
-
-        <FormField
-          control={control}
-          name="sku"
-          label="SKU"
-          hint="Generated if left blank."
-          placeholder="AIR-1024-9-BLACK"
-          autoCapitalize="characters"
-          autoCorrect={false}
-          returnKeyType="next"
         />
 
         <FormField

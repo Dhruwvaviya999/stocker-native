@@ -377,11 +377,6 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
                       <Text variant="body" weight="medium" numberOfLines={1}>
                         {attributes === '' ? 'Variant' : attributes}
                       </Text>
-                      {variant.sku === undefined ? null : (
-                        <Text variant="caption" tone="subtle" numberOfLines={1}>
-                          {variant.sku}
-                        </Text>
-                      )}
                     </Pressable>
 
                     <Pressable

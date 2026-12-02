@@ -168,7 +168,6 @@ describe('productFormSchema', () => {
 
 describe('variantFormSchema', () => {
   const EMPTY = {
-    sku: '',
     barcode: '',
     size: '9',
     color: 'Black',
@@ -194,10 +193,6 @@ describe('variantFormSchema', () => {
 
   it('accepts a 13-digit barcode', () => {
     expect(variantFormSchema.safeParse({ ...EMPTY, barcode: '8901234567890' }).success).toBe(true);
-  });
-
-  it('rejects an SKU with a space', () => {
-    expect(variantFormSchema.safeParse({ ...EMPTY, sku: 'AIR 8' }).success).toBe(false);
   });
 
   it('accepts a blank price override, meaning inherit', () => {

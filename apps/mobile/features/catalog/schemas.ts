@@ -26,7 +26,6 @@ const NAME_MAX_LENGTH = 80;
 const ARTICLE_NO_MAX_LENGTH = 40;
 const ARTICLE_NAME_MAX_LENGTH = 160;
 const DESCRIPTION_MAX_LENGTH = 2000;
-const SKU_MAX_LENGTH = 60;
 const ATTRIBUTE_MAX_LENGTH = 40;
 
 /** Mirrors the server: letters, digits, and . _ / - after the first character. */
@@ -88,14 +87,11 @@ export const taxonomySchema = z.object({
     }),
 });
 
+/**
+ * No SKU field: the server generates every SKU from the article number, size,
+ * colour and size type, and keeps it when a variant is edited.
+ */
 export const variantFormSchema = z.object({
-  sku: z
-    .string()
-    .trim()
-    .max(SKU_MAX_LENGTH, { error: `SKU must be ${SKU_MAX_LENGTH} characters or fewer.` })
-    .refine((value) => value === '' || IDENTIFIER_PATTERN.test(value), {
-      error: IDENTIFIER_MESSAGE,
-    }),
   barcode: z
     .string()
     .trim()
@@ -169,7 +165,6 @@ export type VariantFormValues = z.infer<typeof variantFormSchema>;
 export type ProductFormValues = z.infer<typeof productFormSchema>;
 
 export const EMPTY_VARIANT_FORM: VariantFormValues = {
-  sku: '',
   barcode: '',
   size: '',
   color: '',

@@ -440,13 +440,14 @@ describe('ProductDetailScreen', () => {
     });
   });
 
-  it('adds a variant', async () => {
+  it('adds a variant, leaving its SKU to the server', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockResolvedValue(detail());
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    expect(screen.queryByLabelText('SKU')).toBeNull();
 
     await fireEvent.changeText(screen.getByLabelText('Size'), '10');
     await fireEvent.changeText(screen.getByLabelText('Colour'), 'White');
@@ -525,7 +526,7 @@ describe('ProductDetailScreen', () => {
     expect(api.addProductVariant).not.toHaveBeenCalled();
   });
 
-  it('surfaces a duplicate SKU from the server', async () => {
+  it('surfaces an SKU conflict from the server', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockRejectedValue(
@@ -539,7 +540,6 @@ describe('ProductDetailScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
     await fireEvent.changeText(screen.getByLabelText('Size'), '8');
     await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
-    await fireEvent.changeText(screen.getByLabelText('SKU'), 'AIR-1024-8');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(
