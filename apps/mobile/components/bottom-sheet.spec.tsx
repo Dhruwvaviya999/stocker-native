@@ -4,11 +4,11 @@
  * The sheet's gestures and springs are native and mocked away.
  */
 
-import { act, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
 import { BackHandler, StyleSheet, type ViewStyle } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { BottomSheet } from '@/components/overlay';
+import { BottomSheet, SheetTextInput } from '@/components/overlay';
 import { Card, Text } from '@/components/ui';
 import { lightColors } from '@/constants/colors';
 import { renderWithProviders } from '@/test-utils';
@@ -118,6 +118,56 @@ describe('BottomSheet as a modal', () => {
 
     await view.rerender(<App open={false} />);
     expect(a11yLayer(screen.getByText('Products'))).toBe('auto');
+  });
+});
+
+describe('SheetTextInput', () => {
+  function Field({ value }: { value: string }) {
+    return <SheetTextInput testID="field" value={value} onChangeText={onChangeText} />;
+  }
+  const onChangeText = jest.fn();
+  const field = () => screen.getByTestId('field');
+
+  beforeEach(() => {
+    onChangeText.mockClear();
+  });
+
+  it('never hands the field an older text than was typed while its owner catches up', async () => {
+    const view = await renderWithProviders(<Field value="" />);
+
+    // Two keys before the owner re-renders, as through a sheet's portal.
+    await fireEvent.changeText(field(), 'a');
+    await fireEvent.changeText(field(), 'ab');
+    expect(field().props.value).toBe('ab');
+    expect(onChangeText.mock.calls).toEqual([['a'], ['ab']]);
+
+    // The owner a keystroke behind, then level.
+    await view.rerender(<Field value="a" />);
+    expect(field().props.value).toBe('ab');
+    await view.rerender(<Field value="ab" />);
+    expect(field().props.value).toBe('ab');
+  });
+
+  it('takes a text set from outside: cleared, reset or set in code', async () => {
+    const view = await renderWithProviders(<Field value="" />);
+    await fireEvent.changeText(field(), 'nike');
+    await view.rerender(<Field value="nike" />);
+
+    await view.rerender(<Field value="" />);
+    expect(field().props.value).toBe('');
+
+    await view.rerender(<Field value="Puma" />);
+    expect(field().props.value).toBe('Puma');
+  });
+
+  it('stays uncontrolled without a value', async () => {
+    await renderWithProviders(
+      <SheetTextInput testID="field" defaultValue="Bata" onChangeText={onChangeText} />,
+    );
+    await fireEvent.changeText(field(), 'Batas');
+
+    expect(field().props.value).toBeUndefined();
+    expect(onChangeText).toHaveBeenCalledWith('Batas');
   });
 });
 
