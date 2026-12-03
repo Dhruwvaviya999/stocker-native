@@ -169,8 +169,16 @@ describe('deviceOffsetMinutes', () => {
     // The API states the offset in the direction people say it — "IST is
     // UTC+5:30" — and JavaScript reports the opposite. Getting this backwards
     // would shift every bucket by twice the offset.
-    const now = new Date(2026, 7, 25, 12, 0, 0);
-    expect(deviceOffsetMinutes(now)).toBe(-now.getTimezoneOffset());
+    const ist = new Date(2026, 7, 25, 12, 0, 0);
+    jest.spyOn(ist, 'getTimezoneOffset').mockReturnValue(-330);
+    expect(deviceOffsetMinutes(ist)).toBe(330);
+  });
+
+  it('is plain 0 at UTC, never -0', () => {
+    // CI runs at UTC, where a bare negation gives -0.
+    const utc = new Date(2026, 7, 25, 12, 0, 0);
+    jest.spyOn(utc, 'getTimezoneOffset').mockReturnValue(0);
+    expect(deviceOffsetMinutes(utc)).toBe(0);
   });
 });
 
