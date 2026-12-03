@@ -48,31 +48,31 @@ import {
 describe('status predicates', () => {
   it('permits editing a DRAFT and nothing else', () => {
     expect(canEdit('DRAFT')).toBe(true);
-    for (const status of ['ORDERED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'] as const) {
+    for (const status of ['PENDING', 'PARTIAL', 'RECEIVED', 'CANCELLED'] as const) {
       expect(canEdit(status)).toBe(false);
     }
   });
 
   it('permits submitting a DRAFT and nothing else', () => {
     expect(canSubmit('DRAFT')).toBe(true);
-    for (const status of ['ORDERED', 'PARTIALLY_RECEIVED', 'RECEIVED', 'CANCELLED'] as const) {
+    for (const status of ['PENDING', 'PARTIAL', 'RECEIVED', 'CANCELLED'] as const) {
       expect(canSubmit(status)).toBe(false);
     }
   });
 
   it('permits cancelling only before anything has arrived', () => {
     expect(canCancel('DRAFT')).toBe(true);
-    expect(canCancel('ORDERED')).toBe(true);
+    expect(canCancel('PENDING')).toBe(true);
     // The important one: some of those goods are on a shelf and their movements
     // are in the ledger, so cancelling would claim they never came.
-    expect(canCancel('PARTIALLY_RECEIVED')).toBe(false);
+    expect(canCancel('PARTIAL')).toBe(false);
     expect(canCancel('RECEIVED')).toBe(false);
     expect(canCancel('CANCELLED')).toBe(false);
   });
 
   it('permits receiving only against a live, incomplete order', () => {
-    expect(canReceive('ORDERED')).toBe(true);
-    expect(canReceive('PARTIALLY_RECEIVED')).toBe(true);
+    expect(canReceive('PENDING')).toBe(true);
+    expect(canReceive('PARTIAL')).toBe(true);
     // A delivery cannot arrive against an order nobody placed.
     expect(canReceive('DRAFT')).toBe(false);
     expect(canReceive('RECEIVED')).toBe(false);
@@ -89,10 +89,10 @@ describe('status predicates', () => {
   });
 
   it('reports arrivals only once something has come in', () => {
-    expect(hasArrivals('PARTIALLY_RECEIVED')).toBe(true);
+    expect(hasArrivals('PARTIAL')).toBe(true);
     expect(hasArrivals('RECEIVED')).toBe(true);
     expect(hasArrivals('DRAFT')).toBe(false);
-    expect(hasArrivals('ORDERED')).toBe(false);
+    expect(hasArrivals('PENDING')).toBe(false);
     expect(hasArrivals('CANCELLED')).toBe(false);
   });
 
@@ -103,7 +103,7 @@ describe('status predicates', () => {
     }
     // From the existing palette, never a new colour.
     expect(PURCHASE_STATUS_TONE.RECEIVED).toBe('success');
-    expect(PURCHASE_STATUS_TONE.PARTIALLY_RECEIVED).toBe('warning');
+    expect(PURCHASE_STATUS_TONE.PARTIAL).toBe('warning');
     expect(PURCHASE_STATUS_TONE.CANCELLED).toBe('destructive');
   });
 });
@@ -145,12 +145,13 @@ describe('variantLabel', () => {
     articleNo: 'AIR-1024',
     articleName: 'Nike Air Max 90',
     sku: 'AIR-1024-9-BLACK',
+    sizeType: 'BIG' as const,
     size: '9',
     color: 'Black',
   };
 
   it('combines the name with its attributes', () => {
-    expect(variantLabel(variant)).toBe('Nike Air Max 90 · 9 / Black');
+    expect(variantLabel(variant)).toBe('Nike Air Max 90 · 9 · Black · BIG');
     expect(variantSubLabel(variant)).toBe('AIR-1024 · AIR-1024-9-BLACK');
   });
 
@@ -339,7 +340,7 @@ describe('countActivePurchaseFilters', () => {
     expect(
       countActivePurchaseFilters({
         ...EMPTY_PURCHASE_FILTERS,
-        status: 'ORDERED',
+        status: 'PENDING',
         supplierId: 's1',
       }),
     ).toBe(2);
@@ -363,17 +364,19 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max 90',
   sku: 'AIR-1024-9',
+  sizeType: 'BIG',
 };
 
 const ORDER = {
   id: 'po1',
   purchaseOrderNumber: 'PO-2026-000001',
   supplier: { id: 's1', name: 'ABC Footwear', isActive: true },
-  status: 'ORDERED' as PurchaseOrderStatus,
+  status: 'PENDING' as PurchaseOrderStatus,
   orderDate: '2026-08-24T00:00:00.000Z',
   itemCount: 1,
   totalOrderedQuantity: 100,
   totalReceivedQuantity: 0,
+  totalReturnedQuantity: 0,
   subtotalPaise: 32_000_000,
   createdAt: '2026-08-24T00:00:00.000Z',
   updatedAt: '2026-08-24T00:00:00.000Z',
@@ -384,6 +387,8 @@ const ORDER = {
       orderedQuantity: 100,
       receivedQuantity: 0,
       remainingQuantity: 100,
+      returnedQuantity: 0,
+      returnableQuantity: 0,
       unitPurchasePricePaise: 320000,
       lineTotalPaise: 32_000_000,
     },

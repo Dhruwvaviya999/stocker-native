@@ -1,15 +1,28 @@
-import { Module, ValidationPipe } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule, ValidationPipe } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_FILTER, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
-import { AllExceptionsFilter, ResponseInterceptor, validationPipeOptions } from './common';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
+import {
+  AllExceptionsFilter,
+  PayloadGuardMiddleware,
+  RateLimitGuard,
+  RateLimitRefundInterceptor,
+  RateLimitStore,
+  RequestContextMiddleware,
+  RequestLoggingInterceptor,
+  ResponseInterceptor,
+  SecurityHeadersMiddleware,
+  validationPipeOptions,
+} from './common';
 import { configuration, validateEnv } from './config';
 import { DatabaseModule } from './database/database.module';
+import { AuditModule } from './modules/audit/audit.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { AuthzModule } from './modules/authz/authz.module';
 import { CatalogModule } from './modules/catalog/catalog.module';
 import { CompaniesModule } from './modules/companies/companies.module';
 import { HealthModule } from './modules/health/health.module';
 import { InventoryModule } from './modules/inventory/inventory.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { PurchasingModule } from './modules/purchasing/purchasing.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SalesModule } from './modules/sales/sales.module';
@@ -32,6 +45,13 @@ import { UsersModule } from './modules/users/users.module';
     // other.
     SequenceModule,
     HealthModule,
+    /*
+     * GLOBAL, and placed here — above every domain — because every domain
+     * writes to it and none of them should have to import it. It depends on
+     * nothing, so its position states "underneath everything" rather than
+     * imposing an order.
+     */
+    AuditModule,
     UsersModule,
     CompaniesModule,
     // GUARD ORDER. Nest runs global guards in the order their APP_GUARD
@@ -51,6 +71,15 @@ import { UsersModule } from './modules/users/users.module';
     CatalogModule,
     // Depends on the catalog and nothing else. Purchase and sale modules depend
     // on THIS one rather than the reverse.
+    /*
+     * BEFORE InventoryModule, because inventory imports it.
+     *
+     * Notifications depend on companies and users only. Inventory hands them a
+     * plain `StockTransition` after a mutation commits, so the dependency runs
+     * inventory -> notifications and never the other way — the same direction
+     * purchasing and sales point at inventory.
+     */
+    NotificationsModule,
     InventoryModule,
     // Depends on inventory: receiving a delivery calls the inventory engine
     // inside the purchase transaction. Never the other way round.
@@ -72,8 +101,45 @@ import { UsersModule } from './modules/users/users.module';
       provide: APP_PIPE,
       useFactory: (): ValidationPipe => new ValidationPipe(validationPipeOptions),
     },
+    /*
+     * Rate limiting.
+     *
+     * The STORE is a singleton provider so every guard instance shares one set
+     * of counters — a per-request store would count nothing.
+     *
+     * The GUARD spends the budget before the handler, which is the point: a
+     * throttled login must not reach bcrypt. The INTERCEPTOR hands the budget
+     * back when a policy counts only failures. See `rate-limit.guard.ts`.
+     */
+    RateLimitStore,
+    { provide: APP_GUARD, useClass: RateLimitGuard },
+    { provide: APP_INTERCEPTOR, useClass: RateLimitRefundInterceptor },
+
+    // ORDER MATTERS. Nest runs interceptors outermost-first in registration
+    // order, so the logger wraps the responder and its duration covers the
+    // whole handler rather than a fraction of it.
+    { provide: APP_INTERCEPTOR, useClass: RequestLoggingInterceptor },
     { provide: APP_INTERCEPTOR, useClass: ResponseInterceptor },
     { provide: APP_FILTER, useClass: AllExceptionsFilter },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  /**
+   * The request id is assigned in middleware rather than in an interceptor so
+   * that a request rejected by body-parser — an oversized payload, malformed
+   * JSON — still has one. Those are exactly the failures that need correlating.
+   */
+  configure(consumer: MiddlewareConsumer): void {
+    /*
+     * ORDER: headers, then the request id, then the payload shape check.
+     *
+     * Headers first so even a request this chain refuses still carries them.
+     * The id before the payload guard so a rejected payload is still traceable
+     * to a log line. The payload guard LAST of the three, because it is the
+     * only one that can throw — and it must throw after the id exists.
+     */
+    consumer
+      .apply(SecurityHeadersMiddleware, RequestContextMiddleware, PayloadGuardMiddleware)
+      .forRoutes('*');
+  }
+}

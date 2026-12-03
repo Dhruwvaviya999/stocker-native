@@ -1,3 +1,4 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import type { ProductVariantDocument } from '@/modules/catalog/schemas/product-variant.schema';
 import type { ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import type { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
@@ -5,6 +6,7 @@ import type { InventoryLocation } from '@/modules/inventory/enums/inventory-loca
 import type { PurchaseOrderStatus } from '../enums/purchase-order-status.enum';
 import type { PurchaseOrderDocument } from '../schemas/purchase-order.schema';
 import type { PurchaseReceiptDocument } from '../schemas/purchase-receipt.schema';
+import type { PurchaseReturnDocument } from '../schemas/purchase-return.schema';
 import type { SupplierContact, SupplierDocument } from '../schemas/supplier.schema';
 
 /**
@@ -55,6 +57,8 @@ export interface PurchaseVariantView {
   barcode?: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   imageUrl?: string;
 }
 
@@ -68,6 +72,10 @@ export interface PurchaseOrderItemView {
    * stored number could disagree with the two it is derived from.
    */
   remainingQuantity: number;
+  /** Units of this line sent back to the supplier. */
+  returnedQuantity: number;
+  /** `receivedQuantity - returnedQuantity`. Computed, never stored. */
+  returnableQuantity: number;
   unitPurchasePricePaise: number;
   /** `orderedQuantity × unitPurchasePricePaise`, in integer paise. */
   lineTotalPaise: number;
@@ -90,6 +98,7 @@ export interface PurchaseOrderListItemView {
   itemCount: number;
   totalOrderedQuantity: number;
   totalReceivedQuantity: number;
+  totalReturnedQuantity: number;
   subtotalPaise: number;
   supplierReference?: string;
   createdAt: string;
@@ -143,6 +152,35 @@ export interface PurchaseReceiptView {
  * The order and inventory are still the CURRENT state — a client that has just
  * retried needs to know what is true now.
  */
+/** Goods sent back to the supplier. Same line shape as a receipt. */
+export interface PurchaseReturnView {
+  id: string;
+  purchaseOrder: string;
+  purchaseOrderNumber: string;
+  location: InventoryLocation;
+  lines: PurchaseReceiptLineView[];
+  returnedBy: { id: string; name: string } | null;
+  returnedAt: string;
+  reason?: string;
+  idempotencyKey: string;
+  totalQuantity: number;
+  totalValuePaise: number;
+  createdAt: string;
+}
+
+export interface PurchaseReturnResultView {
+  purchaseReturn: PurchaseReturnView;
+  order: PurchaseOrderDetailView;
+  inventory: {
+    id: string;
+    variantId: string;
+    location: InventoryLocation;
+    quantity: number;
+  }[];
+  movementIds: string[];
+  replayed: boolean;
+}
+
 export interface ReceivingResultView {
   receipt: PurchaseReceiptView;
   order: PurchaseOrderDetailView;
@@ -214,6 +252,7 @@ export function toPurchaseVariantView(
     articleNo: product?.articleNo ?? '',
     articleName: product?.articleName ?? '',
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
   };
 
   if (variant.barcode !== undefined) view.barcode = variant.barcode;
@@ -239,6 +278,7 @@ export function toPurchaseOrderListItemView(
     itemCount: order.items.length,
     totalOrderedQuantity: order.items.reduce((sum, item) => sum + item.orderedQuantity, 0),
     totalReceivedQuantity: order.items.reduce((sum, item) => sum + item.receivedQuantity, 0),
+    totalReturnedQuantity: order.items.reduce((sum, item) => sum + (item.returnedQuantity ?? 0), 0),
     subtotalPaise: order.subtotalPaise,
     createdAt: order.createdAt.toISOString(),
   };
@@ -265,6 +305,9 @@ export function toPurchaseOrderDetailView(
         orderedQuantity: item.orderedQuantity,
         receivedQuantity: item.receivedQuantity,
         remainingQuantity: item.orderedQuantity - item.receivedQuantity,
+        // `?? 0`: orders written before purchase returns existed have no field.
+        returnedQuantity: item.returnedQuantity ?? 0,
+        returnableQuantity: item.receivedQuantity - (item.returnedQuantity ?? 0),
         unitPurchasePricePaise: item.unitPurchasePricePaise,
         lineTotalPaise: item.orderedQuantity * item.unitPurchasePricePaise,
       };
@@ -315,6 +358,40 @@ export function toPurchaseReceiptView(
   };
 
   if (receipt.notes !== undefined) view.notes = receipt.notes;
+
+  return view;
+}
+
+export function toPurchaseReturnView(
+  purchaseReturn: PurchaseReturnDocument,
+  variants: ReadonlyMap<string, VariantWithProduct>,
+  actor: ActorFields | undefined,
+): PurchaseReturnView {
+  const lines = purchaseReturn.lines.map((line) => ({
+    id: line._id.toString(),
+    purchaseOrderItem: line.purchaseOrderItem.toString(),
+    variant: toPurchaseVariantView(variants.get(line.variant.toString())),
+    quantity: line.quantity,
+    unitPurchasePricePaise: line.unitPurchasePricePaise,
+    lineTotalPaise: line.quantity * line.unitPurchasePricePaise,
+    movementId: line.movement.toString(),
+  }));
+
+  const view: PurchaseReturnView = {
+    id: purchaseReturn._id.toString(),
+    purchaseOrder: purchaseReturn.purchaseOrder.toString(),
+    purchaseOrderNumber: purchaseReturn.purchaseOrderNumber,
+    location: purchaseReturn.location,
+    lines,
+    returnedBy: actor === undefined ? null : { id: actor.id, name: actor.name },
+    returnedAt: purchaseReturn.returnedAt.toISOString(),
+    idempotencyKey: purchaseReturn.idempotencyKey,
+    totalQuantity: lines.reduce((sum, line) => sum + line.quantity, 0),
+    totalValuePaise: lines.reduce((sum, line) => sum + line.lineTotalPaise, 0),
+    createdAt: purchaseReturn.createdAt.toISOString(),
+  };
+
+  if (purchaseReturn.reason !== undefined) view.reason = purchaseReturn.reason;
 
   return view;
 }

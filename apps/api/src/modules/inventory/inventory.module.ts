@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { CatalogModule } from '@/modules/catalog/catalog.module';
+import { NotificationsModule } from '@/modules/notifications/notifications.module';
 import { UsersModule } from '@/modules/users/users.module';
 
 import { InventoryController } from './inventory.controller';
@@ -12,6 +13,7 @@ import {
   InventoryMovementSchema,
 } from './schemas/inventory-movement.schema';
 import { Inventory, InventorySchema } from './schemas/inventory.schema';
+import { StockTransfer, StockTransferSchema } from './schemas/stock-transfer.schema';
 import { TransactionService } from './transaction.service';
 
 /**
@@ -32,11 +34,17 @@ import { TransactionService } from './transaction.service';
     MongooseModule.forFeature([
       { name: Inventory.name, schema: InventorySchema },
       { name: InventoryMovement.name, schema: InventoryMovementSchema },
+      { name: StockTransfer.name, schema: StockTransferSchema },
     ]),
     // Brings the ProductVariant and Product models, so a variant can be
     // resolved and tenant-checked without this module redeclaring the schemas.
     CatalogModule,
     UsersModule,
+    // Low-stock alerting (Phase 12). The dependency points THIS way on purpose:
+    // inventory announces a state transition, notifications decides who hears
+    // about it. Notifications knows nothing about stock, so it can never be the
+    // reason a stock write fails.
+    NotificationsModule,
   ],
   controllers: [InventoryController],
   providers: [TransactionService, InventoryWriteService, InventoryQueryService],

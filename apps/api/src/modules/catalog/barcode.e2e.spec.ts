@@ -11,7 +11,6 @@ import {
   CompanyMembership,
   type CompanyMembershipDocument,
 } from '@/modules/companies/schemas/company-membership.schema';
-import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 
 import { ProductUnit } from './enums/product-unit.enum';
@@ -22,6 +21,8 @@ import {
   type ProductVariantDocument,
 } from './schemas/product-variant.schema';
 import { Product, type ProductDocument } from './schemas/product.schema';
+import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
+import { createTestCompany, createTestUser, type TestCompanyMember } from '@/testing/test-identity';
 
 /**
  * ITS OWN DATABASE, not the catalog suite's.
@@ -36,6 +37,14 @@ import { Product, type ProductDocument } from './schemas/product.schema';
  */
 const TEST_DB_NAME = 'stocker_test_barcode';
 
+/*
+ * Checked before anything connects. This suite pins its own name rather
+ * than reading an override, but the assertion is what makes that a
+ * guarantee rather than a convention — and it is the same guard the
+ * teardown re-runs before dropping. See `src/testing/test-database.ts`.
+ */
+assertTestDatabase(TEST_DB_NAME);
+
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
   process.env.MONGODB_URI = `mongodb://127.0.0.1:27017/${TEST_DB_NAME}`;
@@ -47,17 +56,20 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 // Before anything imports the app module — DatabaseModule reads the URI at
 // import time, so a later assignment would connect to the developer's database.
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -313,7 +325,7 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 
@@ -341,16 +353,8 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
 
   async function registerActor(name: string): Promise<Actor> {
     const email = uniqueEmail(name);
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: `Barcode ${name}`, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    return { email, userId: String(data['user']['id']), token: data['accessToken'] };
+    const actor = await createTestUser(app, { name: `Barcode ${name}`, email });
+    return actor;
   }
 
   function authed(
@@ -365,38 +369,16 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
 
   /** A whole tenant: a company plus an ADMIN, a MANAGER and a STAFF. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     uniqueCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `${prefix} Retail ${String(uniqueCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Barcode ${prefix}-admin`,
+      memberNames: [`Barcode ${prefix}-manager`, `Barcode ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-
-    const data = successData(created.body);
-    if (!isRecord(data) || !isRecord(data['company'])) {
-      throw new Error(`unexpected company payload: ${describeValue(data)}`);
-    }
-    const companyId = String(data['company']['id']);
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     return { companyId, admin, manager, staff };
   }
@@ -461,7 +443,9 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
   ): Promise<CreatedProduct> {
     return createProduct(tenant, {
       ...product,
-      variants: [{ sku: `SCAN-${barcode}`, barcode, ...variant }],
+      // Size and colour are required for every variant; tests that care
+      // override them.
+      variants: [{ sku: `SCAN-${barcode}`, barcode, size: '9', color: 'Black', ...variant }],
     });
   }
 
@@ -498,6 +482,7 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
       expect(variant['barcode']).toBe('8901234567890');
       expect(variant['size']).toBe('9');
       expect(variant['color']).toBe('Black');
+      expect(variant['sizeType']).toBe('BIG');
       // The override wins for selling...
       expect(variant['effectiveSellingPricePaise']).toBe(549900);
       // ...and the untouched purchase price still inherits the product's base.
@@ -521,6 +506,7 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
         'id',
         'isActive',
         'size',
+        'sizeType',
         'sku',
       ]);
       expect(Object.keys(product).sort()).toEqual([
@@ -533,19 +519,36 @@ describe('Barcode lookup: GET /products/barcode/:barcode (e2e)', () => {
       ]);
     });
 
-    it('omits size and color entirely when the variant has neither', async () => {
+    it('resolves a LEGACY variant stored without size, colour or size type', async () => {
       const tenant = await createTenant('alpha');
       await stockBarcode(tenant, '8901234567891');
+      // Written before size and colour were required and before size types
+      // existed: the fields are simply absent in the collection.
+      await connection
+        .collection('product_variants')
+        .updateOne({ barcode: '8901234567891' }, { $unset: { size: '', color: '', sizeType: '' } });
 
       const response = await scan(tenant, '8901234567891');
 
+      expect(response.status).toBe(200);
       const { variant } = asLookup(successData(response.body));
-      // ABSENT, not `null` and not `''`. A client writing `if (variant.size)`
-      // behaves the same either way, but `'size' in variant` does not, and the
-      // mapper is written to omit rather than to blank.
+      // ABSENT, not `null` and not `''` — the mapper omits rather than blanks.
       expect(variant).not.toHaveProperty('size');
       expect(variant).not.toHaveProperty('color');
+      // A variant with no stored size type reads as BIG, which is what the
+      // migration backfills.
+      expect(variant['sizeType']).toBe('BIG');
       expect(variant['barcode']).toBe('8901234567891');
+    });
+
+    it('reports a SMALL variant as SMALL', async () => {
+      const tenant = await createTenant('alpha');
+      await stockBarcode(tenant, '8901234567899', { sizeType: 'SMALL' });
+
+      const response = await scan(tenant, '8901234567899');
+
+      expect(response.status).toBe(200);
+      expect(asLookup(successData(response.body)).variant['sizeType']).toBe('SMALL');
     });
 
     it('reports primaryImage as null when the product has no images', async () => {

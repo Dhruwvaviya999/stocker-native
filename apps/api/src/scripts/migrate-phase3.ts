@@ -28,11 +28,16 @@ import type { Connection } from 'mongoose';
 
 import { AppModule } from '@/app.module';
 import { GlobalRole } from '@/modules/users/enums/global-role.enum';
+import { announceScriptTarget } from './script-safety';
 
 const LEGACY_SUPER_ADMIN = 'SUPER_ADMIN';
 
 async function main(): Promise<void> {
   const logger = new Logger('MigratePhase3');
+
+  // Announced, not refused: creating indexes and running a migration are
+  // legitimate production operations. See `announceScriptTarget`.
+  announceScriptTarget(logger, 'Running the Phase 3 migration');
   const app = await NestFactory.createApplicationContext(AppModule, {
     abortOnError: false,
     // 'log' included: these scripts report what they changed, and that

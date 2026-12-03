@@ -1,5 +1,6 @@
 import { useRouter } from 'expo-router';
 
+import { useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { CustomerForm, useSaveCustomer } from '@/features/sales';
 
@@ -12,6 +13,7 @@ import { CustomerForm, useSaveCustomer } from '@/features/sales';
  */
 export default function NewCustomerScreen() {
   const router = useRouter();
+  const toast = useToast();
   const save = useSaveCustomer();
 
   const goBack = (): void => {
@@ -35,6 +37,7 @@ export default function NewCustomerScreen() {
             onSuccess: (customer) => {
               // Replaced, not pushed, so "back" returns to the list rather than
               // to a form that would create a second record if resubmitted.
+              toast.success('Customer added', customer.name);
               router.replace({ pathname: '/customers/[id]', params: { id: customer.id } });
             },
           });

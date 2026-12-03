@@ -12,14 +12,20 @@
 
 import { requiredString, z } from '@/lib/validation';
 
-import { inputToPaise } from './money';
-import { productUnitSchema } from './types';
+import { inputToPaise } from '@/lib/format';
+import { MAX_PRODUCT_PHOTOS } from './photo-upload';
+import { productImageSchema, productUnitSchema } from './types';
+import {
+  DEFAULT_SIZE_TYPE,
+  normalizeVariantColor,
+  normalizeVariantSize,
+  sizeTypeSchema,
+} from './variant-label';
 
 const NAME_MAX_LENGTH = 80;
 const ARTICLE_NO_MAX_LENGTH = 40;
 const ARTICLE_NAME_MAX_LENGTH = 160;
 const DESCRIPTION_MAX_LENGTH = 2000;
-const SKU_MAX_LENGTH = 60;
 const ATTRIBUTE_MAX_LENGTH = 40;
 
 /** Mirrors the server: letters, digits, and . _ / - after the first character. */
@@ -81,22 +87,36 @@ export const taxonomySchema = z.object({
     }),
 });
 
+/**
+ * No SKU field: the server generates every SKU from the article number, size,
+ * colour and size type, and keeps it when a variant is edited.
+ */
 export const variantFormSchema = z.object({
-  sku: z
-    .string()
-    .trim()
-    .max(SKU_MAX_LENGTH, { error: `SKU must be ${SKU_MAX_LENGTH} characters or fewer.` })
-    .refine((value) => value === '' || IDENTIFIER_PATTERN.test(value), {
-      error: IDENTIFIER_MESSAGE,
-    }),
   barcode: z
     .string()
     .trim()
     .refine((value) => value === '' || BARCODE_PATTERN.test(value), {
       error: BARCODE_MESSAGE,
     }),
-  size: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Size is too long.' }),
-  color: z.string().trim().max(ATTRIBUTE_MAX_LENGTH, { error: 'Colour is too long.' }),
+  /**
+   * Size and colour are REQUIRED: together with the size type they identify a
+   * footwear variant, unique per product on the server. Normalised exactly as
+   * the server stores them, so "black " and "Black" are visibly the same thing
+   * before the request is even sent.
+   */
+  size: z
+    .string({ error: 'Size is required.' })
+    .trim()
+    .min(1, { error: 'Size is required.' })
+    .max(ATTRIBUTE_MAX_LENGTH, { error: 'Size is too long.' })
+    .transform(normalizeVariantSize),
+  color: z
+    .string({ error: 'Colour is required.' })
+    .trim()
+    .min(1, { error: 'Colour is required.' })
+    .max(ATTRIBUTE_MAX_LENGTH, { error: 'Colour is too long.' })
+    .transform(normalizeVariantColor),
+  sizeType: sizeTypeSchema,
   sellingPrice: optionalPriceField,
   purchasePrice: optionalPriceField,
 });
@@ -115,6 +135,10 @@ export const productFormSchema = z
     categoryId: z.string({ error: 'Choose a category.' }).min(1, { error: 'Choose a category.' }),
     brandId: z.string({ error: 'Choose a brand.' }).min(1, { error: 'Choose a brand.' }),
     unit: productUnitSchema,
+    /** Already uploaded; only their URLs (and new photos' storage keys) are saved. */
+    images: z
+      .array(productImageSchema.extend({ storageKey: z.string().optional() }))
+      .max(MAX_PRODUCT_PHOTOS),
     purchasePrice: priceField('Purchase price'),
     sellingPrice: priceField('Selling price'),
   })
@@ -141,10 +165,10 @@ export type VariantFormValues = z.infer<typeof variantFormSchema>;
 export type ProductFormValues = z.infer<typeof productFormSchema>;
 
 export const EMPTY_VARIANT_FORM: VariantFormValues = {
-  sku: '',
   barcode: '',
   size: '',
   color: '',
+  sizeType: DEFAULT_SIZE_TYPE,
   sellingPrice: '',
   purchasePrice: '',
 };

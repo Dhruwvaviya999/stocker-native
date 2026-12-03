@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema } from '@/features/catalog/variant-label';
+
 import { productUnitSchema } from '@/features/catalog/types';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 /**
  * Wire and domain shapes for barcode scanning.
@@ -139,6 +142,7 @@ export const barcodeVariantSchema = z.object({
   barcode: z.string().min(1),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   effectiveSellingPricePaise: z.number().int().nonnegative(),
   effectivePurchasePricePaise: z.number().int().nonnegative(),
   isActive: z.boolean(),
@@ -217,12 +221,10 @@ export function isOperable(lookup: BarcodeLookup): boolean {
   return lookup.variant.isActive && lookup.product.isActive;
 }
 
-/** "Nike Air Max · 9 / Black" — the one label used wherever a scan is named. */
+/** "Nike Air Max · 9 · Black · BIG" — the one label used wherever a scan is named. */
 export function describeScan(lookup: BarcodeLookup): string {
-  const attributes = [lookup.variant.size, lookup.variant.color].filter(
-    (part): part is string => part !== undefined && part !== '',
-  );
-  return attributes.length === 0
+  const attributes = formatVariantLabel(lookup.variant);
+  return attributes === ''
     ? lookup.product.articleName
-    : `${lookup.product.articleName} · ${attributes.join(' / ')}`;
+    : `${lookup.product.articleName} · ${attributes}`;
 }

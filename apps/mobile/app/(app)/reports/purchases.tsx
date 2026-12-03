@@ -2,9 +2,10 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import {
   defaultRange,
   formatBucketFull,
@@ -21,6 +22,7 @@ import {
   usePurchaseTrend,
   type ReportRange,
 } from '@/features/reports';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 
 /**
@@ -55,9 +57,22 @@ export default function PurchaseReportScreen() {
 
   const refreshing = summary.isRefetching || trend.isRefetching || overview.isRefetching;
 
-  const refresh = useCallback(() => {
-    void Promise.all([summary.refetch(), trend.refetch(), overview.refetch()]);
+  const refetchAll = useCallback(async () => {
+    await Promise.all([summary.refetch(), trend.refetch(), overview.refetch()]);
   }, [summary, trend, overview]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: summary.dataUpdatedAt,
+    hasData: summary.data !== undefined,
+  });
 
   const trendPoints = useMemo(() => {
     if (trend.data === undefined) return [];
@@ -85,8 +100,8 @@ export default function PurchaseReportScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -96,6 +111,14 @@ export default function PurchaseReportScreen() {
       <View className="px-gutter">
         <Header title="Purchase report" onBack={goBack} />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={setRange} />
@@ -162,12 +185,6 @@ export default function PurchaseReportScreen() {
                   {formatCount(kpi.ordered.units)}
                 </Text>
               </View>
-              {/* The one sentence that stops these two blocks reading as a
-                  contradiction when they differ, which they usually will. */}
-              <Text variant="caption" tone="subtle">
-                Ordered and received are measured on different dates and are never added
-                together. An order placed this month may arrive in the next one.
-              </Text>
             </Card>
           )}
         </ReportSection>
@@ -181,13 +198,12 @@ export default function PurchaseReportScreen() {
           isEmpty={trendPoints.every((point) => point.values[0] === 0)}
           emptyIcon="download-outline"
           emptyTitle="No deliveries in this period"
-          emptyDescription="Receiving goods against a purchase order will show them here."
         >
           <Card padding="md">
             <TrendChart
               label="Received value over time"
               points={trendPoints}
-              series={[{ key: 'purchases', label: 'Received', color: colors.primary }]}
+              series={[{ key: 'purchases', label: 'Received', color: colors.info }]}
               formatValue={formatCompactPaise}
             />
           </Card>
@@ -209,7 +225,7 @@ export default function PurchaseReportScreen() {
               label="Sales subtotal against purchase subtotal"
               points={overviewPoints}
               series={[
-                { key: 'sales', label: 'Sales', color: colors.primary },
+                { key: 'sales', label: 'Sales', color: colors.info },
                 // Neutral rather than a second hue: sales are the emphasis and
                 // purchases are the context they are read against.
                 { key: 'purchases', label: 'Purchases', color: colors.borderStrong },
@@ -217,8 +233,7 @@ export default function PurchaseReportScreen() {
               formatValue={formatCompactPaise}
             />
             <Text variant="caption" tone="subtle">
-              The gap between these is not profit. Stock sold this period was bought in earlier
-              ones, and no tax, cost of goods or operating expense is modelled.
+              The gap between these is not profit.
             </Text>
           </Card>
         </ReportSection>

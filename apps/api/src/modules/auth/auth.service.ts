@@ -6,36 +6,27 @@ import { AppException, ErrorCode } from '@/common';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import type { Permission } from '@/modules/authz/permissions';
 import { CompaniesService } from '@/modules/companies/companies.service';
-import type { CurrentUserView } from '@/modules/companies/dto/company-response.dto';
+import {
+  type CurrentUserView,
+  toCompanyMembershipView,
+} from '@/modules/companies/dto/company-response.dto';
 import { type AuthUser, toAuthUser } from '@/modules/users/dto/auth-user.dto';
-import { DEFAULT_GLOBAL_ROLE } from '@/modules/users/enums/global-role.enum';
-import type { UserDocument } from '@/modules/users/schemas/user.schema';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { UsersService } from '@/modules/users/users.service';
 
-import type { AuthResponse } from './dto/auth-response.dto';
-import type { LoginDto } from './dto/login.dto';
-import type { RegisterDto } from './dto/register.dto';
+import type { AuthResponse, CompanyLoginResponse } from './dto/auth-response.dto';
+import type { LoginDto, PlatformLoginDto } from './dto/login.dto';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 
-/** MongoDB's duplicate-key error code. */
-const DUPLICATE_KEY_ERROR_CODE = 11000;
-
 const DUMMY_PASSWORD_BYTES = 32;
 
-const INVALID_CREDENTIALS_MESSAGE = 'Incorrect email or password.';
-const ACCOUNT_DISABLED_MESSAGE = 'This account has been disabled.';
-const EMAIL_EXISTS_MESSAGE = 'An account with this email already exists.';
+const INVALID_CREDENTIALS_MESSAGE = 'Incorrect username or password.';
+const ACCOUNT_DISABLED_MESSAGE = 'This account has been deactivated.';
+const COMPANY_NOT_FOUND_MESSAGE = 'No company exists with that code.';
+const COMPANY_INACTIVE_MESSAGE = 'This company is not active.';
 const REFRESH_INVALID_MESSAGE = 'Your session is no longer valid. Please sign in again.';
 const UNAUTHORIZED_MESSAGE = 'Authentication required.';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isDuplicateKeyError(value: unknown): boolean {
-  return isRecord(value) && value['code'] === DUPLICATE_KEY_ERROR_CODE;
-}
 
 function invalidCredentials(): AppException {
   return new AppException(
@@ -51,10 +42,6 @@ function accountDisabled(): AppException {
     ACCOUNT_DISABLED_MESSAGE,
     HttpStatus.FORBIDDEN,
   );
-}
-
-function emailExists(): AppException {
-  return new AppException(ErrorCode.AUTH_EMAIL_EXISTS, EMAIL_EXISTS_MESSAGE, HttpStatus.CONFLICT);
 }
 
 /** Orchestrates the auth flows; the token and password mechanics live next door. */
@@ -82,41 +69,85 @@ export class AuthService {
     );
   }
 
-  /** Creates the account and signs it straight in. */
-  async register(dto: RegisterDto): Promise<AuthResponse> {
-    // Cheap indexed pre-check so the common duplicate does not pay for a hash.
-    // It is not the real defence — the unique index and the catch below are.
-    if (await this.usersService.existsByEmail(dto.email)) {
-      throw emailExists();
+  /**
+   * Company login: company code + username + password.
+   *
+   * Checks run in a fixed order, each with its own code: unknown company, then
+   * inactive company, then credentials, then a disabled account. The company
+   * checks come first because a company code is not a secret (it is on the
+   * shop's paperwork) and telling a user they mistyped it is genuinely useful.
+   * Credentials are the opposite: an unknown username and a wrong password
+   * produce the same error, and both pay for a bcrypt comparison so timing
+   * cannot tell them apart either.
+   */
+  async login(dto: LoginDto): Promise<CompanyLoginResponse> {
+    const company = await this.companiesService.findByCode(dto.companyCode);
+    if (company === null) {
+      throw new AppException(
+        ErrorCode.AUTH_COMPANY_NOT_FOUND,
+        COMPANY_NOT_FOUND_MESSAGE,
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    if (!company.isActive) {
+      throw new AppException(
+        ErrorCode.AUTH_COMPANY_INACTIVE,
+        COMPANY_INACTIVE_MESSAGE,
+        HttpStatus.FORBIDDEN,
+      );
     }
 
-    const passwordHash = await this.passwordService.hash(dto.password);
-    const user = await this.createUser(dto, passwordHash);
+    const membership = await this.companiesService.findMembershipByUsername(
+      company._id,
+      dto.username,
+    );
+    const user =
+      membership === null
+        ? null
+        : await this.usersService.findByIdWithPassword(membership.user.toString());
 
-    return this.issueSession(toAuthUser(user));
-  }
-
-  async login(dto: LoginDto): Promise<AuthResponse> {
-    const user = await this.usersService.findByEmailWithPassword(dto.email);
     const storedHash = user?.passwordHash ?? (await this.dummyPasswordHash);
     const isMatch = await this.passwordService.compare(dto.password, storedHash);
 
-    // One exception for both branches: a client can never learn whether the
-    // email exists or only the password was wrong.
-    if (user === null || !isMatch) {
+    if (membership === null || user === null || !isMatch) {
       throw invalidCredentials();
     }
 
-    // Checked only after the password verifies. Reporting a disabled account to
-    // someone who did not prove they own it would turn this route into an email
-    // oracle.
+    // Only after the password verifies: reporting a disabled account to someone
+    // who has not proved they own it would confirm the username exists.
+    if (!user.isActive || !membership.isActive) {
+      throw accountDisabled();
+    }
+
+    const authUser = toAuthUser(user);
+    await this.usersService.touchLastLogin(authUser.id);
+    const session = await this.issueSession(authUser);
+
+    return { ...session, company: toCompanyMembershipView(membership, company) };
+  }
+
+  /**
+   * Platform login for SUPER_ADMIN accounts: platform username or email, plus
+   * password.
+   *
+   * Any other account — including a perfectly valid company user — gets the
+   * same invalid-credentials answer as a wrong password, so this endpoint does
+   * not reveal which emails belong to company users.
+   */
+  async platformLogin(dto: PlatformLoginDto): Promise<AuthResponse> {
+    const user = await this.usersService.findByPlatformIdentifierWithPassword(dto.identifier);
+    const storedHash = user?.passwordHash ?? (await this.dummyPasswordHash);
+    const isMatch = await this.passwordService.compare(dto.password, storedHash);
+
+    if (user === null || !isMatch || user.globalRole !== GlobalRole.SUPER_ADMIN) {
+      throw invalidCredentials();
+    }
     if (!user.isActive) {
       throw accountDisabled();
     }
 
     const authUser = toAuthUser(user);
     await this.usersService.touchLastLogin(authUser.id);
-
     return this.issueSession(authUser);
   }
 
@@ -195,31 +226,6 @@ export class AuthService {
       // the client's cache from seeing a change that is only key ordering.
       permissions: [...permissions].sort(),
     };
-  }
-
-  private async createUser(dto: RegisterDto, passwordHash: string): Promise<UserDocument> {
-    try {
-      return await this.usersService.create({
-        name: dto.name,
-        email: dto.email,
-        passwordHash,
-        // The global role is a server decision, taken from the constant and
-        // never from the request. RegisterDto has no `globalRole` property
-        // precisely so that a client sending one is rejected rather than obeyed.
-        //
-        // Company authority is a separate axis entirely and is NOT granted here:
-        // a freshly registered account belongs to no company until somebody with
-        // `company:manage_users` adds it to one.
-        globalRole: DEFAULT_GLOBAL_ROLE,
-      });
-    } catch (error: unknown) {
-      // The unique index is the authority: two simultaneous registrations for
-      // the same address both pass the pre-check, and exactly one lands here.
-      if (isDuplicateKeyError(error)) {
-        throw emailExists();
-      }
-      throw error;
-    }
   }
 
   private async issueSession(user: AuthUser): Promise<AuthResponse> {

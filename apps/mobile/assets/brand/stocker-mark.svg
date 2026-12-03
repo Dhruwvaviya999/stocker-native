@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 16 64 70" width="64" height="70">
+  <!-- The carton alone in one colour (currentColor), faces told apart by opacity. In-app headers, login screen. -->
+  <path d="M50 20 78 36v30L50 82 22 66V36z" fill="none" stroke="currentColor" stroke-width="4" stroke-linejoin="round" opacity="0.55"/>
+  <path d="M50 52 78 36v30L50 82z" fill="currentColor" opacity="0.55"/>
+  <path d="M50 20 78 36 50 52 22 36z" fill="currentColor"/>
+  <path d="M22 36 50 52v30L22 66z" fill="currentColor" opacity="0.78"/>
+</svg>

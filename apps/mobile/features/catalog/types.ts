@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema, type SizeType } from './variant-label';
+
 /**
  * Wire shapes for `/api/v1/{categories,brands,products}`, as they arrive after
  * the response envelope has been unwrapped.
@@ -102,12 +104,32 @@ export const productImageSchema = z.object({
   height: z.number().int().positive().optional(),
 });
 
+/**
+ * `POST /products/image-uploads`: a signed ticket to send ONE photo straight to
+ * image storage. `fields` go in the multipart body verbatim; `storageKey` goes
+ * back to the API with the photo's URL.
+ */
+export const imageUploadTicketSchema = z.object({
+  uploadUrl: z.string().min(1),
+  fileField: z.string().min(1),
+  fields: z.record(z.string(), z.string()),
+  storageKey: z.string().min(1),
+});
+
+/** What image storage answers an upload with. Only the fields the app uses. */
+export const uploadedImageSchema = z.object({
+  secure_url: z.string().min(1),
+  width: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+});
+
 export const productVariantSchema = z.object({
   id: z.string().min(1),
   sku: z.string(),
   barcode: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   sellingPriceOverridePaise: z.number().int().nonnegative().optional(),
   purchasePriceOverridePaise: z.number().int().nonnegative().optional(),
   /**
@@ -156,6 +178,12 @@ export type Category = z.infer<typeof categorySchema>;
 export type Brand = z.infer<typeof brandSchema>;
 export type CatalogRef = z.infer<typeof catalogRefSchema>;
 export type ProductImage = z.infer<typeof productImageSchema>;
+export type ImageUploadTicket = z.infer<typeof imageUploadTicketSchema>;
+
+/** An image as sent to the API. `storageKey` only for a photo uploaded in this session. */
+export interface ProductImageInput extends ProductImage {
+  storageKey?: string;
+}
 export type ProductVariant = z.infer<typeof productVariantSchema>;
 export type ProductListItem = z.infer<typeof productListItemSchema>;
 export type ProductDetail = z.infer<typeof productDetailSchema>;
@@ -198,6 +226,8 @@ export interface ProductFilters {
   isActive: boolean | null;
   minPricePaise: number | null;
   maxPricePaise: number | null;
+  /** Products with at least one variant of this size type; `null` is any. */
+  sizeType: SizeType | null;
   sort: ProductSort;
 }
 
@@ -208,6 +238,7 @@ export const EMPTY_PRODUCT_FILTERS: ProductFilters = {
   isActive: null,
   minPricePaise: null,
   maxPricePaise: null,
+  sizeType: null,
   sort: DEFAULT_PRODUCT_SORT,
 };
 
@@ -224,5 +255,6 @@ export function countActiveFilters(filters: ProductFilters): number {
     filters.isActive,
     filters.minPricePaise,
     filters.maxPricePaise,
+    filters.sizeType,
   ].filter((value) => value !== null).length;
 }

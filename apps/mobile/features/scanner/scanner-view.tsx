@@ -1,8 +1,9 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, Text as RNText, View } from 'react-native';
+import { ActivityIndicator, Text as RNText, View } from 'react-native';
 
 import { LoadingState } from '@/components/feedback';
+import { Pressable } from '@/components/ui';
 import { typography } from '@/constants/theme';
 
 import { BarcodeCamera, CAMERA_SUPPORTED } from './camera';
@@ -10,7 +11,7 @@ import { ManualBarcodeEntry } from './manual-barcode-entry';
 import { ScanFrame } from './scan-frame';
 import { CameraPermissionNotice, ScanNotice } from './scan-states';
 import type { ScannerState } from './scanner-machine';
-import { OVERLAY_INK } from './overlay-ink';
+import { OVERLAY_INK, OVERLAY_RIPPLE } from './overlay-ink';
 import { SCAN_CONTEXT_HINT, type ScanContext } from './types';
 import type { UseScannerApi } from './use-scanner';
 
@@ -155,7 +156,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
             icon="help-circle-outline"
             tone="warning"
             title="Barcode not found"
-            description="No product in this company carries that barcode. Check the label, or add the barcode to the product in the catalog."
+            description="Check the label, or add it to the product."
             barcode={state.barcode}
             primary={again}
             {...(alternative === undefined ? {} : { secondary: alternative })}
@@ -167,7 +168,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
             icon="alert-circle-outline"
             tone="warning"
             title="That is not a product barcode"
-            description="Stocker reads product barcodes of 6 to 64 digits. Check the label, or type the digits printed under it."
+            description="Product barcodes are 6 to 64 digits."
             barcode={state.barcode}
             primary={again}
             {...(alternative === undefined ? {} : { secondary: alternative })}
@@ -176,9 +177,12 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
 
         {state.status === 'failed' ? (
           <ScanNotice
-            icon="cloud-offline-outline"
-            tone="destructive"
-            title="Could not load the product"
+            icon={state.offline ? 'cloud-offline-outline' : 'alert-circle-outline'}
+            // Warning, not destructive, when the network is the problem. Being
+            // out of signal in a stockroom is an ordinary condition, and a red
+            // panel for it is how people learn to ignore red panels.
+            tone={state.offline ? 'warning' : 'destructive'}
+            title={state.offline ? 'No connection' : 'Could not load the product'}
             // The barcode WAS read. Saying so matters: the failure is the
             // lookup, not the scan, and the difference decides whether somebody
             // cleans the label or checks the signal.
@@ -233,7 +237,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
           icon="phone-portrait-outline"
           tone="neutral"
           title="Scanning needs a phone camera"
-          description="Barcode scanning is available in the Stocker app on a phone or tablet. You can still find a product by typing its barcode."
+          description="Use the Stocker app on a phone or tablet."
           primary={{ label: 'Enter barcode', onPress: () => setManualOpen(true) }}
         />
       ),
@@ -335,6 +339,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
         <View className="absolute bottom-4 left-0 right-0 flex-row items-center justify-between px-gutter">
           <Pressable
             onPress={scanner.toggleTorch}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="switch"
             accessibilityLabel="Flashlight"
             accessibilityState={{ checked: scanner.torch }}
@@ -350,6 +355,7 @@ export function ScannerView({ context, scanner, renderResult, footer }: ScannerV
 
           <Pressable
             onPress={() => setManualOpen(true)}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="button"
             accessibilityLabel="Enter barcode manually"
             accessibilityHint="Opens a field to type the barcode digits"

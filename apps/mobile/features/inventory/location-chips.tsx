@@ -1,6 +1,6 @@
-import { Pressable, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Chip } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 import { LOCATION_LABEL, LOCATION_OPTIONS, type InventoryLocation } from './types';
@@ -13,40 +13,9 @@ export interface LocationChipsProps {
   includeAll?: boolean;
   /** Rendered disabled rather than hidden — see the comment below. */
   disabledValues?: readonly InventoryLocation[];
+  /** Horizontal scroll with edge gutters, for list toolbars. Off in a sheet or form. */
+  scrollable?: boolean;
   className?: string;
-}
-
-interface ChipProps {
-  label: string;
-  selected: boolean;
-  disabled: boolean;
-  onPress: () => void;
-}
-
-function Chip({ label, selected, disabled, onPress }: ChipProps) {
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={disabled}
-      accessibilityRole="button"
-      accessibilityState={{ selected, disabled }}
-      accessibilityLabel={label}
-      className={cn(
-        'min-h-touch-min justify-center rounded-full border px-4 py-2',
-        selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-        !selected && !disabled && 'active:bg-surface-secondary',
-        disabled && 'opacity-40',
-      )}
-    >
-      <Text
-        variant="label"
-        weight={selected ? 'semibold' : 'medium'}
-        tone={selected ? 'primary' : 'muted'}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
 }
 
 /**
@@ -65,8 +34,40 @@ export function LocationChips({
   onChange,
   includeAll = true,
   disabledValues = [],
+  scrollable = true,
   className,
 }: LocationChipsProps) {
+  const chips = (
+    <View className="flex-row gap-2">
+      {includeAll ? (
+        <Chip
+          label="All"
+          selected={value === null}
+          disabled={false}
+          onPress={() => {
+            onChange(null);
+          }}
+        />
+      ) : null}
+
+      {LOCATION_OPTIONS.map((location) => (
+        <Chip
+          key={location}
+          label={LOCATION_LABEL[location]}
+          selected={value === location}
+          disabled={disabledValues.includes(location)}
+          onPress={() => {
+            onChange(location);
+          }}
+        />
+      ))}
+    </View>
+  );
+
+  if (!scrollable) {
+    return <View className={className}>{chips}</View>;
+  }
+
   return (
     <ScrollView
       horizontal
@@ -75,30 +76,7 @@ export function LocationChips({
       contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
       className={cn('grow-0', className)}
     >
-      <View className="flex-row gap-2">
-        {includeAll ? (
-          <Chip
-            label="All"
-            selected={value === null}
-            disabled={false}
-            onPress={() => {
-              onChange(null);
-            }}
-          />
-        ) : null}
-
-        {LOCATION_OPTIONS.map((location) => (
-          <Chip
-            key={location}
-            label={LOCATION_LABEL[location]}
-            selected={value === location}
-            disabled={disabledValues.includes(location)}
-            onPress={() => {
-              onChange(location);
-            }}
-          />
-        ))}
-      </View>
+      {chips}
     </ScrollView>
   );
 }

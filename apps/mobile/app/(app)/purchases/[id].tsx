@@ -1,15 +1,18 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatProgress } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
   canEdit,
   canReceive,
+  canReturnToSupplier,
   canSubmit,
   formatDate,
   formatDateTime,
@@ -19,6 +22,7 @@ import {
   PURCHASE_STATUS_TONE,
   useCancelPurchaseOrder,
   usePurchaseOrder,
+  usePurchaseReturns,
   useReceipts,
   useSubmitPurchaseOrder,
   variantLabel,
@@ -53,6 +57,7 @@ function Fact({ label, value }: FactProps) {
  */
 export default function PurchaseOrderDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const orderId = params.id;
 
@@ -60,13 +65,17 @@ export default function PurchaseOrderDetailScreen() {
   const receiptsQuery = useReceipts(orderId);
   const submit = useSubmitPurchaseOrder();
   const cancel = useCancelPurchaseOrder();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   // Permissions gate what is OFFERED. The server checks again on every request.
   const canUpdatePermission = useHasPermission('purchase:update');
   const canSubmitPermission = useHasPermission('purchase:submit');
   const canCancelPermission = useHasPermission('purchase:cancel');
   const canReceivePermission = useHasPermission('purchase:receive');
+  const canReturnPermission = useHasPermission('purchase:return');
   const canViewHistory = useHasPermission('purchase:history');
+  // Gated like the receipts history: GET /returns requires purchase:history.
+  const returnsQuery = usePurchaseReturns(orderId, canViewHistory);
 
   const goBack = (): void => {
     if (router.canGoBack()) {
@@ -101,11 +110,13 @@ export default function PurchaseOrderDetailScreen() {
 
   const order = orderQuery.data;
   const receipts = receiptsQuery.data?.items ?? [];
+  const purchaseReturns = returnsQuery.data?.items ?? [];
 
   const showEdit = canEdit(order.status) && canUpdatePermission;
   const showSubmit = canSubmit(order.status) && canSubmitPermission;
   const showCancel = canCancel(order.status) && canCancelPermission;
   const showReceive = canReceive(order.status) && canReceivePermission;
+  const showReturn = canReturnToSupplier(order) && canReturnPermission;
 
   const actionError = submit.errorMessage ?? cancel.errorMessage;
   const busy = submit.isPending || cancel.isPending;
@@ -148,8 +159,14 @@ export default function PurchaseOrderDetailScreen() {
           <Divider />
           <Fact
             label="Received"
-            value={`${String(order.totalReceivedQuantity)} of ${String(order.totalOrderedQuantity)} units`}
+            value={formatProgress(order.totalReceivedQuantity, order.totalOrderedQuantity)}
           />
+          {order.totalReturnedQuantity === 0 ? null : (
+            <>
+              <Divider />
+              <Fact label="Returned to supplier" value={String(order.totalReturnedQuantity)} />
+            </>
+          )}
         </Card>
 
         {order.notes === undefined ? null : (
@@ -219,6 +236,16 @@ export default function PurchaseOrderDetailScreen() {
                           {item.remainingQuantity}
                         </Text>
                       </View>
+                      {item.returnedQuantity === 0 ? null : (
+                        <View>
+                          <Text variant="caption" tone="subtle">
+                            Returned
+                          </Text>
+                          <Text variant="bodySm" weight="medium" tone="destructive">
+                            {item.returnedQuantity}
+                          </Text>
+                        </View>
+                      )}
                     </View>
 
                     <View className="items-end">
@@ -257,13 +284,12 @@ export default function PurchaseOrderDetailScreen() {
             </Text>
 
             <Card padding="none">
-              {receiptsQuery.isPending ? <LoadingState label="Loading history" size="sm" /> : null}
+              {receiptsQuery.isPending ? <ListSkeleton label="Loading history" variant="row" rows={3} /> : null}
 
               {receiptsQuery.isSuccess && receipts.length === 0 ? (
                 <EmptyState
                   icon="time-outline"
                   title="Nothing received yet"
-                  description="Each delivery against this order will appear here."
                 />
               ) : null}
 
@@ -297,6 +323,45 @@ export default function PurchaseOrderDetailScreen() {
         ) : null}
 
         {/* --------------------------------------------------------------- */}
+        {/* Returns to supplier                                              */}
+        {/* --------------------------------------------------------------- */}
+
+        {canViewHistory && purchaseReturns.length > 0 ? (
+          <View className="gap-2">
+            <Text variant="label" weight="semibold" tone="muted">
+              RETURNS TO SUPPLIER
+            </Text>
+
+            <Card padding="none">
+              {purchaseReturns.map((purchaseReturn, index) => (
+                <View key={purchaseReturn.id}>
+                  {index === 0 ? null : <Divider />}
+                  <View className="gap-1 p-4">
+                    <View className="flex-row items-center justify-between gap-3">
+                      <Text variant="bodySm" weight="medium">
+                        {formatDateTime(purchaseReturn.returnedAt)}
+                      </Text>
+                      <Text variant="bodySm" weight="semibold" tone="destructive">
+                        −{purchaseReturn.totalQuantity}
+                      </Text>
+                    </View>
+                    <Text variant="caption" tone="subtle">
+                      {LOCATION_LABEL[purchaseReturn.location]} · by{' '}
+                      {purchaseReturn.returnedBy?.name ?? 'Unknown user'}
+                    </Text>
+                    {purchaseReturn.reason === undefined ? null : (
+                      <Text variant="caption" tone="muted" className="italic">
+                        {purchaseReturn.reason}
+                      </Text>
+                    )}
+                  </View>
+                </View>
+              ))}
+            </Card>
+          </View>
+        ) : null}
+
+        {/* --------------------------------------------------------------- */}
         {/* Actions                                                          */}
         {/* --------------------------------------------------------------- */}
 
@@ -320,6 +385,19 @@ export default function PurchaseOrderDetailScreen() {
             />
           ) : null}
 
+          {showReturn ? (
+            <Button
+              label="Return to supplier"
+              variant="outline"
+              leftIcon="return-up-forward-outline"
+              onPress={() =>
+                router.push({ pathname: '/purchases/return', params: { id: order.id } })
+              }
+              disabled={busy}
+              fullWidth
+            />
+          ) : null}
+
           {showEdit ? (
             <Button
               label="Edit order"
@@ -336,7 +414,13 @@ export default function PurchaseOrderDetailScreen() {
             <Button
               label="Submit to supplier"
               leftIcon="paper-plane-outline"
-              onPress={() => submit.mutate(order.id)}
+              onPress={() =>
+                submit.mutate(order.id, {
+                  onSuccess: () => {
+                    toast.success('Order submitted', order.purchaseOrderNumber);
+                  },
+                })
+              }
               loading={submit.isPending}
               disabled={busy}
               fullWidth
@@ -347,27 +431,30 @@ export default function PurchaseOrderDetailScreen() {
             <Button
               label="Cancel order"
               variant="destructive"
-              onPress={() => cancel.mutate(order.id)}
+              onPress={() => { setConfirmingCancel(true); }}
               loading={cancel.isPending}
               disabled={busy}
               fullWidth
             />
           ) : null}
         </View>
-
-        {order.status === 'RECEIVED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            This order is complete. Corrections are made through an inventory adjustment, which is
-            itself recorded.
-          </Text>
-        ) : null}
-
-        {order.status === 'PARTIALLY_RECEIVED' && !showCancel ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            A partly delivered order cannot be cancelled — some of these goods are already in stock.
-          </Text>
-        ) : null}
       </View>
+
+      <ConfirmDialog
+        visible={confirmingCancel}
+        title="Cancel this order?"
+        description={`${order.purchaseOrderNumber} will be marked cancelled. Nothing has been received against it, so no stock changes — but it can no longer be received.`}
+        confirmLabel="Cancel order"
+        cancelLabel="Keep the order"
+        loading={cancel.isPending}
+        onCancel={() => { setConfirmingCancel(false); }}
+        onConfirm={() => {
+          cancel.mutate(order.id, {
+            onSuccess: () => { toast.success('Order cancelled', order.purchaseOrderNumber); },
+            onSettled: () => { setConfirmingCancel(false); },
+          });
+        }}
+      />
     </Screen>
   );
 }

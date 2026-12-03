@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Fab, FAB_CLEARANCE, SegmentedButtons } from '@/components/ui';
 import {
   CustomerCard,
   EMPTY_CUSTOMER_FILTERS,
@@ -15,17 +15,18 @@ import {
   type Customer,
   type CustomerFilters,
 } from '@/features/sales';
-import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
+import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const CREATE_CUSTOMER = 'customer:create';
 
-const STATUS_FILTERS: readonly { key: string; label: string; value: boolean | null }[] = [
-  { key: 'all', label: 'All', value: null },
-  { key: 'active', label: 'Active', value: true },
-  { key: 'inactive', label: 'Inactive', value: false },
+const STATUS_FILTERS: readonly { label: string; value: boolean | null }[] = [
+  { label: 'All', value: null },
+  { label: 'Active', value: true },
+  { label: 'Inactive', value: false },
 ];
 
 /**
@@ -57,17 +58,35 @@ export default function CustomersScreen() {
 
   const { customers, total, query } = useCustomerList(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: customers.length > 0,
+  });
+
   const openCustomer = useCallback(
     (customerId: string) =>
       router.push({ pathname: '/customers/[id]', params: { id: customerId } }),
     [router],
   );
 
+  /*
+   * One cached press handler per row id.
+   *
+   * Every card here is wrapped in `React.memo`, and an inline
+   * `onPress={() => open(item.id)}` defeats it completely — a new function on
+   * every call means the memo comparison fails and all ten visible rows
+   * re-render on every keystroke in the search box. See `usePerItemHandler`.
+   */
+  const pressHandler = usePerItemHandler(openCustomer);
+
   const renderItem = useCallback(
     ({ item }: { item: Customer }) => (
-      <CustomerCard customer={item} onPress={() => openCustomer(item.id)} />
+      <CustomerCard customer={item} onPress={pressHandler(item.id)} />
     ),
-    [openCustomer],
+    [pressHandler],
   );
 
   const keyExtractor = useCallback((item: Customer) => item.id, []);
@@ -79,6 +98,9 @@ export default function CustomersScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.isActive !== null;
+
+  // Room for the last row to scroll clear of the New customer button floating over the list.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   const clearAll = useCallback(() => {
     setFilters(EMPTY_CUSTOMER_FILTERS);
@@ -92,17 +114,6 @@ export default function CustomersScreen() {
           title="Customers"
           subtitle={query.isSuccess ? `${String(total)} on file` : undefined}
           onBack={() => router.back()}
-          right={
-            canCreate ? (
-              <Button
-                label="New"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/customers/new')}
-                accessibilityHint="Opens the new customer form"
-              />
-            ) : undefined
-          }
         />
 
         <View className="flex-row items-center gap-2 pb-3">
@@ -115,38 +126,37 @@ export default function CustomersScreen() {
           </View>
         </View>
 
-        <View className="flex-row gap-2 pb-3">
-          {STATUS_FILTERS.map((option) => {
-            const selected = filters.isActive === option.value;
-            return (
-              <Pressable
-                key={option.key}
-                onPress={() => setFilters((current) => ({ ...current, isActive: option.value }))}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={option.label}
-                className={cn(
-                  'min-h-touch-min flex-1 items-center justify-center rounded-full border px-3 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
+        <View className="pb-3">
+          <SegmentedButtons
+            options={STATUS_FILTERS}
+            value={filters.isActive}
+            onChange={(isActive) => setFilters((current) => ({ ...current, isActive }))}
+          />
         </View>
       </View>
 
-      {query.isPending ? <LoadingState label="Loading customers" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <ListSkeleton label="Loading customers" variant="card" rows={6} />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load customers"
           description={getSalesErrorMessage(query.error)}
@@ -156,6 +166,10 @@ export default function CustomersScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
           data={customers}
@@ -163,24 +177,25 @@ export default function CustomersScreen() {
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            customers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            customers.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'people-outline'}
               title={hasFiltersOrSearch ? 'No matching customers' : 'No customers yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : 'Sales can be recorded without one — add a customer only when the name is worth keeping.'
-              }
               {...(hasFiltersOrSearch
                 ? { actionLabel: 'Clear filters', onAction: clearAll }
-                : canCreate
-                  ? { actionLabel: 'New customer', onAction: () => router.push('/customers/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -190,6 +205,15 @@ export default function CustomersScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New customer"
+          icon="add"
+          onPress={() => router.push('/customers/new')}
+          accessibilityHint="Opens the new customer form"
         />
       ) : null}
     </View>

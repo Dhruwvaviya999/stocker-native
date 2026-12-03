@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Card, Divider, Text, type IoniconName } from '@/components/ui';
+import { Card, Divider, type IoniconName, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 

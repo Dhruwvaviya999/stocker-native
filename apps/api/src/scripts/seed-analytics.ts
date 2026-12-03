@@ -1,8 +1,8 @@
 /**
  * Fills one company with enough trading history to exercise the reports.
  *
- *   pnpm --filter @stocker/api seed:analytics -- stocker-dev
- *   pnpm --filter @stocker/api seed:analytics -- stocker-dev large
+ *   pnpm --filter @stocker/api seed:analytics -- STEP
+ *   pnpm --filter @stocker/api seed:analytics -- STEP large
  *
  * WHY THIS EXISTS SEPARATELY FROM `seed:sales`. That script creates a handful of
  * sales to demonstrate the lifecycle, and every one of them happens NOW. A
@@ -74,6 +74,7 @@ import { SalesService } from '@/modules/sales/sales.service';
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const MS_PER_DAY = 86_400_000;
 
@@ -141,10 +142,16 @@ function makeRandom(seed: number): () => number {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedAnalytics');
-  const [slug, scaleName = 'small'] = process.argv.slice(2);
 
-  if (slug === undefined || slug === '') {
-    logger.error('Usage: seed:analytics -- <company-slug> [small|large]');
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding analytics data')) {
+    process.exit(1);
+  }
+  const [code, scaleName = 'small'] = process.argv.slice(2);
+
+  if (code === undefined || code === '') {
+    logger.error('Usage: seed:analytics -- <company-code> [small|large]');
     process.exit(1);
   }
 
@@ -185,9 +192,9 @@ async function main(): Promise<void> {
     const receiving = app.get(PurchaseReceivingService);
     const inventory = app.get(InventoryWriteService);
 
-    const company = await companyModel.findOne({ slug }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -218,7 +225,7 @@ async function main(): Promise<void> {
     const actor = toAuthUser(userDoc);
     const context: CompanyContext = {
       id: companyId,
-      slug: company.slug,
+      code: company.code,
       name: company.name,
       membership: { id: membership._id.toString(), role: membership.role },
     };
@@ -272,7 +279,7 @@ async function main(): Promise<void> {
 
     const customerIds: Types.ObjectId[] = [];
     for (let index = 0; index < scale.customers; index += 1) {
-      const created = await customers.create(context, {
+      const created = await customers.create(context, actor, {
         name: `${FIRST_NAMES[index % FIRST_NAMES.length]!} ${LAST_NAMES[index % LAST_NAMES.length]!} ${String(index + 1)}`,
         phone: `+91 9${String(800000000 + index * 7919).slice(0, 9)}`,
       });
@@ -360,7 +367,7 @@ async function main(): Promise<void> {
     /* Purchases                                                        */
     /* ---------------------------------------------------------------- */
 
-    const supplier = await suppliers.create(context, { name: 'Analytics Wholesale' });
+    const supplier = await suppliers.create(context, actor, { name: 'Analytics Wholesale' });
     const receiptBackdates: { receiptId: Types.ObjectId; at: Date }[] = [];
 
     for (let index = 0; index < scale.purchaseOrders; index += 1) {
@@ -497,7 +504,7 @@ async function main(): Promise<void> {
             {
               referenceType: MovementReferenceType.SALE,
               referenceId: entry.saleId,
-              type: MovementType.RETURN,
+              type: MovementType.SALES_RETURN,
             },
             { $set: { createdAt: entry.returnAt } },
             { timestamps: false },

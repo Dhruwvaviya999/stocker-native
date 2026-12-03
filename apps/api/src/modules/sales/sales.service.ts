@@ -9,6 +9,9 @@ import {
   paginate,
   type PaginatedResult,
 } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
   ProductVariant,
@@ -101,6 +104,7 @@ export class SalesService {
     private readonly variantModel: Model<ProductVariantDocument>,
     private readonly customers: CustomersService,
     private readonly sequences: SequenceService,
+    private readonly audit: AuditService,
   ) {}
 
   /* ---------------------------------------------------------------------- */
@@ -240,8 +244,9 @@ export class SalesService {
     // Taken AFTER validation, so a rejected request does not burn a number.
     const salesOrderNumber = await this.nextSaleNumber(context.id, orderDate);
 
+    let sale: SaleDocument;
     try {
-      return await this.saleModel.create({
+      sale = await this.saleModel.create({
         company,
         ...(customer === null ? {} : { customer: customer._id }),
         salesOrderNumber,
@@ -264,6 +269,29 @@ export class SalesService {
       }
       throw error;
     }
+
+    /*
+     * The sale NUMBER and the customer ID — section 29.
+     *
+     * Not the customer's name, phone or address: `customerId` resolves to all
+     * of that for anyone entitled to look, and duplicating it here would put
+     * personal data in an immutable collection that no correction can reach.
+     * The lines are on the sale.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.SALE_CREATED,
+      targetType: AuditTargetType.SALE,
+      targetId: sale._id,
+      summary: `Created sale ${auditText(sale.salesOrderNumber, 40)}`,
+      metadata: {
+        salesOrderNumber: sale.salesOrderNumber,
+        ...(customer === null ? {} : { customerId: customer._id.toString() }),
+        itemCount: sale.items.length,
+        subtotalPaise: sale.subtotalPaise,
+      },
+    });
+
+    return sale;
   }
 
   /**
@@ -401,6 +429,20 @@ export class SalesService {
       );
     }
 
+    // After the CONDITIONAL update, so exactly one of two concurrent confirms
+    // records the event — the loser threw above having recorded nothing.
+    await this.audit.record(context, actor, {
+      action: AuditAction.SALE_CONFIRMED,
+      targetType: AuditTargetType.SALE,
+      targetId: updated._id,
+      summary: `Confirmed sale ${auditText(updated.salesOrderNumber, 40)}`,
+      metadata: {
+        salesOrderNumber: updated.salesOrderNumber,
+        itemCount: updated.items.length,
+        subtotalPaise: updated.subtotalPaise,
+      },
+    });
+
     return updated;
   }
 
@@ -444,6 +486,19 @@ export class SalesService {
         HttpStatus.CONFLICT,
       );
     }
+
+    await this.audit.record(context, actor, {
+      action: AuditAction.SALE_CANCELLED,
+      targetType: AuditTargetType.SALE,
+      targetId: updated._id,
+      summary: `Cancelled sale ${auditText(updated.salesOrderNumber, 40)}`,
+      metadata: {
+        salesOrderNumber: updated.salesOrderNumber,
+        // Cancelling a draft and cancelling a sale a customer has agreed to are
+        // different acts, and the record should not flatten them.
+        previousStatus: sale.status,
+      },
+    });
 
     return updated;
   }

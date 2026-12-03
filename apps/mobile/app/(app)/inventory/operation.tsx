@@ -47,7 +47,7 @@ export default function StockOperationScreen() {
         <Header title="Stock" onBack={goBack} />
         <ErrorState
           title="That link is not valid"
-          description="This stock operation could not be opened. Go back and try again from the item."
+          description="Go back and try again from the item."
         />
       </Screen>
     );

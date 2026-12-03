@@ -1,13 +1,15 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Modal, Pressable, View } from 'react-native';
+import { Modal, Text as RNText, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Text } from '@/components/ui';
+import { Pressable } from '@/components/ui';
+import { typography } from '@/constants/theme';
 
 import { ScannerView } from './scanner-view';
 import type { ScannerState } from './scanner-machine';
 import { isOperable, SCAN_CONTEXT_TITLE, type BarcodeLookup, type ScanContext } from './types';
 import { useScanner } from './use-scanner';
+import { OVERLAY_INK, OVERLAY_RIPPLE } from './overlay-ink';
 
 /**
  * The scanner as a full-screen overlay, hosted by the screen that wants it.
@@ -93,16 +95,31 @@ export function ScannerSheet({
     >
       <View className="flex-1 bg-scrim" style={{ paddingTop: insets.top }}>
         <View className="min-h-touch-min flex-row items-center justify-between px-gutter py-2">
-          <Text variant="heading" tone="inverse" numberOfLines={1} className="flex-1">
+          {/*
+            React Native's own Text in the overlay ink, not `tone="inverse"`: that
+            tone is `primary-foreground`, near-black in the dark theme, about
+            1.2:1 on the black scrim. See `overlay-ink.ts`.
+          */}
+          <RNText
+            numberOfLines={1}
+            className="flex-1"
+            style={{
+              color: OVERLAY_INK,
+              fontSize: typography.heading.fontSize,
+              lineHeight: typography.heading.lineHeight,
+              fontWeight: typography.heading.fontWeight,
+            }}
+          >
             {SCAN_CONTEXT_TITLE[context]}
-          </Text>
+          </RNText>
           <Pressable
             onPress={onClose}
+            android_ripple={OVERLAY_RIPPLE}
             accessibilityRole="button"
             accessibilityLabel="Close scanner"
             className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary/20"
           >
-            <Ionicons name="close" size={24} color="#FFFFFF" />
+            <Ionicons name="close" size={24} color={OVERLAY_INK} />
           </Pressable>
         </View>
 

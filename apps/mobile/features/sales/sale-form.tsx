@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise, inputToPaise, paiseToInput } from '@/features/catalog/money';
+import { Button, Card, Divider, Pressable, Text } from '@/components/ui';
+import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,
   isOperable,
@@ -12,8 +12,8 @@ import {
   ScannerSheet,
   type BarcodeLookup,
 } from '@/features/scanner';
-import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import type { SaleItemInput } from './api';
 import { CustomerPicker } from './customer-picker';
@@ -73,16 +73,14 @@ function initialLines(sale: SaleDetail | undefined): DraftLine[] {
   if (sale === undefined) return [];
 
   return sale.items.map((item) => {
-    const attributes = [item.variant?.size, item.variant?.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = item.variant === null ? '' : formatVariantLabel(item.variant);
 
     return {
       variantId: item.variant?.variantId ?? '',
       label:
         item.variant === null
           ? 'Unknown item'
-          : `${item.variant.articleName}${attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`}`,
+          : `${item.variant.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
       subLabel: item.variant?.sku ?? '',
       quantity: String(item.quantity),
       unitPrice: paiseToInput(item.unitSellingPricePaise),
@@ -147,9 +145,7 @@ export function SaleForm({
    * field currently reads "2." would lose a real event to a formatting detail.
    */
   function addOrIncrementLine(picked: PickedSaleVariant): void {
-    const attributes = [picked.size, picked.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = formatVariantLabel(picked);
 
     setLines((current) => {
       const existing = current.find((line) => line.variantId === picked.variantId);
@@ -176,9 +172,7 @@ export function SaleForm({
         {
           variantId: picked.variantId,
           label:
-            attributes.length === 0
-              ? picked.articleName
-              : `${picked.articleName} · ${attributes.join(' / ')}`,
+            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
           subLabel: `${picked.articleNo} · ${picked.sku}`,
           quantity: '1',
           // Prefilled from the catalog, and freely editable — the catalog price is
@@ -264,9 +258,6 @@ export function SaleForm({
             setCustomerName(name);
           }}
         />
-        <Text variant="caption" tone="subtle">
-          A walk-in sale is complete without a name. Add one only if it is worth keeping.
-        </Text>
       </View>
 
       {/* ----------------------------------------------------------------- */}
@@ -299,7 +290,7 @@ export function SaleForm({
           <Card padding="lg" className="items-center gap-1">
             <Ionicons name="cart-outline" size={28} color={colors.subtle} />
             <Text variant="bodySm" tone="muted" className="text-center">
-              No items yet. Search the catalog to add what is being sold.
+              No items yet.
             </Text>
           </Card>
         ) : (
@@ -388,11 +379,6 @@ export function SaleForm({
                 {totalQuantity}
               </Text>
             </View>
-            {/* Said out loud, because otherwise somebody trusts this over the
-                figure the server stores a moment later. */}
-            <Text variant="caption" tone="subtle">
-              The server recalculates this when the sale is saved.
-            </Text>
           </Card>
         )}
       </View>
@@ -423,7 +409,7 @@ export function SaleForm({
         goods will be surprised by the stock refusal later.
       */}
       <Text variant="caption" tone="subtle">
-        Saving records the sale only. No stock moves until it is fulfilled.
+        No stock moves until the sale is fulfilled.
       </Text>
 
       {errorMessage === null ? null : (
@@ -509,6 +495,7 @@ function toPickedSaleVariant(lookup: BarcodeLookup): PickedSaleVariant {
   };
   if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
   if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  picked.sizeType = lookup.variant.sizeType;
   return picked;
 }
 

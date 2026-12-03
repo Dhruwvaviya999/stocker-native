@@ -1,21 +1,17 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
-import { SearchInput } from '@/components/form';
+import { Field, FIELD_ICON_SIZE, FieldFrame, SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Text } from '@/components/ui';
+import { Pressable, RadioMark, Text } from '@/components/ui';
+import { typography } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 
 import { useBrands, useCategories } from './use-catalog';
-
-const CHECK_ICON_SIZE = 20;
-const CHEVRON_SIZE = 18;
-/** Tall enough to show several options, short enough to leave context visible. */
-const LIST_MAX_HEIGHT = 320;
 
 export type EntityKind = 'category' | 'brand';
 
@@ -82,50 +78,36 @@ export function EntityPicker({
 
   return (
     <View className="w-full">
-      <Text variant="label" tone="muted" weight="medium" className="mb-1.5">
-        {label}
-        {required ? (
-          <Text variant="label" tone="destructive" weight="medium">
-            {' *'}
-          </Text>
-        ) : null}
-      </Text>
-
-      <Pressable
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityHint={`Opens the ${kind} picker`}
-        accessibilityState={{ disabled }}
-        className={cn(
-          'h-touch-min flex-row items-center justify-between gap-2 rounded-md border px-3',
-          hasError ? 'border-destructive' : 'border-border-strong',
-          disabled ? 'bg-surface-secondary' : 'bg-surface',
-        )}
-      >
-        <Text
-          variant="body"
-          tone={displayName === null ? 'subtle' : 'default'}
-          numberOfLines={1}
-          className="flex-1"
+      <Field error={error}>
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel={label}
+          accessibilityHint={`Opens the ${kind} picker`}
+          accessibilityState={{ disabled }}
+          className="active:opacity-80"
         >
-          {displayName ?? `Select a ${kind}`}
-        </Text>
-        <Ionicons name="chevron-down" size={CHEVRON_SIZE} color={colors.subtle} />
-      </Pressable>
-
-      {hasError ? (
-        <Text
-          variant="caption"
-          tone="destructive"
-          className="mt-1.5"
-          accessibilityRole="alert"
-          accessibilityLiveRegion="polite"
-        >
-          {error}
-        </Text>
-      ) : null}
+          {/* M3 outlined dropdown field: the resting label is the prompt. */}
+          <FieldFrame
+            label={label}
+            required={required}
+            floated={displayName !== null}
+            error={hasError}
+            disabled={disabled}
+            trailing={<Ionicons name="chevron-down" size={FIELD_ICON_SIZE} color={colors.muted} />}
+          >
+            {/* One body line tall even while empty, so the field stays 56px. */}
+            <View style={{ minHeight: typography.body.lineHeight }} className="justify-center">
+              {displayName === null ? null : (
+                <Text variant="body" numberOfLines={1}>
+                  {displayName}
+                </Text>
+              )}
+            </View>
+          </FieldFrame>
+        </Pressable>
+      </Field>
 
       <BottomSheet
         visible={open}
@@ -154,49 +136,38 @@ export function EntityPicker({
             <EmptyState
               icon="pricetag-outline"
               title={search === '' ? `No ${kind}s yet` : 'No matches'}
-              description={
-                search === ''
-                  ? `Create a ${kind} first, then come back.`
-                  : 'Try a different search.'
-              }
             />
           ) : null}
 
           {options.length > 0 ? (
-            <ScrollView
-              style={{ maxHeight: LIST_MAX_HEIGHT }}
-              keyboardShouldPersistTaps="handled"
-              className="rounded-lg border border-border"
+            <View
+              accessibilityRole="radiogroup"
+              className="overflow-hidden rounded-md border border-border"
             >
-              <View accessibilityRole="radiogroup">
-                {options.map((option, index) => {
-                  const selected = option.id === value;
+              {options.map((option, index) => {
+                const selected = option.id === value;
 
-                  return (
-                    <Pressable
-                      key={option.id}
-                      onPress={() => select(option)}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.name}
-                      accessibilityState={{ selected, checked: selected }}
-                      className={cn(
-                        'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
-                        'active:bg-surface-secondary',
-                        index > 0 && 'border-t border-border',
-                        selected && 'bg-primary/5',
-                      )}
-                    >
-                      <Text variant="body" weight={selected ? 'semibold' : 'regular'}>
-                        {option.name}
-                      </Text>
-                      {selected ? (
-                        <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </ScrollView>
+                return (
+                  <Pressable
+                    key={option.id}
+                    onPress={() => select(option)}
+                    accessibilityRole="radio"
+                    accessibilityLabel={option.name}
+                    accessibilityState={{ selected, checked: selected }}
+                    className={cn(
+                      'min-h-touch-min flex-row items-center justify-between gap-3 px-4 py-3',
+                      'active:bg-surface-secondary',
+                      index > 0 && 'border-t border-border',
+                    )}
+                  >
+                    <RadioMark selected={selected} />
+                    <Text variant="body" weight="regular" className="flex-1">
+                      {option.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           ) : null}
         </View>
       </BottomSheet>

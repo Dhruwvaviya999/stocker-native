@@ -17,7 +17,7 @@
  */
 
 import { getStockErrorMessage, parseInsufficientStock } from '@/features/inventory';
-import { getUserMessage, normalizeError } from '@/lib/api';
+import { getUserMessage, mutationCertainty, normalizeError } from '@/lib/api';
 
 /**
  * The message to show when a sale operation is refused.
@@ -59,23 +59,13 @@ export function getSalesErrorMessage(error: unknown): string {
  * rejected outright — the earlier operation stands, and this one did nothing.
  */
 export function isDefinitelyUnapplied(error: unknown): boolean {
-  const code = normalizeError(error).code;
-  return (
-    code === 'INSUFFICIENT_STOCK' ||
-    code === 'SALE_INVALID_STATUS' ||
-    code === 'SALE_EMPTY' ||
-    code === 'SALE_ITEM_DUPLICATE' ||
-    code === 'SALE_NOT_FOUND' ||
-    code === 'CUSTOMER_NOT_FOUND' ||
-    code === 'CUSTOMER_INACTIVE' ||
-    code === 'VARIANT_NOT_FOUND' ||
-    code === 'VARIANT_INACTIVE' ||
-    code === 'IDEMPOTENCY_KEY_REUSED' ||
-    code === 'TRANSACTION_UNAVAILABLE' ||
-    code === 'VALIDATION_ERROR' ||
-    code === 'PERMISSION_DENIED' ||
-    code === 'FORBIDDEN'
-  );
+  // See `mutationCertainty`: every 4xx is a refusal decided before any write,
+  // and a request dispatched while offline never left the device.
+  //
+  // `IDEMPOTENCY_KEY_REUSED` remains covered and is worth restating: it means
+  // the key was already used for a DIFFERENT operation, so this request was
+  // rejected outright — the earlier operation stands, and this one did nothing.
+  return mutationCertainty(error) === 'unapplied';
 }
 
 /**

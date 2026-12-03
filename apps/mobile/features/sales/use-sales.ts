@@ -90,8 +90,8 @@ export function useCustomerList(filters: CustomerFilters): CustomerListResult {
 
   const query = useInfiniteQuery({
     queryKey: salesKeys.customerList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchCustomers({ ...filters, page: pageParam, limit: CUSTOMER_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchCustomers({ ...filters, page: pageParam, limit: CUSTOMER_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<Customer>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -115,7 +115,7 @@ export function useCustomer(customerId: string | undefined): UseQueryResult<Cust
 
   return useQuery({
     queryKey: salesKeys.customerDetail(companyId ?? 'none', customerId ?? 'none'),
-    queryFn: () => fetchCustomer(customerId ?? ''),
+    queryFn: ({ signal }) => fetchCustomer(customerId ?? '', { signal }),
     enabled: companyId !== null && customerId !== undefined && customerId !== '',
   });
 }
@@ -132,8 +132,8 @@ export function useCustomerSales(customerId: string | undefined): CustomerSalesR
 
   const query = useInfiniteQuery({
     queryKey: salesKeys.customerSales(companyId ?? 'none', customerId ?? 'none'),
-    queryFn: ({ pageParam }) =>
-      fetchCustomerSales(customerId ?? '', pageParam, CUSTOMER_SALES_PAGE_SIZE),
+    queryFn: ({ pageParam, signal }) =>
+      fetchCustomerSales(customerId ?? '', pageParam, CUSTOMER_SALES_PAGE_SIZE, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<SaleListItem>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -219,7 +219,7 @@ export function useSaleList(filters: SaleFilters): SaleListResult {
 
   const query = useInfiniteQuery({
     queryKey: salesKeys.orderList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) => fetchSales({ ...filters, page: pageParam, limit: SALE_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) => fetchSales({ ...filters, page: pageParam, limit: SALE_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage: Page<SaleListItem>) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -240,7 +240,7 @@ export function useSale(saleId: string | undefined): UseQueryResult<SaleDetail, 
 
   return useQuery({
     queryKey: salesKeys.orderDetail(companyId ?? 'none', saleId ?? 'none'),
-    queryFn: () => fetchSale(saleId ?? ''),
+    queryFn: ({ signal }) => fetchSale(saleId ?? '', { signal }),
     enabled: companyId !== null && saleId !== undefined && saleId !== '',
   });
 }

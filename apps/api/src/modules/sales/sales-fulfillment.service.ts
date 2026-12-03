@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { Model, Types, type ClientSession } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
 import { MovementReferenceType } from '@/modules/inventory/enums/movement-type.enum';
@@ -161,6 +164,7 @@ export class SalesFulfillmentService {
     private readonly saleModel: Model<SaleDocument>,
     private readonly inventory: InventoryWriteService,
     private readonly transactions: TransactionService,
+    private readonly audit: AuditService,
   ) {}
 
   /** CONFIRMED → FULFILLED. Issues the stock. */
@@ -310,6 +314,49 @@ export class SalesFulfillmentService {
           inventory.push(...outcome.inventory);
           movements.push(...outcome.movements);
         }
+
+        /*
+         * ============ ONE RECORD, AND ONLY FOR A REAL FULFILMENT ============
+         * Registered as an after-commit hook, which gives three properties this
+         * operation specifically needs — sections 16, 20, 21, 54 and 56:
+         *
+         *  - A fulfilment that fails on the third line, because there is not
+         *    enough stock, aborts the whole transaction and discards this hook
+         *    with it. No SALE_FULFILLED record for a sale that was not.
+         *  - A REPLAY never reaches here: `applyStockEvent` catches the claim
+         *    conflict and returns the winner's stored result without entering
+         *    the transaction body again. So a retried fulfilment produces one
+         *    record, not two.
+         *  - Two CONCURRENT fulfilments of one sale both try the same guarded
+         *    claim; one commits, the other is turned into a replay. One record.
+         *
+         * The stock lines are NOT audited individually. `issueStockInSession`
+         * moves the stock on this session and deliberately does not record — a
+         * three-line sale is one act by one person, and three extra records
+         * would make the trail describe the implementation instead of the
+         * event. The ledger holds the per-line detail.
+         */
+        const unitCount = updated.items.reduce((sum, item) => sum + item.quantity, 0);
+        this.transactions.onCommitted(session, async () => {
+          await this.audit.record(context, actor, {
+            action:
+              spec.kind === 'fulfil' ? AuditAction.SALE_FULFILLED : AuditAction.SALE_RETURNED,
+            targetType: AuditTargetType.SALE,
+            targetId: updated._id,
+            summary:
+              `${spec.kind === 'fulfil' ? 'Fulfilled' : 'Returned'} sale ` +
+              `${auditText(updated.salesOrderNumber, 40)} at ${dto.location}`,
+            metadata: {
+              salesOrderNumber: updated.salesOrderNumber,
+              location: dto.location,
+              itemCount: updated.items.length,
+              unitCount,
+              ...(updated.customer === undefined
+                ? {}
+                : { customerId: updated.customer.toString() }),
+            },
+          });
+        });
 
         return { sale: updated, inventory, movements, replayed: false };
       });

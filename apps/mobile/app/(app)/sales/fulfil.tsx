@@ -81,7 +81,7 @@ export default function FulfilSaleScreen() {
         <Header title="Fulfil sale" onBack={goBack} />
         <ErrorState
           title="This sale cannot be fulfilled"
-          description="Only a confirmed sale can have its goods issued. A draft has to be confirmed first, and a sale that has already been fulfilled cannot be fulfilled again."
+          description="Only a confirmed sale can be fulfilled."
         />
       </Screen>
     );

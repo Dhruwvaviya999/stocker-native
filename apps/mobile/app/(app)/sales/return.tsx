@@ -68,7 +68,7 @@ export default function ReturnSaleScreen() {
         <Header title="Return sale" onBack={goBack} />
         <ErrorState
           title="This sale cannot be returned"
-          description="Only a fulfilled sale can be returned — goods can come back only if they went out."
+          description="Only a fulfilled sale can be returned."
         />
       </Screen>
     );

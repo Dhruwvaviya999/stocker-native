@@ -1,20 +1,28 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { View } from 'react-native';
 
-import { ErrorState, LoadingState } from '@/components/feedback';
+import { ErrorState, LoadingState, RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { normalizeError, unknownResultAdvice } from '@/lib/api';
+import { useMutationGate } from '@/lib/network';
+import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
 
 import { LocationChips } from './location-chips';
+import { StockStateBadge } from './stock-state-badge';
 import { formatDelta, MOVEMENT_TYPE_LABEL, movementLocationLabel } from './movement-display';
 import {
   OPERATION_CONFIG,
   predictQuantity,
   type OperationKind,
 } from './operation-config';
-import { getStockErrorMessage, isDefinitelyUnapplied } from './stock-errors';
+import {
+  getStockErrorMessage,
+  isDefinitelyUnapplied,
+  parseStockCountConflict,
+} from './stock-errors';
 import {
   useIdempotencyKey,
   useStockAdjust,
@@ -104,6 +112,46 @@ export function StockOperationForm({
             ? adjustMutation
             : returnMutation;
 
+  /*
+   * Stock is server-authoritative and is NEVER queued on the device. When the
+   * app already knows a request cannot arrive, the button says so instead of
+   * accepting a tap it would have to disown later — see `useMutationGate`.
+   */
+  const gate = useMutationGate();
+
+  /*
+   * A refused count, with the figures needed to review it. Null for every other
+   * kind of failure, which falls through to the ordinary error panel below.
+   */
+  const countConflict = useMemo(
+    () => (mutation.error === null ? null : parseStockCountConflict(normalizeError(mutation.error))),
+    [mutation.error],
+  );
+
+  /**
+   * Fetches the current quantity and clears the refused count.
+   *
+   * `mutation.reset()` matters as much as the refetch: leaving the error in
+   * place would keep the review panel on screen next to figures it no longer
+   * describes, which is a worse lie than the stale count it was reporting.
+   *
+   * The idempotency key is NOT regenerated. The refused request never applied
+   * anything — a 409 is decided before any write — so the key is still unspent,
+   * and holding it means a genuine retry after a lost response is still safe.
+   */
+  const onReload = useCallback(async () => {
+    mutation.reset();
+    setQuantityText('');
+    await positionsQuery.refetch();
+  }, [mutation, positionsQuery]);
+
+  /*
+   * Two taps inside one React batch both see `isPending === false`, so the
+   * disabled button and the pending guard cannot stop the second on their own.
+   * This ref flips synchronously, before React is asked anything.
+   */
+  const single = useSingleSubmit();
+
   const quantity = parseQuantity(quantityText);
   const currentHere = quantityAt(positions, location);
   const currentThere = quantityAt(positions, toLocation);
@@ -135,6 +183,7 @@ export function StockOperationForm({
     (config.direction === 'set' || quantity >= 1) &&
     (!needsDestination || (toLocation !== null && toLocation !== location)) &&
     (!config.reasonRequired || trimmedReason !== '') &&
+    gate.canSubmit &&
     !mutation.isPending;
 
   const predicted =
@@ -142,6 +191,7 @@ export function StockOperationForm({
 
   function submit(): void {
     if (!canSubmit || location === null || quantity === null) return;
+    if (!single.begin()) return;
 
     const base = {
       variant: variantId,
@@ -156,6 +206,11 @@ export function StockOperationForm({
         // so an unchanged form submitted again is a genuinely new movement
         // rather than a replay of the one just recorded.
         idempotency.renew();
+      },
+      // Released whatever happened, so a failure can be retried with one tap —
+      // and, because the key is unchanged, retried safely.
+      onSettled: () => {
+        single.end();
       },
     };
 
@@ -221,6 +276,12 @@ export function StockOperationForm({
           <Text variant="title" weight="semibold">
             {submitted.replayed ? 'Already recorded' : 'Recorded'}
           </Text>
+          {/* The number a person quotes about this transfer later. */}
+          {submitted.transfer === undefined || submitted.transfer === null ? null : (
+            <Text variant="body" weight="semibold" tone="info">
+              {`Transfer ${submitted.transfer.transferNumber}`}
+            </Text>
+          )}
           {/*
             The replay case is stated plainly rather than dressed up as a second
             success. Somebody who tapped twice needs to know their stock moved
@@ -238,14 +299,46 @@ export function StockOperationForm({
           <Text variant="label" weight="semibold" tone="muted">
             RESULTING STOCK
           </Text>
-          {submitted.inventory.map((position) => (
-            <View key={position.id} className="flex-row items-center justify-between">
-              <Text variant="body">{LOCATION_LABEL[position.location]}</Text>
-              <Text variant="body" weight="semibold">
-                {position.quantity}
-              </Text>
-            </View>
-          ))}
+          {submitted.inventory.map((position) => {
+            /*
+             * The BEFORE figure comes from the movement that touched this
+             * location, not from what the screen was showing when the form
+             * opened. Those can differ — somebody else may have sold one
+             * meanwhile — and the ledger's figure is the one that is true.
+             */
+            const leg = submitted.movements.find(
+              (movement) => movement.location === position.location,
+            );
+
+            return (
+              <View key={position.id} className="gap-1">
+                <View className="flex-row items-center justify-between">
+                  <Text variant="body">{LOCATION_LABEL[position.location]}</Text>
+                  <View className="flex-row items-baseline gap-1.5">
+                    {leg === undefined ? null : (
+                      <Text variant="bodySm" tone="subtle">
+                        {leg.inventoryBefore} →
+                      </Text>
+                    )}
+                    <Text variant="title" weight="semibold">
+                      {position.quantity}
+                    </Text>
+                  </View>
+                </View>
+
+                {/*
+                  The state AFTER, from the server. This is how somebody learns
+                  that the sale they just recorded took the shelf below its
+                  reorder point — at the moment they can still act on it, rather
+                  than when a notification arrives later.
+                */}
+                <StockStateBadge
+                  state={position.stockState}
+                  muted={!position.isReorderEnabled}
+                />
+              </View>
+            );
+          })}
         </Card>
 
         <Card padding="md" className="gap-3">
@@ -282,12 +375,9 @@ export function StockOperationForm({
     <View className="gap-5 px-gutter py-4">
       <View className="flex-row items-start gap-3">
         <Ionicons name={config.icon} size={ICON_SIZE} color={colors.foreground} />
-        <View className="flex-1 gap-0.5">
+        <View className="flex-1">
           <Text variant="body" weight="semibold">
             {productName}
-          </Text>
-          <Text variant="caption" tone="subtle">
-            {config.description}
           </Text>
         </View>
       </View>
@@ -392,18 +482,10 @@ export function StockOperationForm({
           {kind === 'adjustment' ? (
             <Text variant="caption" tone="muted">
               {predicted === currentHere
-                ? 'No change — the count matches. This is still recorded, as evidence the count happened.'
+                ? 'No change — the count matches.'
                 : `Difference of ${formatDelta({ type: 'ADJUSTMENT', quantity: (predicted ?? 0) - currentHere })}.`}
             </Text>
           ) : null}
-
-          {/*
-            Said out loud, because the alternative is somebody trusting this
-            number over the one the server returns a second later.
-          */}
-          <Text variant="caption" tone="subtle">
-            Expected result. The server confirms the final figure.
-          </Text>
         </Card>
       ) : null}
 
@@ -421,25 +503,98 @@ export function StockOperationForm({
         </Text>
       )}
 
-      {mutation.isError ? (
-        <Card padding="md" className="gap-1">
-          <Text variant="bodySm" tone="destructive" weight="semibold">
-            {getStockErrorMessage(mutation.error)}
+      {/*
+        ================== THE STALE-COUNT REVIEW ==================
+        A count refused because the shelf moved underneath it is NOT a failure
+        to report and dismiss. The number the person physically counted is
+        still perfectly good; only the premise it was taken against has
+        changed.
+
+        So all three figures are laid out side by side and the person decides.
+        There is deliberately NO "apply anyway" button: overwriting a newer
+        quantity with a count taken before it is exactly the silent data loss
+        the compare-and-set exists to prevent. Reloading re-seeds the form with
+        the current figure, and re-submitting is then an honest, informed act.
+        ============================================================
+      */}
+      {countConflict === null ? null : (
+        <Card padding="md" className="gap-3">
+          <Text variant="body" weight="semibold" tone="destructive">
+            Stock changed while you were counting
           </Text>
-          {isDefinitelyUnapplied(mutation.error) ? (
+
+          {/*
+            Each row is ONE accessible element rather than two. A screen reader
+            walking "Shown when you started", "12", "Current stock", "8" makes
+            the listener hold four fragments and pair them up; "Shown when you
+            started: 12" is the sentence a person would actually say.
+          */}
+          <View className="gap-1.5">
+            {(
+              [
+                ['Shown when you started', countConflict.expected, 'medium'],
+                ['Current stock', countConflict.current, 'semibold'],
+                ['You counted', countConflict.counted, 'semibold'],
+              ] as const
+            ).map(([label, value, weight]) => (
+              <View
+                key={label}
+                accessible
+                accessibilityLabel={`${label}: ${String(value)}`}
+                className="flex-row justify-between"
+              >
+                <Text variant="bodySm" tone="muted">
+                  {label}
+                </Text>
+                <Text variant="bodySm" weight={weight}>
+                  {value}
+                </Text>
+              </View>
+            ))}
+          </View>
+
+          <Text variant="caption" tone="muted">
+            Nothing was changed. Reload to count against the current figure, or go
+            back and check the shelf again.
+          </Text>
+
+          <Button
+            label="Reload current stock"
+            variant="secondary"
+            onPress={() => { void onReload(); }}
+            accessibilityHint="Fetches the current quantity and clears this count"
+          />
+        </Card>
+      )}
+
+      {mutation.isError && countConflict === null ? (
+        isDefinitelyUnapplied(mutation.error) ? (
+          <Card padding="md" className="gap-1">
+            <Text variant="bodySm" tone="destructive" weight="semibold">
+              {getStockErrorMessage(mutation.error)}
+            </Text>
             <Text variant="caption" tone="muted">
               Nothing was changed. You can safely try again.
             </Text>
-          ) : (
-            // The honest version for anything we cannot be sure about — a
-            // network failure may or may not have reached the server. Retrying
-            // is still safe, because the key is unchanged.
-            <Text variant="caption" tone="muted">
-              Trying again is safe — this operation will not be recorded twice.
-            </Text>
-          )}
-        </Card>
+          </Card>
+        ) : (
+          // NOT "failed". The server may have applied this and only the answer
+          // was lost, and guessing is wrong about half the time — which for a
+          // stock movement means either a count that does not add up or a
+          // customer promised something that is not on the shelf.
+          //
+          // Retrying IS safe, because the idempotency key is held across
+          // attempts — see `useIdempotencyKey`.
+          <UnknownResultNotice
+            operation={config.action.toLowerCase()}
+            advice={unknownResultAdvice(true)}
+          />
+        )
       ) : null}
+
+      {gate.blockedReason === null ? null : (
+        <RefreshNotice message={gate.blockedReason} tone="warning" />
+      )}
 
       <Button
         label={config.action}

@@ -26,6 +26,11 @@ export interface KpiCardProps {
    * the caller says which way round it is rather than a shared helper guessing.
    */
   invertTone?: boolean;
+  /**
+   * Colours the figure itself. For a number that is a call to act — low stock —
+   * not for one that merely went down; that is what `comparison` is for.
+   */
+  tone?: 'default' | 'warning' | 'destructive';
   onPress?: () => void;
 }
 
@@ -48,6 +53,7 @@ export function KpiCard({
   icon,
   comparison,
   invertTone = false,
+  tone = 'default',
   onPress,
 }: KpiCardProps) {
   const colors = useThemeColors();
@@ -62,21 +68,43 @@ export function KpiCard({
           ? colors.destructive
           : colors.subtle;
 
+  const iconColor = tone === 'default' ? colors.subtle : colors[tone];
+
+  // Everything the card shows, in the order it shows it. Without the detail a
+  // screen reader says "Low stock alerts: —" and never why there is no figure.
+  const accessibilityLabel = [`${label}: ${value}`, detail, change?.text]
+    .filter((part) => part !== undefined && part !== '')
+    .join(', ');
+
   return (
     <Card
       padding="md"
-      className="flex-1 gap-2"
-      {...(onPress === undefined ? {} : { onPress })}
-      accessibilityLabel={`${label}: ${value}${change === null ? '' : `, ${change.text}`}`}
+      variant="elevated"
+      // `min-w` is what makes the grid two columns: `flex-1` alone has a zero
+      // basis, so every card would squeeze onto a single row.
+      className="min-w-[46%] flex-1 gap-2"
+      // Without onPress, Card is a plain View: VoiceOver ignores its label, and
+      // TalkBack reads it and then every line again. `accessible` makes it one element.
+      {...(onPress === undefined ? { accessible: true } : { onPress })}
+      accessibilityLabel={accessibilityLabel}
     >
       <View className="flex-row items-center gap-1.5">
-        {icon === undefined ? null : <Ionicons name={icon} size={ICON_SIZE} color={colors.subtle} />}
+        {icon === undefined ? null : <Ionicons name={icon} size={ICON_SIZE} color={iconColor} />}
         <Text variant="caption" tone="muted" weight="medium" numberOfLines={1} className="flex-1">
           {label}
         </Text>
+        {onPress === undefined ? null : (
+          <Ionicons name="chevron-forward" size={CHANGE_ICON_SIZE} color={colors.subtle} />
+        )}
       </View>
 
-      <Text variant="title" weight="bold" numberOfLines={1} adjustsFontSizeToFit>
+      <Text
+        variant="title"
+        weight="bold"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        tone={tone === 'default' ? 'default' : tone}
+      >
         {value}
       </Text>
 
@@ -116,7 +144,7 @@ export function KpiCard({
 /** The card's shape while it loads, so the grid does not jump when data lands. */
 export function KpiCardSkeleton() {
   return (
-    <Card padding="md" className="flex-1 gap-2">
+    <Card padding="md" variant="elevated" className="min-w-[46%] flex-1 gap-2">
       <Skeleton className="h-3 w-16" />
       <Skeleton className="h-6 w-24" />
       <Skeleton className="h-3 w-20" />

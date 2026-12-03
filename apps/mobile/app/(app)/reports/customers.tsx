@@ -1,10 +1,11 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { SegmentedButtons } from '@/components/ui';
+import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   defaultRange,
   formatCompactPaise,
@@ -19,7 +20,7 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
-import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
 
@@ -63,9 +64,22 @@ export default function CustomerReportScreen() {
 
   const refreshing = summary.isRefetching || ranking.isRefetching;
 
-  const refresh = useCallback(() => {
-    void Promise.all([summary.refetch(), ranking.refetch()]);
+  const refetchAll = useCallback(async () => {
+    await Promise.all([summary.refetch(), ranking.refetch()]);
   }, [summary, ranking]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: summary.dataUpdatedAt,
+    hasData: summary.data !== undefined,
+  });
 
   const rows = useMemo<RankingRow[]>(() => {
     if (ranking.data === undefined) return [];
@@ -75,16 +89,16 @@ export default function CustomerReportScreen() {
       title: row.name,
       subtitle:
         row.phone ??
-        `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'} · ${formatCount(row.unitsPurchased)} units`,
+        `${formatQuantity(row.orders, 'sale')} · ${formatQuantity(row.unitsPurchased)}`,
       primary:
         sortBy === 'orders'
-          ? `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'}`
+          ? formatQuantity(row.orders, 'sale')
           : sortBy === 'units'
-            ? `${formatCount(row.unitsPurchased)} units`
+            ? formatQuantity(row.unitsPurchased)
             : formatCompactPaise(row.salesSubtotalPaise),
       secondary:
         sortBy === 'subtotal'
-          ? `${formatCount(row.orders)} sale${row.orders === 1 ? '' : 's'}`
+          ? formatQuantity(row.orders, 'sale')
           : formatCompactPaise(row.salesSubtotalPaise),
       // Inactive customers still rank — the sales happened, and dropping the
       // row would make the totals stop adding up.
@@ -102,8 +116,8 @@ export default function CustomerReportScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -113,6 +127,14 @@ export default function CustomerReportScreen() {
       <View className="px-gutter">
         <Header title="Customer report" onBack={goBack} />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={setRange} />
@@ -152,17 +174,6 @@ export default function CustomerReportScreen() {
                   detail={formatPaise(kpi.walkInSubtotalPaise)}
                 />
               </KpiGrid>
-
-              <Card padding="md" className="gap-1">
-                <Text variant="bodySm" weight="medium">
-                  Walk-in sales are counted, not ranked
-                </Text>
-                <Text variant="caption" tone="subtle">
-                  A sale recorded without a customer is a real sale and is included in every
-                  total. It has no customer to attribute, so it cannot appear in the ranking
-                  below.
-                </Text>
-              </Card>
             </>
           )}
         </ReportSection>
@@ -178,34 +189,18 @@ export default function CustomerReportScreen() {
             isEmpty={rows.length === 0}
             emptyIcon="people-outline"
             emptyTitle="No named customers bought in this period"
-            emptyDescription="Sales without a customer are counted above but cannot be ranked."
             action={
-              <View className="flex-row overflow-hidden rounded-full border border-border">
-                {(['subtotal', 'orders', 'units'] as const).map((option) => {
-                  const selected = sortBy === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => setSortBy(option)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={`Sort by ${SORT_LABEL[option].toLowerCase()}`}
-                      className={cn(
-                        'min-h-touch-min justify-center px-3 py-1.5',
-                        selected ? 'bg-primary-subtle' : 'active:bg-surface-secondary',
-                      )}
-                    >
-                      <Text
-                        variant="caption"
-                        weight={selected ? 'semibold' : 'medium'}
-                        tone={selected ? 'primary' : 'muted'}
-                      >
-                        {SORT_LABEL[option]}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <SegmentedButtons
+                width="hug"
+                size="sm"
+                options={(['subtotal', 'orders', 'units'] as const).map((option) => ({
+                  value: option,
+                  label: SORT_LABEL[option],
+                  accessibilityLabel: `Sort by ${SORT_LABEL[option].toLowerCase()}`,
+                }))}
+                value={sortBy}
+                onChange={setSortBy}
+              />
             }
           >
             <RankingList rows={rows} />

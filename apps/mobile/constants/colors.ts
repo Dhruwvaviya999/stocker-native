@@ -21,10 +21,16 @@ export type ColorToken =
   | 'border'
   | 'borderStrong'
   | 'scrim'
+  | 'inverseSurface'
+  | 'inverseForeground'
   | 'primary'
   | 'primaryForeground'
   | 'primarySubtle'
+  | 'primarySubtleForeground'
   | 'primaryPressed'
+  | 'info'
+  | 'infoForeground'
+  | 'infoSubtle'
   | 'success'
   | 'successForeground'
   | 'successSubtle'
@@ -39,70 +45,87 @@ export type ColorToken =
 export type ColorPalette = Record<ColorToken, string>;
 
 export const lightColors: ColorPalette = {
-  background: '#F7F8FA',
+  background: '#F6F6F6',
   surface: '#FFFFFF',
-  surfaceSecondary: '#F1F3F6',
+  surfaceSecondary: '#EEEEEE',
 
-  foreground: '#14181F',
-  muted: '#5C6672',
-  subtle: '#646D7B',
+  foreground: '#1B1B1B',
+  muted: '#474747',
+  subtle: '#636363',
 
-  border: '#E4E7EC',
-  borderStrong: '#8A93A1',
+  border: '#E2E2E2',
+  borderStrong: '#777777',
 
   // Overlay scrim — dark in both themes, always used with an opacity modifier.
-  scrim: '#0C0F14',
+  scrim: '#131313',
 
-  primary: '#3A4FCB',
+  // Inverse surface — the snackbar: dark here, light in the dark theme.
+  inverseSurface: '#303030',
+  inverseForeground: '#F1F1F1',
+
+  primary: '#1B1B1B',
   primaryForeground: '#FFFFFF',
-  primarySubtle: '#EEF1FE',
-  primaryPressed: '#2F3FA8',
+  primarySubtle: '#D4D4D4',
+  primarySubtleForeground: '#1B1B1B',
+  primaryPressed: '#323232',
 
-  success: '#127A45',
+  info: '#00639A',
+  infoForeground: '#FFFFFF',
+  infoSubtle: '#DDEDFF',
+
+  success: '#1A6C31',
   successForeground: '#FFFFFF',
-  successSubtle: '#E8F6EE',
+  successSubtle: '#D4F3D2',
 
-  warning: '#9A5B06',
+  warning: '#865300',
   warningForeground: '#FFFFFF',
-  warningSubtle: '#FDF3E4',
+  warningSubtle: '#FFE7CF',
 
-  destructive: '#C2321F',
+  destructive: '#BA1A1A',
   destructiveForeground: '#FFFFFF',
-  destructiveSubtle: '#FDEDEA',
-  destructivePressed: '#9E2819',
+  destructiveSubtle: '#FFE5E2',
+  destructivePressed: '#C13131',
 };
 
 export const darkColors: ColorPalette = {
-  background: '#0C0F14',
-  surface: '#14181F',
-  surfaceSecondary: '#1C222B',
+  background: '#131313',
+  surface: '#1F1F1F',
+  surfaceSecondary: '#2A2A2A',
 
-  foreground: '#F2F4F7',
-  muted: '#9BA5B4',
-  subtle: '#838D9B',
+  foreground: '#E2E2E2',
+  muted: '#C6C6C6',
+  subtle: '#ABABAB',
 
-  border: '#262D38',
-  borderStrong: '#5A6575',
+  border: '#474747',
+  borderStrong: '#919191',
 
   scrim: '#000000',
 
-  primary: '#7B8AF0',
-  primaryForeground: '#0C0F14',
-  primarySubtle: '#1A2036',
-  primaryPressed: '#96A2F5',
+  inverseSurface: '#E2E2E2',
+  inverseForeground: '#303030',
 
-  success: '#3DBB74',
-  successForeground: '#08130D',
-  successSubtle: '#12251A',
+  primary: '#E2E2E2',
+  primaryForeground: '#1B1B1B',
+  primarySubtle: '#474747',
+  primarySubtleForeground: '#E2E2E2',
+  primaryPressed: '#CECECE',
 
-  warning: '#E0A03A',
-  warningForeground: '#180F02',
-  warningSubtle: '#2A1F0C',
+  info: '#96CCFF',
+  infoForeground: '#003353',
+  infoSubtle: '#243B50',
 
-  destructive: '#F07360',
-  destructiveForeground: '#1A0906',
-  destructiveSubtle: '#2C1512',
-  destructivePressed: '#F59182',
+  success: '#88D990',
+  successForeground: '#003913',
+  successSubtle: '#263F28',
+
+  warning: '#FFB960',
+  warningForeground: '#472A00',
+  warningSubtle: '#4D3413',
+
+  destructive: '#FFB4AB',
+  destructiveForeground: '#690005',
+  destructiveSubtle: '#552F2B',
+  destructivePressed: '#F0A29A',
 };
 
 export const palettes = {

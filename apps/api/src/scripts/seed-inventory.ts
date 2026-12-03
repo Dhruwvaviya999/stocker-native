@@ -1,7 +1,7 @@
 /**
  * Puts opening stock on one company's existing variants.
  *
- *   pnpm --filter @stocker/api seed:inventory -- stocker-dev
+ *   pnpm --filter @stocker/api seed:inventory -- STEP
  *
  * Runs through InventoryWriteService, so the seeded rows AND their ledger
  * entries are exactly what the API would have produced. A seed that wrote the
@@ -40,6 +40,7 @@ import { TransactionService } from '@/modules/inventory/transaction.service';
 import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/inventory.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 /**
  * Deterministic, not random: re-seeding a cleared database gives the same
@@ -65,12 +66,18 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedInventory');
-  const slug = parseArgs(process.argv);
 
-  if (slug === null) {
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding inventory data')) {
+    process.exit(1);
+  }
+  const code = parseArgs(process.argv);
+
+  if (code === null) {
     logger.error(
-      'Usage: pnpm --filter @stocker/api seed:inventory -- <company-slug>\n' +
-        'Seed the catalog first: pnpm --filter @stocker/api seed:catalog -- <company-slug>',
+      'Usage: pnpm --filter @stocker/api seed:inventory -- <company-code>\n' +
+        'Seed the catalog first: pnpm --filter @stocker/api seed:catalog -- <company-code>',
     );
     process.exit(1);
   }
@@ -110,9 +117,9 @@ async function main(): Promise<void> {
       process.exit(1);
     }
 
-    const company = await companyModel.findOne({ slug: slug.toLowerCase() }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -156,7 +163,7 @@ async function main(): Promise<void> {
     if (variants.length === 0) {
       logger.error(
         `"${company.name}" has no active variants. ` +
-          `Run: pnpm --filter @stocker/api seed:catalog -- ${company.slug}`,
+          `Run: pnpm --filter @stocker/api seed:catalog -- ${company.code}`,
       );
       process.exit(1);
     }
@@ -170,13 +177,13 @@ async function main(): Promise<void> {
 
     const context: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
     const actor = toAuthUser(actorDoc);
 
     logger.log(
-      `Seeding inventory for "${company.name}" (${company.slug}) — ` +
+      `Seeding inventory for "${company.name}" (${company.code}) — ` +
         `${String(variants.length)} variant(s), attributed to ${actor.email}`,
     );
 

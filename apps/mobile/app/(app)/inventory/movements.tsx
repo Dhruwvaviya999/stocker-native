@@ -1,23 +1,28 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header } from '@/components/layout';
-import { Text } from '@/components/ui';
+import { Chip, IconButton, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_MOVEMENT_FILTERS,
   getStockErrorMessage,
+  groupMovements,
   LocationChips,
+  MovementEntryRow,
+  MOVEMENT_RANGE_LABEL,
+  MOVEMENT_RANGES,
+  rangeStart,
+  type MovementEntry,
+  type MovementRange,
   MOVEMENT_TYPE_LABEL,
-  MovementRow,
   useMovementList,
-  type Movement,
   type MovementFilters,
   type MovementType,
 } from '@/features/inventory';
-import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 
 const TYPE_OPTIONS: readonly MovementType[] = [
   'PURCHASE',
@@ -25,7 +30,8 @@ const TYPE_OPTIONS: readonly MovementType[] = [
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'ADJUSTMENT',
-  'RETURN',
+  'PURCHASE_RETURN',
+  'SALES_RETURN',
 ];
 
 /**
@@ -45,6 +51,7 @@ export default function MovementHistoryScreen() {
   const params = useLocalSearchParams<{ variantId?: string }>();
 
   const [filters, setFilters] = useState<MovementFilters>(EMPTY_MOVEMENT_FILTERS);
+  const [range, setRange] = useState<MovementRange>('all');
 
   const appliedFilters = useMemo<MovementFilters>(
     () => ({
@@ -55,22 +62,44 @@ export default function MovementHistoryScreen() {
         params.variantId !== undefined && params.variantId !== ''
           ? params.variantId
           : filters.variantId,
+      // Recomputed when the preset changes, not on every render: `rangeStart`
+      // reads the clock, and a `from` that drifted between renders would make
+      // the query key change continuously and refetch forever.
+      from: rangeStart(range),
     }),
-    [filters, params.variantId],
+    [filters, params.variantId, range],
   );
 
   const { movements, total, query } = useMovementList(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: movements.length > 0,
+  });
+
   const scopedToVariant = params.variantId !== undefined && params.variantId !== '';
 
+  /*
+   * A transfer is ONE operation with two ledger entries. Grouping them here
+   * means the feed says what happened rather than how it was recorded — see
+   * `transfer-grouping.ts`. The underlying movements are untouched.
+   *
+   * Memoised on the movement array, not recomputed per render: this list grows
+   * by twenty rows a page and the parent re-renders on every filter tap.
+   */
+  const entries = useMemo(() => groupMovements(movements), [movements]);
+
   const renderItem = useCallback(
-    ({ item }: { item: Movement }) => (
-      <MovementRow movement={item} hideProduct={scopedToVariant} />
+    ({ item }: { item: MovementEntry }) => (
+      <MovementEntryRow entry={item} hideProduct={scopedToVariant} />
     ),
     [scopedToVariant],
   );
 
-  const keyExtractor = useCallback((item: Movement) => item.id, []);
+  const keyExtractor = useCallback((item: MovementEntry) => item.key, []);
 
   const loadMore = useCallback(() => {
     if (query.hasNextPage && !query.isFetchingNextPage) {
@@ -78,7 +107,12 @@ export default function MovementHistoryScreen() {
     }
   }, [query]);
 
-  const hasFilters = filters.location !== null || filters.type !== null;
+  const hasFilters = filters.location !== null || filters.type !== null || range !== 'all';
+
+  function clearFilters(): void {
+    setFilters(EMPTY_MOVEMENT_FILTERS);
+    setRange('all');
+  }
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -91,6 +125,23 @@ export default function MovementHistoryScreen() {
               : undefined
           }
           onBack={() => router.back()}
+          /*
+            Transfers open from here rather than the Inventory tab, where a
+            fourth header icon squeezed the title. A transfer is its TRANSFER
+            movements under one number, and both screens need the history
+            permission this one already has. An icon rather than a labelled
+            button: a label here would truncate "Movement history" on a
+            narrow phone, the same squeeze moved one screen over.
+          */
+          right={
+            <IconButton
+              icon="swap-horizontal"
+              accessibilityLabel="Transfers"
+              variant="ghost"
+              size="md"
+              onPress={() => router.push('/inventory/transfers')}
+            />
+          }
         />
       </View>
 
@@ -102,6 +153,31 @@ export default function MovementHistoryScreen() {
           }}
         />
 
+        {/*
+          When, as presets rather than two calendar pickers. Three chips answer
+          the questions people actually ask of a ledger; see `movement-range`.
+        */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={{ paddingHorizontal: 16, gap: 8 }}
+          className="grow-0"
+        >
+          {MOVEMENT_RANGES.map((option) => {
+            const selected = range === option;
+            return (
+              <Chip
+                key={option}
+                label={MOVEMENT_RANGE_LABEL[option]}
+                selected={selected}
+                onPress={() => {
+                  setRange(option);
+                }}
+              />
+            );
+          })}
+        </ScrollView>
+
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -111,37 +187,23 @@ export default function MovementHistoryScreen() {
           {TYPE_OPTIONS.map((type) => {
             const selected = filters.type === type;
             return (
-              <Pressable
+              <Chip
                 key={type}
+                label={MOVEMENT_TYPE_LABEL[type]}
+                selected={selected}
                 onPress={() => {
                   // Tapping the active chip clears it — a filter you cannot
                   // turn off without hunting for a "clear" button is a trap.
                   setFilters((current) => ({ ...current, type: selected ? null : type }));
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={MOVEMENT_TYPE_LABEL[type]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-full border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {MOVEMENT_TYPE_LABEL[type]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
 
         {hasFilters ? (
           <Pressable
-            onPress={() => setFilters(EMPTY_MOVEMENT_FILTERS)}
+            onPress={clearFilters}
             accessibilityRole="button"
             accessibilityLabel="Clear filters"
             className="h-touch-min justify-center px-gutter active:opacity-60"
@@ -153,9 +215,28 @@ export default function MovementHistoryScreen() {
         ) : null}
       </View>
 
-      {query.isPending ? <LoadingState label="Loading history" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <ListSkeleton label="Loading history" variant="row" rows={7} />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load history"
           description={getStockErrorMessage(query.error)}
@@ -165,29 +246,34 @@ export default function MovementHistoryScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
-          data={movements}
+          data={entries}
           renderItem={renderItem}
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           contentContainerStyle={
-            movements.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            entries.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
           }
           ListEmptyComponent={
             <EmptyState
               icon="time-outline"
               title={hasFilters ? 'No matching movements' : 'No movements yet'}
-              description={
-                hasFilters
-                  ? 'Try a different filter, or clear them.'
-                  : 'Every stock change will be recorded here.'
-              }
               {...(hasFilters
                 ? {
                     actionLabel: 'Clear filters',
-                    onAction: () => setFilters(EMPTY_MOVEMENT_FILTERS),
+                    onAction: clearFilters,
                   }
                 : {})}
             />

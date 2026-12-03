@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { type Connection, type Model, Types } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -18,6 +18,8 @@ import {
 } from './schemas/inventory-movement.schema';
 import { Inventory, type InventoryDocument } from './schemas/inventory.schema';
 import { TransactionService } from './transaction.service';
+import { createTestCompany, createTestUser, type TestCompanyMember } from '@/testing/test-identity';
+import { resolveTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
  * TRANSACTIONS ARE REQUIRED, so this suite needs a replica set.
@@ -31,7 +33,14 @@ import { TransactionService } from './transaction.service';
  * docs/inventory.md.
  */
 const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_inventory?replicaSet=rstest';
-const MONGODB_URI = process.env.INVENTORY_TEST_MONGODB_URI ?? DEFAULT_URI;
+/*
+ * The database this suite drops on the way out is resolved through
+ * `resolveTestDatabase`, which REFUSES any name that is not a test database.
+ * Without that check, pointing the override below at a development or
+ * production cluster would delete it. See `src/testing/test-database.ts`.
+ */
+const TEST_TARGET = resolveTestDatabase(DEFAULT_URI, 'INVENTORY_TEST_MONGODB_URI');
+const MONGODB_URI = TEST_TARGET.uri;
 
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
@@ -42,7 +51,7 @@ function applyTestEnvironment(): void {
   // connects to, so that is not a cosmetic difference: pointed at a real
   // deployment it would destroy live data. Pinning it to the URI's own database
   // makes the target impossible to redirect.
-  process.env.MONGODB_DB_NAME = new URL(MONGODB_URI).pathname.replace(/^\//, '');
+  process.env.MONGODB_DB_NAME = TEST_TARGET.dbName;
   process.env.API_PREFIX = 'api/v1';
   process.env.CORS_ORIGINS = '*';
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
@@ -50,15 +59,18 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -204,7 +216,7 @@ describe('Inventory engine (e2e)', () => {
   }, 120_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 
@@ -233,16 +245,8 @@ describe('Inventory engine (e2e)', () => {
   async function registerActor(name: string): Promise<Actor> {
     emailCounter += 1;
     const email = `${name}.${String(emailCounter)}@inventory.test`;
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: `Inv ${name}`, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    return { email, userId: String(data['user']['id']), token: data['accessToken'] };
+    const actor = await createTestUser(app, { name: `Inv ${name}`, email });
+    return actor;
   }
 
   function authed(
@@ -257,37 +261,16 @@ describe('Inventory engine (e2e)', () => {
 
   /** A company with all three roles, a product and one variant ready to move. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     emailCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `Inv ${prefix} ${String(emailCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Inv ${prefix}-admin`,
+      memberNames: [`Inv ${prefix}-manager`, `Inv ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-    const companyData = successData(created.body);
-    if (!isRecord(companyData) || !isRecord(companyData['company'])) {
-      throw new Error(`unexpected company payload: ${describeValue(companyData)}`);
-    }
-    const companyId = String(companyData['company']['id']);
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     const category = await authed('post', ROUTES.categories, admin, companyId).send({
       name: 'Shoes',
@@ -859,7 +842,7 @@ describe('Inventory engine (e2e)', () => {
       const result = asMutation(successData(response.body));
       expect(result.inventory[0]?.quantity).toBe(15);
       expect(result.movements[0]).toMatchObject({
-        type: MovementType.RETURN,
+        type: MovementType.SALES_RETURN,
         quantity: 3,
         inventoryBefore: 12,
         inventoryAfter: 15,
@@ -890,7 +873,7 @@ describe('Inventory engine (e2e)', () => {
         idempotencyKey: newKey('ret3'),
       });
 
-      const movement = await movementModel.findOne({ type: MovementType.RETURN }).lean().exec();
+      const movement = await movementModel.findOne({ type: MovementType.SALES_RETURN }).lean().exec();
       // The ABSENCE is meaningful: it marks this as keyed in by a person rather
       // than raised by a sale. Phase 7 populates it.
       expect(movement?.referenceType).toBeUndefined();
@@ -1394,7 +1377,7 @@ describe('Inventory engine (e2e)', () => {
       return movements.reduce((running, movement) => {
         switch (movement.type) {
           case MovementType.PURCHASE:
-          case MovementType.RETURN:
+          case MovementType.SALES_RETURN:
           case MovementType.TRANSFER_IN:
             return running + movement.quantity;
           case MovementType.SALE:
@@ -1540,6 +1523,64 @@ describe('Inventory engine (e2e)', () => {
       expect(isRecord(row) && row['quantity']).toBe(24);
       // Identity comes from the catalog rather than being copied into inventory.
       expect(isRecord(row) && isRecord(row['product']) && row['product']['size']).toBe('9');
+    });
+
+    it('filters by variant sizeType, counting a legacy variant without one as BIG', async () => {
+      const tenant = await createTenant('alpha');
+      await stockIn(tenant, InventoryLocation.SHOP, 10);
+
+      // A kids' (SMALL) variant of the same product, same size and colour.
+      const added = await authed(
+        'post',
+        `${ROUTES.products}/${tenant.productId}/variants`,
+        tenant.admin,
+        tenant.companyId,
+      ).send({ size: '9', color: 'Black', sizeType: 'SMALL' });
+      expect(added.status).toBe(201);
+      const addedData = successData(added.body);
+      const smallVariant =
+        isRecord(addedData) && Array.isArray(addedData['variants'])
+          ? (addedData['variants'] as Record<string, unknown>[]).find(
+              (v) => v['sizeType'] === 'SMALL',
+            )
+          : undefined;
+      const smallId = String(smallVariant?.['id']);
+      await stockIn({ ...tenant, variantId: smallId }, InventoryLocation.SHOP, 4);
+
+      // The original variant predates size types: nothing stored.
+      await connection
+        .collection('product_variants')
+        .updateOne({ _id: new Types.ObjectId(tenant.variantId) }, { $unset: { sizeType: '' } });
+
+      async function list(sizeType: string): Promise<PagePayload> {
+        const response = await authed(
+          'get',
+          `${ROUTES.inventory}?sizeType=${sizeType}`,
+          tenant.staff,
+          tenant.companyId,
+        );
+        expect(response.status).toBe(200);
+        return asPage(successData(response.body));
+      }
+
+      const small = await list('SMALL');
+      expect(small.meta.total).toBe(1);
+      const [smallRow] = small.items;
+      expect(isRecord(smallRow) && isRecord(smallRow['product']) && smallRow['product']['sizeType']).toBe(
+        'SMALL',
+      );
+      expect(isRecord(smallRow) && smallRow['quantity']).toBe(4);
+
+      const big = await list('BIG');
+      expect(big.meta.total).toBe(1);
+      const [bigRow] = big.items;
+      expect(isRecord(bigRow) && isRecord(bigRow['product']) && bigRow['product']['sizeType']).toBe(
+        'BIG',
+      );
+      expect(isRecord(bigRow) && bigRow['quantity']).toBe(10);
+
+      const bad = await authed('get', `${ROUTES.inventory}?sizeType=HUGE`, tenant.staff, tenant.companyId);
+      expect(bad.status).toBe(400);
     });
 
     it('filters by location and by stock state', async () => {

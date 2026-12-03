@@ -1,24 +1,34 @@
 /** Public surface of the companies slice. */
 
 export {
-  addCompanyMember,
+  createCompany,
+  createCompanyMember,
+  fetchAllCompanies,
   fetchCompany,
   fetchCompanyMembers,
   fetchMyCompanies,
   removeCompanyMember,
+  resetCompanyMemberPassword,
   updateCompany,
   updateCompanyMember,
-  type AddMemberInput,
+  type CreateCompanyInput,
+  type CreateMemberInput,
   type UpdateMemberInput,
 } from './api';
 
+export { CredentialNotice, type CredentialNoticeProps } from './credential-notice';
+export { MemberRow, type MemberRowProps } from './member-row';
 export { RolePicker, type RolePickerProps } from './role-picker';
 
 export {
-  addMemberSchema,
   companyProfileSchema,
-  type AddMemberValues,
+  createCompanySchema,
+  createMemberSchema,
+  resetPasswordSchema,
   type CompanyProfileValues,
+  type CreateCompanyValues,
+  type CreateMemberValues,
+  type ResetPasswordValues,
 } from './schemas';
 
 export {
@@ -29,19 +39,27 @@ export {
   companyMembershipSchema,
   companyRoleSchema,
   companySchema,
+  createdCompanySchema,
   type Company,
   type CompanyMember,
   type CompanyMembership,
   type CompanyRole,
+  type CreatedCompany,
 } from './types';
 
 export {
-  useAddCompanyMember,
   useCompanyMembers,
+  useCreateCompany,
+  useCreateCompanyMember,
+  usePlatformCompanies,
+  usePlatformCompanyMembers,
+  usePlatformResetMemberPassword,
   useRemoveCompanyMember,
+  useResetMemberPassword,
   useSelectCompany,
   useUpdateCompany,
   useUpdateCompanyMember,
   type CompanyMutationResult,
+  type ResetMemberPasswordVariables,
   type UpdateMemberVariables,
 } from './use-companies';

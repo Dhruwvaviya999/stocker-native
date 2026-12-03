@@ -8,29 +8,39 @@
  */
 
 import {
+  normalizeError,
   setAuthTokenProvider,
   setCompanyProvider,
   setTokenRefresher,
   setUnauthorizedHandler,
+  TIMEOUTS,
 } from '@/lib/api';
 import {
   clearActiveCompanyId,
+  clearSessionSnapshot,
   clearTokens,
   getAccessToken,
   getActiveCompanyId,
   getRefreshToken,
+  loadSessionSnapshot,
   loadTokens,
   saveActiveCompanyId,
+  saveSessionSnapshot,
   saveTokens,
 } from '@/lib/auth';
-import { getAuthStoreActions } from '@/store/auth-store';
+import { createLogger } from '@/lib/logger';
+import { getNetworkStatus, refreshNetworkStatus } from '@/lib/network/monitor';
+import { clearPersistedCaches } from '@/lib/query/persist';
+import { getAuthStoreActions, isSessionVerified } from '@/store/auth-store';
 import {
   getActiveCompanyId as getActiveCompanyIdFromStore,
   getCompanyStoreActions,
 } from '@/store/company-store';
 
 import { fetchMe, refreshSession } from './api';
-import { type AuthResponse, type CurrentUser } from './types';
+import { currentUserSchema, type AuthResponse, type CurrentUser } from './types';
+
+const log = createLogger('session');
 
 let interceptorsInstalled = false;
 
@@ -76,6 +86,12 @@ async function runRefresh(): Promise<boolean> {
   const refreshToken = await getRefreshToken();
   if (!refreshToken) return false;
 
+  // Refusing to even try while offline is the fix for a nasty loop: every
+  // failed request would otherwise attempt a refresh, every refresh would fail
+  // on the network, and — before this — every failure ended the session. A user
+  // walking into a cold store would come back to a sign-in screen.
+  if (getNetworkStatus().isOffline) return false;
+
   try {
     const response = await refreshSession(refreshToken);
     // Rotation: the token just spent is already dead server-side, so persisting
@@ -86,7 +102,16 @@ async function runRefresh(): Promise<boolean> {
     });
     getAuthStoreActions().setSession(response.user);
     return true;
-  } catch {
+  } catch (error) {
+    // THE DISTINCTION THAT MATTERS. A server that answered "this refresh token
+    // is dead" ends the session. A request that never got an answer proves
+    // nothing about the token, and throwing the credentials away over it would
+    // turn a tunnel into a sign-out.
+    if (normalizeError(error).isTransportFailure) {
+      log.warn('refresh could not reach the server; keeping the session');
+      return false;
+    }
+
     await endSession();
     return false;
   }
@@ -109,6 +134,28 @@ async function handleUnauthorized(): Promise<void> {
   await endSession();
 }
 
+/* -------------------------------------------------------------------------- */
+/* Session snapshot                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Applies a `/auth/me` payload to the stores.
+ *
+ * Shared by the live path and the offline restore so there is one definition of
+ * what a session looks like in memory, and no chance of the offline one drifting
+ * into a subtly different shape.
+ */
+function applyCurrentUser(current: CurrentUser, verified: boolean): void {
+  const actions = getCompanyStoreActions();
+  actions.setCompanies(current.companies);
+
+  if (verified) {
+    getAuthStoreActions().setSession(current.user);
+  } else {
+    getAuthStoreActions().setUnverifiedSession(current.user);
+  }
+}
+
 /**
  * `/auth/me`, surviving a company the device remembers but may no longer use.
  *
@@ -120,10 +167,18 @@ async function handleUnauthorized(): Promise<void> {
  *
  * Costs a second request only in that uncommon case; the happy path stays one.
  */
-async function fetchMeToleratingStaleCompany(): Promise<CurrentUser> {
+async function fetchMeToleratingStaleCompany(options?: {
+  timeoutMs?: number;
+}): Promise<CurrentUser> {
+  const request = options?.timeoutMs === undefined ? undefined : { timeoutMs: options.timeoutMs };
+
   try {
-    return await fetchMe();
+    return await fetchMe(request);
   } catch (error) {
+    // A request that never reached the server says nothing about the company —
+    // retrying without it would just fail again, one timeout later.
+    if (normalizeError(error).isTransportFailure) throw error;
+
     if (getActiveCompanyIdFromStore() === null) {
       // No company was claimed, so the failure is about the session itself.
       throw error;
@@ -131,7 +186,7 @@ async function fetchMeToleratingStaleCompany(): Promise<CurrentUser> {
 
     getCompanyStoreActions().setActiveCompanyId(null);
     await clearActiveCompanyId();
-    return fetchMe();
+    return fetchMe(request);
   }
 }
 
@@ -148,12 +203,16 @@ async function fetchMeToleratingStaleCompany(): Promise<CurrentUser> {
  * a suspended company silently stops being the active one instead of leaving
  * the app pointed somewhere every request is about to be refused for.
  */
-export async function syncCompanyContext(): Promise<void> {
-  const current = await fetchMeToleratingStaleCompany();
+export async function syncCompanyContext(options?: { timeoutMs?: number }): Promise<void> {
+  const current = await fetchMeToleratingStaleCompany(options);
   const actions = getCompanyStoreActions();
 
   actions.setCompanies(current.companies);
   getAuthStoreActions().setSession(current.user);
+
+  // Captured on every successful confirmation, so the offline start always has
+  // the freshest membership and permission set this device has ever seen.
+  void saveSessionSnapshot(current.user.id, current);
 
   const available = new Set(current.companies.map((entry) => entry.company.id));
   const inSession = getActiveCompanyIdFromStore();
@@ -224,8 +283,14 @@ export async function selectCompany(companyId: string): Promise<void> {
 }
 
 /**
- * Sign-in and sign-up both land here: tokens to storage, user to the store, and
- * then one `/auth/me` to discover which companies this account can enter.
+ * Company and platform sign-in both land here: tokens to storage, user to the
+ * store, and then one `/auth/me` to discover which companies this account can
+ * enter.
+ *
+ * A COMPANY sign-in names the company the user signed into. It is made the
+ * active one before the `/auth/me` round trip, so `syncCompanyContext` picks it
+ * (rule 1, "already selected in this session") and the request carries it —
+ * someone who typed STEP lands in STEP, not in whatever this device remembered.
  */
 export async function startSession(response: AuthResponse): Promise<void> {
   await saveTokens({
@@ -233,6 +298,11 @@ export async function startSession(response: AuthResponse): Promise<void> {
     refreshToken: response.refreshToken,
   });
   getAuthStoreActions().setSession(response.user);
+
+  if (response.company !== undefined) {
+    getCompanyStoreActions().setActiveCompanyId(response.company.company.id);
+    await saveActiveCompanyId(response.company.company.id);
+  }
 
   try {
     await syncCompanyContext();
@@ -248,6 +318,11 @@ export async function endSession(): Promise<void> {
   await clearTokens();
   getAuthStoreActions().clearSession();
   getCompanyStoreActions().clear();
+
+  // Everything else this device remembers about the person who was signed in.
+  // Awaited, not fired and forgotten: "signed out" has to mean the data is
+  // gone, not that its deletion has been scheduled.
+  await Promise.all([clearSessionSnapshot(), clearPersistedCaches()]);
 }
 
 /**
@@ -258,6 +333,13 @@ export async function endSession(): Promise<void> {
  * Exactly one call, at app launch. Screens read the stores, never this.
  */
 export async function restoreSession(): Promise<void> {
+  // Ask the OS FIRST. The monitor starts optimistic, and every decision below
+  // turns on whether there is a network — deciding it from an unread default
+  // would send a phone in aeroplane mode down the online path, wait out the
+  // boot timeout, and only then discover what one native call would have said
+  // in a millisecond.
+  await refreshNetworkStatus();
+
   // `loadTokens` returns the pair or nothing: half a pair can neither
   // authenticate nor refresh, so `endSession` drops the orphan rather than
   // leaving a credential on the device that no code path will ever use.
@@ -276,11 +358,122 @@ export async function restoreSession(): Promise<void> {
     getCompanyStoreActions().setActiveCompanyId(remembered);
   }
 
+  // Starting with no connection is not a reason to sign anybody out. There are
+  // valid credentials in the keychain; the only thing missing is confirmation,
+  // and confirmation is exactly what a network outage withholds.
+  //
+  // Nothing is attempted in this branch. Trying anyway would hold the splash
+  // screen for the whole boot timeout to learn what the OS has already said,
+  // and the answer would be the same at the end of it.
+  if (getNetworkStatus().isOffline) {
+    const restored = await restoreFromSnapshot(remembered);
+    if (!restored) {
+      // Nothing to show yet, but still not a sign-out: the user lands on the
+      // company selector behind an offline banner rather than on a login form
+      // they have no network to submit.
+      getAuthStoreActions().setUnverifiedSession(null);
+    }
+    return;
+  }
+
+  try {
+    // A tighter budget than an ordinary request, because this one holds the
+    // splash screen. Reaching a usable offline app in eight seconds beats
+    // staring at a logo for fifteen.
+    await syncCompanyContext({ timeoutMs: TIMEOUTS.boot });
+  } catch (error) {
+    if (normalizeError(error).isTransportFailure) {
+      // The server never answered. The session may well be perfectly good, so
+      // fall back to what this device remembers and revalidate later.
+      const restored = await restoreFromSnapshot(remembered);
+      if (restored) return;
+
+      // Nothing to fall back on. Still not a sign-out: the credentials are
+      // valid as far as anyone knows, and the user lands on the company
+      // selector behind an offline banner rather than on a login form they
+      // cannot complete.
+      getAuthStoreActions().setUnverifiedSession(null);
+      return;
+    }
+
+    // The server answered, and the answer was no. Expired, revoked, tampered
+    // with — the user signs in again.
+    await endSession();
+  }
+}
+
+/**
+ * Brings the app up from the last confirmed `/auth/me`, without a network.
+ *
+ * Returns `false` when there is nothing usable to restore, which leaves the
+ * caller to decide what to do instead.
+ */
+async function restoreFromSnapshot(rememberedCompanyId: string | null): Promise<boolean> {
+  const snapshot = await loadSessionSnapshot();
+  if (snapshot === null) return false;
+
+  // Re-parsed rather than trusted. A snapshot written by an older build, or one
+  // that has been edited, must fail here and not two screens later.
+  const parsed = currentUserSchema.safeParse(snapshot.payload);
+  if (!parsed.success) {
+    await clearSessionSnapshot();
+    return false;
+  }
+
+  const current = parsed.data;
+  applyCurrentUser(current, false);
+
+  const actions = getCompanyStoreActions();
+  const available = new Set(current.companies.map((entry) => entry.company.id));
+  const onlyOne = current.companies.length === 1 ? current.companies[0]?.company.id : undefined;
+  const resolved =
+    (rememberedCompanyId !== null && available.has(rememberedCompanyId)
+      ? rememberedCompanyId
+      : null) ??
+    onlyOne ??
+    null;
+
+  actions.setActiveCompanyId(resolved);
+
+  // Permissions come from the snapshot ONLY when it is about the same company
+  // it was captured in — the recorded set belongs to whichever company was
+  // active at the time, and using it for a different one would show buttons the
+  // server is about to refuse.
+  actions.setPermissions(
+    resolved !== null && current.activeCompany?.company.id === resolved ? current.permissions : [],
+  );
+
+  log.info('restored from snapshot', { savedAt: snapshot.savedAt, verified: false });
+  return true;
+}
+
+/**
+ * Confirms a session that was restored from the device.
+ *
+ * Called when connectivity returns while the session is still unverified. This
+ * is what closes the loop opened by the offline start: the server gets its say,
+ * and a session that turns out to be dead ends here rather than at the first
+ * screen the user taps.
+ */
+export async function revalidateSession(): Promise<void> {
+  if (isSessionVerified()) return;
+  if (getNetworkStatus().state !== 'online') return;
+
+  const tokens = await loadTokens();
+  if (!tokens) {
+    await endSession();
+    return;
+  }
+
   try {
     await syncCompanyContext();
-  } catch {
-    // Expired, revoked, tampered with — or simply offline. Either way there is
-    // no confirmed session, and the user signs in again when they have signal.
+  } catch (error) {
+    if (normalizeError(error).isTransportFailure) {
+      // Still no answer. Stay as we are and try again on the next transition —
+      // there is nothing new to learn from a failure that reached nobody.
+      return;
+    }
+    log.info('revalidation refused; ending the session');
     await endSession();
   }
 }

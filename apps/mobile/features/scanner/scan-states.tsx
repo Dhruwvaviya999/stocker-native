@@ -156,7 +156,7 @@ export function CameraPermissionNotice({
         icon="camera-outline"
         tone="neutral"
         title="Use the camera to scan"
-        description="Stocker reads the barcode on the label to find the product. Nothing is recorded or uploaded — the camera is only used while this screen is open."
+        description="The camera is only used on this screen."
         primary={{
           label: requesting ? 'Waiting for permission' : 'Allow camera access',
           onPress: onRequest,
@@ -171,7 +171,7 @@ export function CameraPermissionNotice({
       icon="lock-closed-outline"
       tone="warning"
       title="Camera access is off"
-      description="Turn the camera on for Stocker in your device settings to scan barcodes. You can still find products by typing the barcode."
+      description="Turn the camera on for Stocker in device settings."
       // Settings is offered FIRST because it is the only thing that fixes the
       // camera. Manual entry is offered too, because it works right now.
       primary={{ label: 'Open Settings', onPress: onOpenSettings }}

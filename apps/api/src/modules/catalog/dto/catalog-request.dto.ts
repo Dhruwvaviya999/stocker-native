@@ -21,6 +21,7 @@ import { MAX_PRICE_PAISE, MIN_PRICE_PAISE } from '@/common/money';
 import { PageQueryDto, PaginationQueryDto } from '@/common/dto/pagination-query.dto';
 
 import { ProductUnit } from '../enums/product-unit.enum';
+import { SizeType } from '../enums/size-type.enum';
 import {
   BRAND_DESCRIPTION_MAX_LENGTH,
   BRAND_NAME_MAX_LENGTH,
@@ -33,6 +34,8 @@ import {
   BARCODE_MAX_LENGTH,
   BARCODE_PATTERN,
   SKU_MAX_LENGTH,
+  normalizeVariantColor,
+  normalizeVariantSize,
   SKU_PATTERN,
   VARIANT_ATTRIBUTE_MAX_LENGTH,
 } from '../schemas/product-variant.schema';
@@ -45,6 +48,7 @@ import {
   MAX_PRODUCT_IMAGES,
   PRODUCT_DESCRIPTION_MAX_LENGTH,
 } from '../schemas/product.schema';
+import { BooleanQueryParam } from '@/common';
 
 const MIN_NAME_LENGTH = 1;
 const MAX_VARIANTS_PER_REQUEST = 100;
@@ -77,48 +81,21 @@ function optionalText({ value }: TransformFnParams): unknown {
   return trimmedValue === '' ? undefined : trimmedValue;
 }
 
+/** Size: canonical form, so validation and storage see the same value. */
+function variantSize({ value }: TransformFnParams): unknown {
+  return typeof value === 'string' ? normalizeVariantSize(value) : value;
+}
+
+function variantColor({ value }: TransformFnParams): unknown {
+  return typeof value === 'string' ? normalizeVariantColor(value) : value;
+}
+
 function optionalIdentifier({ value }: TransformFnParams): unknown {
   if (typeof value !== 'string') return value;
   const trimmedValue = value.trim().toUpperCase();
   return trimmedValue === '' ? undefined : trimmedValue;
 }
 
-/**
- * Query strings arrive as text, so `?isActive=false` is the string `'false'`.
- *
- * MUST be paired with `@Type(() => String)` on the property — see the note on
- * {@link BooleanQueryParam} below. Without it the value never reaches this
- * function as a string.
- */
-function booleanFromQuery({ value }: TransformFnParams): unknown {
-  if (typeof value === 'boolean') return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return value;
-}
-
-/**
- * The decorators a boolean query parameter needs, applied in this order.
- *
- * `@Type(() => String)` is NOT decoration. The global ValidationPipe runs with
- * `enableImplicitConversion: true`, and class-transformer applies that BEFORE
- * any `@Transform`. For a property whose reflected type is `Boolean` it coerces
- * with a truthy cast — so `'false'` becomes `true`, and `?isActive=false`
- * silently means "active". Declaring the transport type as String makes the
- * implicit step a harmless stringify, and `booleanFromQuery` then does the real
- * parse.
- *
- * This was a live bug: the filter looked correct, validated cleanly, and
- * returned exactly the wrong half of the catalog.
- */
-function BooleanQueryParam(): PropertyDecorator {
-  return function apply(target: object, key: string | symbol): void {
-    IsOptional()(target, key);
-    Type(() => String)(target, key);
-    Transform(booleanFromQuery)(target, key);
-    IsBoolean()(target, key);
-  };
-}
 
 /* -------------------------------------------------------------------------- */
 /* Categories and brands                                                      */
@@ -255,13 +232,10 @@ export class ProductImageDto {
 }
 
 /**
- * A variant supplied alongside its product.
- *
- * `sku` is optional HERE even though the stored field is required: the service
- * generates one from the article number and attributes when it is omitted, so
- * a quick catalog entry does not have to invent identifiers.
+ * Fields every variant payload shares, all optional. Create and update differ
+ * only in which of the identity fields are required.
  */
-export class VariantInputDto {
+abstract class VariantFieldsDto {
   @IsOptional()
   @Transform(optionalIdentifier)
   @IsString()
@@ -276,17 +250,10 @@ export class VariantInputDto {
   @Matches(BARCODE_PATTERN, { message: BARCODE_MESSAGE })
   barcode?: string;
 
+  /** BIG (default) or SMALL. Part of the variant's identity with size and colour. */
   @IsOptional()
-  @Transform(optionalText)
-  @IsString()
-  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
-  size?: string;
-
-  @IsOptional()
-  @Transform(optionalText)
-  @IsString()
-  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
-  color?: string;
+  @IsEnum(SizeType)
+  sizeType?: SizeType;
 
   /** INTEGER PAISE. Absent means "inherit the product's base price". */
   @IsOptional()
@@ -306,6 +273,31 @@ export class VariantInputDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+/**
+ * A NEW variant — supplied with its product, or added to one later.
+ *
+ * `size` and `color` are required: for footwear they are what a variant IS, and
+ * `size + color + sizeType` is unique per product. Both are normalised before
+ * validation (size UPPERCASE, colour Title Case), so "black " and "Black" are
+ * the same colour.
+ *
+ * `sku` is optional even though the stored field is required: the service
+ * generates one from the article number and attributes when it is omitted.
+ */
+export class VariantInputDto extends VariantFieldsDto {
+  @Transform(variantSize)
+  @IsString()
+  @IsNotEmpty({ message: 'Size is required.' })
+  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
+  size: string;
+
+  @Transform(variantColor)
+  @IsString()
+  @IsNotEmpty({ message: 'Colour is required.' })
+  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
+  color: string;
 }
 
 export class CreateProductDto {
@@ -448,7 +440,26 @@ export class UpdateProductDto {
 /** Adding or editing one variant of an existing product. */
 export class CreateVariantDto extends VariantInputDto {}
 
-export class UpdateVariantDto extends VariantInputDto {}
+/**
+ * Editing a variant: every field optional. The service still refuses an edit
+ * that leaves the variant without a size or colour, which is how a legacy
+ * variant gets completed the first time somebody touches it.
+ */
+export class UpdateVariantDto extends VariantFieldsDto {
+  @IsOptional()
+  @Transform(variantSize)
+  @IsString()
+  @IsNotEmpty({ message: 'Size cannot be blank.' })
+  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
+  size?: string;
+
+  @IsOptional()
+  @Transform(variantColor)
+  @IsString()
+  @IsNotEmpty({ message: 'Colour cannot be blank.' })
+  @MaxLength(VARIANT_ATTRIBUTE_MAX_LENGTH)
+  color?: string;
+}
 
 /**
  * The barcode in `GET /products/barcode/:barcode` (Phase 9).
@@ -519,6 +530,11 @@ export class ProductQueryDto extends PageQueryDto {
 
   @BooleanQueryParam()
   isActive?: boolean;
+
+  /** Products with at least one variant of this size type. */
+  @IsOptional()
+  @IsEnum(SizeType)
+  sizeType?: SizeType;
 
   /** INTEGER PAISE, inclusive, against the base selling price. */
   @IsOptional()

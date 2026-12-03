@@ -1,11 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, Divider, Text, type IoniconName } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { InventoryAttentionCard } from '@/features/inventory';
+import { NotificationBell } from '@/features/notifications';
+import { Card, Divider, IconButton, type IoniconName, Pressable, Text } from '@/components/ui';
+import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   ActivityList,
   defaultRange,
@@ -26,9 +29,11 @@ import {
   useSalesTrend,
   useTopProducts,
   type ActivityEntry,
+  type InventorySummary,
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompany, useHasPermission } from '@/store/company-store';
@@ -49,10 +54,37 @@ function firstName(name: string | undefined): string {
   return (name ?? '').trim().split(/\s+/)[0] ?? '';
 }
 
+/**
+ * The low-stock headline, mirroring the three states of
+ * `InventoryAttentionCard` so the two can never disagree: something to act on,
+ * genuinely nothing, or nobody has said what "low" is yet. A bare zero in the
+ * last case would be a reassurance the data cannot give.
+ */
+function lowStockFigure(inventory: InventorySummary): {
+  value: string;
+  detail: string;
+  tone: 'default' | 'warning' | 'destructive';
+} {
+  const total = inventory.lowStockPositions + inventory.outOfStockPositions;
+  if (total > 0) {
+    return {
+      value: formatCount(total),
+      detail:
+        inventory.outOfStockPositions > 0
+          ? `${formatCount(inventory.outOfStockPositions)} out of stock`
+          : 'Need restocking',
+      tone: inventory.outOfStockPositions > 0 ? 'destructive' : 'warning',
+    };
+  }
+  if (inventory.reorderPolicyPositions > 0) {
+    return { value: '0', detail: 'Nothing running low', tone: 'default' };
+  }
+  return { value: '—', detail: 'No min stock set yet', tone: 'default' };
+}
+
 interface QuickLink {
   key: string;
   label: string;
-  description: string;
   icon: IoniconName;
   open: () => void;
   visible: boolean;
@@ -125,7 +157,6 @@ export default function DashboardScreen() {
         {
           key: 'sales',
           label: 'Sales report',
-          description: 'Trend, top products and customers',
           icon: 'trending-up-outline' as const,
           open: () => router.push('/reports/sales'),
           visible: canSeeSales,
@@ -133,7 +164,6 @@ export default function DashboardScreen() {
         {
           key: 'purchases',
           label: 'Purchase report',
-          description: 'Ordered against received',
           icon: 'cart-outline' as const,
           open: () => router.push('/reports/purchases'),
           visible: canSeePurchases,
@@ -141,7 +171,6 @@ export default function DashboardScreen() {
         {
           key: 'inventory',
           label: 'Inventory report',
-          description: 'Where stock sits and what moved it',
           icon: 'file-tray-full-outline' as const,
           open: () => router.push('/reports/inventory'),
           visible: canSeeInventory,
@@ -149,7 +178,6 @@ export default function DashboardScreen() {
         {
           key: 'products',
           label: 'Product report',
-          description: 'Catalog coverage and best sellers',
           icon: 'cube-outline' as const,
           open: () => router.push('/reports/products'),
           visible: canSeeProducts,
@@ -157,7 +185,6 @@ export default function DashboardScreen() {
         {
           key: 'customers',
           label: 'Customer report',
-          description: 'Who buys, and how often',
           icon: 'people-outline' as const,
           open: () => router.push('/reports/customers'),
           visible: canSeeCustomers,
@@ -169,17 +196,30 @@ export default function DashboardScreen() {
   const refreshing =
     dashboard.isRefetching || trend.isRefetching || products.isRefetching || activity.isRefetching;
 
-  const refresh = useCallback(() => {
+  const refetchAll = useCallback(async () => {
     // Every section together, because pulling down means "make all of this
     // current" — refreshing one and leaving the others is a screen that
     // disagrees with itself.
-    void Promise.all([
+    await Promise.all([
       dashboard.refetch(),
       trend.refetch(),
       products.refetch(),
       activity.refetch(),
     ]);
   }, [dashboard, trend, products, activity]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: dashboard.dataUpdatedAt,
+    hasData: dashboard.data !== undefined,
+  });
 
   const trendPoints = useMemo(() => {
     if (trend.data === undefined) return [];
@@ -225,6 +265,8 @@ export default function DashboardScreen() {
   const sales = dashboard.data?.sales;
   const purchases = dashboard.data?.purchases;
   const inventory = dashboard.data?.inventory;
+  const catalog = dashboard.data?.products;
+  const lowStock = inventory === undefined ? null : lowStockFigure(inventory);
 
   return (
     <Screen
@@ -232,21 +274,49 @@ export default function DashboardScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
         />
       }
     >
-      <View className="px-gutter">
-        <Header
-          large
-          title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
-          subtitle={activeCompany?.company.name ?? undefined}
-        />
+      <View className="flex-row items-start justify-between gap-2 px-gutter">
+        <View className="flex-1">
+          <Header
+            large
+            title={`${greeting()}${firstName(user?.name) === '' ? '' : `, ${firstName(user?.name)}`}`}
+            subtitle={activeCompany?.company.name ?? undefined}
+          />
+        </View>
+        {/*
+          The bell lives on the dashboard rather than on a tab of its own.
+          Notifications are a place you go when something has happened, not one
+          of the five things this app is for — and a sixth tab would take space
+          from the five that are. Settings sits beside it for the same reason.
+          The gear is the large icon button so its glyph matches the bell's
+          22px; its 52px box is 8px taller than the bell's, which is why the
+          row starts 4px higher than the bell alone did: the bell stays put.
+        */}
+        <View className="flex-row items-center pt-1">
+          <NotificationBell />
+          <IconButton
+            icon="settings-outline"
+            accessibilityLabel="Settings"
+            size="lg"
+            onPress={() => router.push('/settings')}
+          />
+        </View>
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <PeriodPicker value={range} onChange={setRange} />
 
@@ -262,7 +332,46 @@ export default function DashboardScreen() {
           error={dashboard.error}
           onRetry={() => void dashboard.refetch()}
         >
+          {/*
+            The four a new user is looking for first — what is in the catalog,
+            what needs restocking, what is on the shelves, what sold — each one
+            a door into the screen that answers the next question. Every card
+            is still gated on its section being present: an absent section is a
+            permission, never a zero.
+          */}
           <KpiGrid>
+            {catalog === undefined ? null : (
+              // "Active", because the server counts active products only and
+              // the Products tab this opens lists inactive ones as well.
+              <KpiCard
+                label="Active products"
+                icon="grid-outline"
+                value={formatCount(catalog.activeProducts)}
+                detail={`${formatCount(catalog.activeVariants)} variants`}
+                onPress={() => router.push('/products')}
+              />
+            )}
+
+            {inventory === undefined || lowStock === null ? null : (
+              <>
+                <KpiCard
+                  label="Low stock alerts"
+                  icon="alert-circle-outline"
+                  value={lowStock.value}
+                  detail={lowStock.detail}
+                  tone={lowStock.tone}
+                  onPress={() => router.push('/inventory/low-stock')}
+                />
+                <KpiCard
+                  label="In stock"
+                  icon="file-tray-full-outline"
+                  value={formatCount(inventory.totalUnits)}
+                  detail={`${formatCount(inventory.variantsWithStock)} variants`}
+                  onPress={() => router.push('/reports/inventory')}
+                />
+              </>
+            )}
+
             {sales === undefined ? null : (
               <>
                 <KpiCard
@@ -289,19 +398,9 @@ export default function DashboardScreen() {
                 label="Received"
                 icon="download-outline"
                 value={formatCompactPaise(purchases.kpi.received.subtotalPaise)}
-                detail={`${formatCount(purchases.kpi.received.units)} units in`}
+                detail={`${formatQuantity(purchases.kpi.received.units)} in`}
                 comparison={purchases.receivedSubtotalPaise}
                 onPress={() => router.push('/reports/purchases')}
-              />
-            )}
-
-            {inventory === undefined ? null : (
-              <KpiCard
-                label="In stock"
-                icon="file-tray-full-outline"
-                value={formatCount(inventory.totalUnits)}
-                detail={`${formatCount(inventory.variantsWithStock)} variants`}
-                onPress={() => router.push('/reports/inventory')}
               />
             )}
           </KpiGrid>
@@ -349,13 +448,14 @@ export default function DashboardScreen() {
             isEmpty={trendPoints.every((point) => point.values[0] === 0)}
             emptyIcon="trending-up-outline"
             emptyTitle="No sales yet"
-            emptyDescription="Once sales are fulfilled in this period, the trend will appear here."
           >
             <Card padding="md">
               <TrendChart
                 label="Sales subtotal over time"
                 points={trendPoints}
-                series={[{ key: 'sales', label: 'Sales', color: colors.primary }]}
+                // A series is data, not an action, so `info`: `primary` is kept
+                // for what can be tapped or selected.
+                series={[{ key: 'sales', label: 'Sales', color: colors.info }]}
                 formatValue={formatCompactPaise}
               />
             </Card>
@@ -389,6 +489,30 @@ export default function DashboardScreen() {
               byLocation={inventory.byLocation}
               totalUnits={inventory.totalUnits}
             />
+
+            {/*
+              ================== INVENTORY ATTENTION ==================
+              The one number on this dashboard that is about a decision rather
+              than a result. Everything else here reports what happened; this
+              says what somebody should do today.
+
+              It is a LINK, not a figure: the count is useless without the list
+              behind it, and a person who sees "4 running low" is going to want
+              to know which four.
+
+              When nothing needs attention, the card says whether that is
+              because everything is fine or because nobody has set a threshold.
+              A reassuring zero that means "we are not watching" is the worst
+              thing this card could show.
+              =========================================================
+            */}
+            <InventoryAttentionCard
+              lowStockPositions={inventory.lowStockPositions}
+              outOfStockPositions={inventory.outOfStockPositions}
+              reorderPolicyPositions={inventory.reorderPolicyPositions}
+              onPress={() => router.push('/inventory/low-stock')}
+            />
+
             {inventory.zeroStockPositions > 0 ? (
               <Text variant="caption" tone="subtle">
                 {formatCount(inventory.zeroStockPositions)} position
@@ -413,7 +537,6 @@ export default function DashboardScreen() {
             isEmpty={productRows.length === 0}
             emptyIcon="cube-outline"
             emptyTitle="Nothing sold yet"
-            emptyDescription="The best sellers for this period will be listed here."
           >
             <RankingList rows={productRows} />
           </ReportSection>
@@ -433,7 +556,6 @@ export default function DashboardScreen() {
             isEmpty={activity.data?.items.length === 0}
             emptyIcon="time-outline"
             emptyTitle="Nothing happened yet"
-            emptyDescription="Sales, deliveries and stock changes will appear here as they happen."
             action={
               <Pressable
                 onPress={() => router.push('/reports/activity')}
@@ -472,18 +594,12 @@ export default function DashboardScreen() {
                     onPress={link.open}
                     accessibilityRole="button"
                     accessibilityLabel={link.label}
-                    accessibilityHint={link.description}
                     className="min-h-touch-min flex-row items-center gap-3 px-4 py-3 active:bg-surface-secondary"
                   >
                     <Ionicons name={link.icon} size={20} color={colors.subtle} />
-                    <View className="flex-1 gap-0.5">
-                      <Text variant="body" weight="medium">
-                        {link.label}
-                      </Text>
-                      <Text variant="caption" tone="subtle">
-                        {link.description}
-                      </Text>
-                    </View>
+                    <Text variant="body" weight="medium" className="flex-1">
+                      {link.label}
+                    </Text>
                     <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
                   </Pressable>
                 </View>

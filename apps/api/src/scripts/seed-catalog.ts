@@ -1,7 +1,7 @@
 /**
  * Fills one company's catalog with realistic sample data.
  *
- *   pnpm --filter @stocker/api seed:catalog -- stocker-dev
+ *   pnpm --filter @stocker/api seed:catalog -- STEP
  *
  * Runs through the real services, so everything it creates obeys the same
  * validation, uniqueness and tenant rules a request would — a seed that wrote
@@ -22,13 +22,17 @@ import type { CompanyContext } from '@/modules/authz/authz.types';
 import { BrandsService } from '@/modules/catalog/brands.service';
 import { CategoriesService } from '@/modules/catalog/categories.service';
 import { ProductUnit } from '@/modules/catalog/enums/product-unit.enum';
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { ProductsService } from '@/modules/catalog/products.service';
 import { Product, type ProductDocument } from '@/modules/catalog/schemas/product.schema';
 import { Company, type CompanyDocument } from '@/modules/companies/schemas/company.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 interface SeedVariant {
-  size?: string;
-  color?: string;
+  /** Required for every variant; accessories use "FREE" (one size). */
+  size: string;
+  color: string;
+  sizeType?: SizeType;
   barcode?: string;
   sellingPriceOverridePaise?: number;
 }
@@ -68,6 +72,10 @@ const PRODUCTS: SeedProduct[] = [
       { size: '9', color: 'Black', barcode: '8901234500031' },
       { size: '8', color: 'White', barcode: '8901234500048' },
       { size: '9', color: 'White', barcode: '8901234500055', sellingPriceOverridePaise: 524900 },
+      // Kids' run: the same printed size and colour as an adult variant above,
+      // told apart only by sizeType.
+      { size: '9', color: 'Black', sizeType: SizeType.SMALL, sellingPriceOverridePaise: 349900 },
+      { size: '10', color: 'Black', sizeType: SizeType.SMALL, sellingPriceOverridePaise: 349900 },
     ],
   },
   {
@@ -109,7 +117,10 @@ const PRODUCTS: SeedProduct[] = [
     basePurchasePricePaise: 9000,
     baseSellingPricePaise: 19950,
     unit: ProductUnit.PACK,
-    variants: [{ color: 'White' }, { color: 'Black' }],
+    variants: [
+      { size: 'FREE', color: 'White' },
+      { size: 'FREE', color: 'Black' },
+    ],
   },
   {
     articleNo: 'HB-POLISH-01',
@@ -120,7 +131,10 @@ const PRODUCTS: SeedProduct[] = [
     basePurchasePricePaise: 4000,
     baseSellingPricePaise: 8900,
     unit: ProductUnit.PIECE,
-    variants: [{ color: 'Black' }, { color: 'Neutral' }],
+    variants: [
+      { size: 'FREE', color: 'Black' },
+      { size: 'FREE', color: 'Neutral' },
+    ],
   },
 ];
 
@@ -136,12 +150,18 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedCatalog');
-  const slug = parseArgs(process.argv);
 
-  if (slug === null) {
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding catalog data')) {
+    process.exit(1);
+  }
+  const code = parseArgs(process.argv);
+
+  if (code === null) {
     logger.error(
-      'Usage: pnpm --filter @stocker/api seed:catalog -- <company-slug>\n' +
-        'Find the slug in the app under Settings > Company, or in the companies collection.',
+      'Usage: pnpm --filter @stocker/api seed:catalog -- <company-code>\n' +
+        'Find the code in the app under Settings > Company, or in the companies collection.',
     );
     process.exit(1);
   }
@@ -161,9 +181,9 @@ async function main(): Promise<void> {
     const brandsService = app.get(BrandsService);
     const productsService = app.get(ProductsService);
 
-    const company = await companyModel.findOne({ slug: slug.toLowerCase() }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -184,29 +204,40 @@ async function main(): Promise<void> {
      */
     const context: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
 
-    logger.log(`Seeding the catalog for "${company.name}" (${company.slug})`);
+    /*
+     * A SYSTEM actor, not a fabricated person.
+     *
+     * Nobody is authenticated here — the authority is shell access — so the
+     * audit records this script produces say `actorType: SYSTEM` with no actor
+     * id. Inventing a user to attribute a seed to would put a name in the trail
+     * that never performed the action, which is the one thing an audit trail
+     * must not do. See `AuditActor`.
+     */
+    const seedActor = null;
+
+    logger.log(`Seeding the catalog for "${company.name}" (${company.code})`);
 
     const categoryIds = new Map<string, string>();
     for (const name of CATEGORIES) {
-      const created = await categoriesService.create(context, { name });
+      const created = await categoriesService.create(context, seedActor, { name });
       categoryIds.set(name, created._id.toString());
     }
     logger.log(`  categories: ${CATEGORIES.join(', ')}`);
 
     const brandIds = new Map<string, string>();
     for (const name of BRANDS) {
-      const created = await brandsService.create(context, { name });
+      const created = await brandsService.create(context, seedActor, { name });
       brandIds.set(name, created._id.toString());
     }
     logger.log(`  brands: ${BRANDS.join(', ')}`);
 
     let variantTotal = 0;
     for (const seed of PRODUCTS) {
-      const created = await productsService.create(context, {
+      const created = await productsService.create(context, seedActor, {
         articleNo: seed.articleNo,
         articleName: seed.articleName,
         description: seed.description,

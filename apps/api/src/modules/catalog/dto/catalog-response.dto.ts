@@ -1,4 +1,5 @@
 import type { ProductUnit } from '../enums/product-unit.enum';
+import { SizeType } from '../enums/size-type.enum';
 import type { BrandDocument } from '../schemas/brand.schema';
 import type { CategoryDocument } from '../schemas/category.schema';
 import type { ProductVariantDocument } from '../schemas/product-variant.schema';
@@ -37,12 +38,29 @@ export interface ProductImageView {
   height?: number;
 }
 
+/**
+ * `POST /products/image-uploads`: what a client needs to send ONE photo
+ * straight to image storage.
+ */
+export interface ImageUploadTicketView {
+  /** POST the photo here as multipart/form-data. */
+  uploadUrl: string;
+  /** The multipart field the file goes in. */
+  fileField: string;
+  /** Sent alongside the file, verbatim. Signed: altering any of them fails the upload. */
+  fields: Record<string, string>;
+  /** Send back as the image's `storageKey` when saving the product. */
+  storageKey: string;
+}
+
 export interface ProductVariantView {
   id: string;
   sku: string;
   barcode?: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   /** Absent means "inherits the product's base price". */
   sellingPriceOverridePaise?: number;
   purchasePriceOverridePaise?: number;
@@ -151,6 +169,7 @@ export function toProductVariantView(
   const view: ProductVariantView = {
     id: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
     effectiveSellingPricePaise:
       variant.sellingPriceOverridePaise ?? base.baseSellingPricePaise,
     effectivePurchasePricePaise:
@@ -273,6 +292,8 @@ export interface BarcodeVariantView {
   barcode: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   effectiveSellingPricePaise: number;
   effectivePurchasePricePaise: number;
   isActive: boolean;
@@ -333,6 +354,7 @@ export function toBarcodeLookupView({
   const variantView: BarcodeVariantView = {
     id: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
     // Non-null by construction: the query that found this document matched on
     // `barcode` being a string, so the field is present. The fallback keeps the
     // mapper total rather than asserting, and can only be reached by calling it

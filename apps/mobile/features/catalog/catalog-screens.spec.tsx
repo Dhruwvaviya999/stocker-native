@@ -52,6 +52,13 @@ jest.mock('@/features/catalog/api', () => ({
   addProductVariant: jest.fn(),
   updateProductVariant: jest.fn(),
   deactivateProductVariant: jest.fn(),
+  requestImageUpload: jest.fn(),
+}));
+
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: jest.fn(),
+  launchCameraAsync: jest.fn(),
+  requestCameraPermissionsAsync: jest.fn(),
 }));
 
 /**
@@ -75,7 +82,13 @@ type CatalogApiMocks = Record<
   | 'setProductStatus'
   | 'addProductVariant'
   | 'updateProductVariant'
-  | 'deactivateProductVariant',
+  | 'deactivateProductVariant'
+  | 'requestImageUpload',
+  jest.Mock
+>;
+
+const picker = jest.requireMock('expo-image-picker') as Record<
+  'launchImageLibraryAsync' | 'launchCameraAsync' | 'requestCameraPermissionsAsync',
   jest.Mock
 >;
 
@@ -129,6 +142,7 @@ function detail(overrides: Partial<ProductDetail> = {}): ProductDetail {
       {
         id: 'var-1',
         sku: 'AIR-1024-8',
+        sizeType: 'BIG',
         size: '8',
         color: 'Black',
         effectiveSellingPricePaise: 499900,
@@ -164,7 +178,8 @@ function signedIn(permissions: readonly string[]): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,
@@ -222,7 +237,7 @@ describe('ProductsScreen', () => {
     }
   });
 
-  it('offers New only to someone who may create', async () => {
+  it('offers New product only to someone who may create', async () => {
     signedIn(READ_ONLY);
     api.fetchProducts.mockResolvedValue(page([]));
 
@@ -231,16 +246,16 @@ describe('ProductsScreen', () => {
       expect(api.fetchProducts).toHaveBeenCalled();
     });
 
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New product' })).toBeNull();
   });
 
-  it('offers New to a manager', async () => {
+  it('offers New product to a manager', async () => {
     signedIn(MANAGE);
     api.fetchProducts.mockResolvedValue(page([]));
 
     await renderWithProviders(<ProductsScreen />);
 
-    expect(await screen.findByRole('button', { name: 'New' })).toBeOnTheScreen();
+    expect(await screen.findByRole('button', { name: 'New product' })).toBeOnTheScreen();
   });
 
   it('debounces search into a single request', async () => {
@@ -351,7 +366,7 @@ describe('ProductDetailScreen', () => {
     // Twice: once as the product base price, once as the variant's effective
     // price, which inherits it.
     expect(screen.getAllByText('₹4,999').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('8 · Black')).toBeOnTheScreen();
+    expect(screen.getByText('8 · Black · BIG')).toBeOnTheScreen();
     expect(screen.getByText('AIR-1024-8')).toBeOnTheScreen();
   });
 
@@ -363,6 +378,7 @@ describe('ProductDetailScreen', () => {
           {
             id: 'var-1',
             sku: 'AIR-1024-9',
+            sizeType: 'BIG',
             size: '9',
             sellingPriceOverridePaise: 549900,
             effectiveSellingPricePaise: 549900,
@@ -403,7 +419,40 @@ describe('ProductDetailScreen', () => {
     expect(screen.queryByRole('button', { name: 'Deactivate product' })).toBeNull();
   });
 
-  it('offers deactivation to someone who may delete', async () => {
+  it('offers opening stock to someone who may set a count, and opens it for this product', async () => {
+    signedIn([...FULL, 'inventory:adjust']);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Opening stock' }));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/opening-stock',
+      params: { productId: 'prod-1' },
+    });
+  });
+
+  it('hides opening stock from someone who may not set a count', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+    expect(screen.queryByRole('button', { name: 'Opening stock' })).toBeNull();
+  });
+
+  it('hides opening stock for an inactive product, even from someone who may set a count', async () => {
+    signedIn([...FULL, 'inventory:adjust']);
+    api.fetchProduct.mockResolvedValue(detail({ isActive: false }));
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+    expect(screen.queryByRole('button', { name: 'Opening stock' })).toBeNull();
+  });
+
+  it('asks before deactivating, naming what else it hides', async () => {
+    // Deactivating a product hides every one of its variants at once, which is
+    // the part that surprises people — so the dialog says so.
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.setProductStatus.mockResolvedValue(detail({ isActive: false }));
@@ -411,27 +460,25 @@ describe('ProductDetailScreen', () => {
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Deactivate product' }));
 
+    expect(await screen.findByText('Deactivate this product?')).toBeTruthy();
+    expect(screen.getByText(/all its variants/)).toBeTruthy();
+    expect(api.setProductStatus).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
+
     await waitFor(() => {
       expect(api.setProductStatus.mock.calls[0]).toEqual(['prod-1', false]);
     });
   });
 
-  it('explains that products are never deleted', async () => {
-    signedIn(FULL);
-    api.fetchProduct.mockResolvedValue(detail());
-
-    await renderWithProviders(<ProductDetailScreen />);
-
-    expect(await screen.findByText(/never deleted/i)).toBeOnTheScreen();
-  });
-
-  it('adds a variant', async () => {
+  it('adds a variant, leaving its SKU to the server', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockResolvedValue(detail());
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    expect(screen.queryByLabelText('SKU')).toBeNull();
 
     await fireEvent.changeText(screen.getByLabelText('Size'), '10');
     await fireEvent.changeText(screen.getByLabelText('Colour'), 'White');
@@ -440,9 +487,61 @@ describe('ProductDetailScreen', () => {
     await waitFor(() => {
       expect(api.addProductVariant.mock.calls[0]).toEqual([
         'prod-1',
-        { size: '10', color: 'White' },
+        { size: '10', color: 'White', sizeType: 'BIG' },
       ]);
     });
+  });
+
+  it('adds a SMALL variant with normalised size and colour', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    await fireEvent.changeText(screen.getByLabelText('Size'), ' uk 5 ');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'dark  blue');
+    await fireEvent.press(screen.getByRole('button', { name: 'Size type SMALL' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(api.addProductVariant.mock.calls[0]).toEqual([
+        'prod-1',
+        { size: 'UK 5', color: 'Dark Blue', sizeType: 'SMALL' },
+      ]);
+    });
+  });
+
+  it('requires size and colour before sending a variant', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(await screen.findByText('Size is required.')).toBeOnTheScreen();
+    expect(screen.getByText('Colour is required.')).toBeOnTheScreen();
+    expect(api.addProductVariant).not.toHaveBeenCalled();
+  });
+
+  it('explains a duplicate size + colour + size type', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockRejectedValue(
+      new ApiError('server wording', { code: 'VARIANT_ALREADY_EXISTS', status: 409 }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.changeText(screen.getByLabelText('Size'), '9');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    expect(
+      await screen.findByText('This product already has a variant with that size, colour and size type.'),
+    ).toBeOnTheScreen();
   });
 
   it('rejects a malformed barcode before sending it', async () => {
@@ -458,7 +557,7 @@ describe('ProductDetailScreen', () => {
     expect(api.addProductVariant).not.toHaveBeenCalled();
   });
 
-  it('surfaces a duplicate SKU from the server', async () => {
+  it('surfaces an SKU conflict from the server', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockRejectedValue(
@@ -470,7 +569,8 @@ describe('ProductDetailScreen', () => {
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
-    await fireEvent.changeText(screen.getByLabelText('SKU'), 'AIR-1024-8');
+    await fireEvent.changeText(screen.getByLabelText('Size'), '8');
+    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(
@@ -487,6 +587,32 @@ describe('ProductDetailScreen', () => {
     await renderWithProviders(<ProductDetailScreen />);
 
     expect(await screen.findByText("Couldn't load this product")).toBeOnTheScreen();
+  });
+
+  /*
+   * Deep-link authorisation (Phase 11, section 54).
+   *
+   * A route parameter is a value anybody can type. Expo Router will happily
+   * mount `/products/<some other company's id>`, so the question is not whether
+   * the screen can be reached but what it does when the SERVER — which is the
+   * only authority here — refuses.
+   */
+  it.each([
+    ['a product in another company', new ApiError('nope', { code: 'NOT_FOUND', status: 404 })],
+    ['a product the caller may not read', new ApiError('nope', { code: 'PERMISSION_DENIED', status: 403 })],
+  ])('shows a refusal, not a crash or a blank screen, for %s', async (_label, error) => {
+    signedIn(READ_ONLY);
+    api.fetchProduct.mockRejectedValue(error);
+    mockParams = { id: 'a-foreign-object-id' };
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    // A readable refusal with a way out, and nothing of the object that was
+    // asked for — the id is the only thing the caller supplied, and the screen
+    // must not echo anything the server declined to send.
+    expect(await screen.findByText("Couldn't load this product")).toBeOnTheScreen();
+    expect(screen.queryByText(/a-foreign-object-id/)).toBeNull();
+    expect(screen.queryByText(/at \w+ \(/)).toBeNull();
   });
 });
 
@@ -540,12 +666,58 @@ describe('NewProductScreen', () => {
       brand: 'brand-1',
       basePurchasePricePaise: 300000,
       baseSellingPricePaise: 499900,
+      // Footwear is sold by the pair, so a new product starts there.
+      unit: 'PAIR',
     });
 
     expect(mockReplace).toHaveBeenCalledWith({
       pathname: '/products/[id]',
       params: { id: 'prod-1' },
     });
+  });
+
+  it('works the purchase price out from a margin on the selling price', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+    const purchase = (): unknown => screen.getByLabelText('Purchase').props.value;
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '1000');
+    await fireEvent.changeText(screen.getByLabelText('Margin'), '30');
+    expect(purchase()).toBe('700');
+
+    // The margin leads now: a new selling price moves the purchase price.
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '2000');
+    expect(purchase()).toBe('1400');
+
+    // A quick pick is the same as typing it.
+    await fireEvent.press(screen.getByLabelText('Margin 35%'));
+    expect(purchase()).toBe('1300');
+    expect(screen.getByLabelText('Margin').props.value).toBe('35');
+  });
+
+  it('keeps the purchase price typeable, and shows the margin it implies', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '2000');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '1500');
+    expect(screen.getByLabelText('Margin').props.value).toBe('25');
+
+    // The purchase price leads now: a new selling price moves the margin.
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '3000');
+    expect(screen.getByLabelText('Purchase').props.value).toBe('1500');
+    expect(screen.getByLabelText('Margin').props.value).toBe('50');
+  });
+
+  it('refuses a margin of 100% or more', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '1000');
+    await fireEvent.changeText(screen.getByLabelText('Margin'), '120');
+
+    expect(screen.getByText('Enter a margin below 100%.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Purchase').props.value).toBe('');
   });
 
   it('submits variants alongside the product', async () => {
@@ -569,7 +741,7 @@ describe('NewProductScreen', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     // The variant is listed before the product is saved, and can be removed.
-    expect(await screen.findByText('9 · Black')).toBeOnTheScreen();
+    expect(await screen.findByText('9 · Black · BIG')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
 
@@ -577,7 +749,7 @@ describe('NewProductScreen', () => {
       expect(api.createProduct).toHaveBeenCalled();
     });
     expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
-      variants: [{ size: '9', color: 'Black' }],
+      variants: [{ size: '9', color: 'Black', sizeType: 'BIG' }],
     });
   });
 
@@ -609,6 +781,147 @@ describe('NewProductScreen', () => {
   });
 });
 
+describe('NewProductScreen photos', () => {
+  const STORED_URL = 'https://res.cloudinary.com/step/image/upload/v1/stocker/c/products/abc.jpg';
+  const TICKET = {
+    uploadUrl: 'https://api.cloudinary.com/v1_1/step/image/upload',
+    fileField: 'file',
+    fields: { api_key: '111', signature: 'sig', timestamp: '1' },
+    storageKey: 'stocker/c/products/abc',
+  };
+  const PICKED = {
+    canceled: false,
+    assets: [{ uri: 'file:///cache/p.jpg', mimeType: 'image/jpeg', fileName: 'p.jpg' }],
+  };
+
+  /**
+   * Storage, answering at once. The upload goes through XMLHttpRequest, not
+   * fetch: Expo's global fetch cannot send React Native's file part (see
+   * photo-upload.ts), so this is the request the app really makes.
+   */
+  const opened: { method: string; url: string }[] = [];
+  const RealXhr = globalThis.XMLHttpRequest;
+  class StorageXhr {
+    status = 0;
+    responseText = '';
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    open(method: string, url: string): void {
+      opened.push({ method, url });
+    }
+    send(): void {
+      this.status = 200;
+      this.responseText = JSON.stringify({ secure_url: STORED_URL, width: 1200, height: 1200 });
+      void Promise.resolve().then(() => this.onload?.());
+    }
+    abort(): void {}
+  }
+  beforeEach(() => {
+    opened.length = 0;
+    globalThis.XMLHttpRequest = StorageXhr as unknown as typeof XMLHttpRequest;
+  });
+  afterEach(() => {
+    globalThis.XMLHttpRequest = RealXhr;
+  });
+
+  async function fillRequiredFields(): Promise<void> {
+    await fireEvent.changeText(screen.getByLabelText('Article number'), 'AIR-1024');
+    await fireEvent.changeText(screen.getByLabelText('Product name'), 'Nike Air Max');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '3000');
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '4999');
+    await fireEvent.press(screen.getByLabelText('Category'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Shoes' }));
+    await fireEvent.press(screen.getByLabelText('Brand'));
+    await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
+  }
+
+  it('uploads a gallery photo and saves it with the product', async () => {
+    signedIn(MANAGE);
+    api.requestImageUpload.mockResolvedValue(TICKET);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+    await fillRequiredFields();
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(await screen.findByLabelText('Product photo, thumbnail')).toBeOnTheScreen();
+    // Straight to storage, not through the API client.
+    expect(opened).toContainEqual({ method: 'POST', url: TICKET.uploadUrl });
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+    expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
+      images: [{ url: STORED_URL, width: 1200, height: 1200, storageKey: TICKET.storageKey }],
+    });
+  });
+
+  it('removes a photo before saving', async () => {
+    signedIn(MANAGE);
+    api.requestImageUpload.mockResolvedValue(TICKET);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.createProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<NewProductScreen />);
+    await fillRequiredFields();
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'Remove photo 1' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
+
+    await waitFor(() => {
+      expect(api.createProduct).toHaveBeenCalled();
+    });
+    // No photos left: the field is not sent at all on create.
+    expect(api.createProduct.mock.calls[0]?.[0]).not.toHaveProperty('images');
+  });
+
+  it('does nothing when the picker is cancelled', async () => {
+    signedIn(MANAGE);
+    picker.launchImageLibraryAsync.mockResolvedValue({ canceled: true, assets: null });
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(api.requestImageUpload).not.toHaveBeenCalled();
+    expect(opened).toHaveLength(0);
+  });
+
+  it('says so when the server has no photo storage', async () => {
+    signedIn(MANAGE);
+    picker.launchImageLibraryAsync.mockResolvedValue(PICKED);
+    api.requestImageUpload.mockRejectedValue(
+      new ApiError('Photo upload is not set up on this server.', {
+        code: 'IMAGE_UPLOAD_NOT_CONFIGURED',
+        status: 503,
+      }),
+    );
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
+
+    expect(
+      await screen.findByText("Photo upload isn't set up yet. Ask your administrator."),
+    ).toBeOnTheScreen();
+    expect(opened).toHaveLength(0);
+  });
+
+  it('explains a refused camera permission', async () => {
+    signedIn(MANAGE);
+    picker.requestCameraPermissionsAsync.mockResolvedValue({ granted: false });
+
+    await renderWithProviders(<NewProductScreen />);
+    await fireEvent.press(screen.getByRole('button', { name: 'Take photo' }));
+
+    expect(
+      await screen.findByText('Camera access is off. Allow it in Settings to take product photos.'),
+    ).toBeOnTheScreen();
+    expect(picker.launchCameraAsync).not.toHaveBeenCalled();
+  });
+});
+
 describe('CategoriesScreen and BrandsScreen', () => {
   it('lists categories', async () => {
     signedIn(READ_ONLY);
@@ -623,7 +936,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     api.createCategory.mockResolvedValue({ ...CATEGORY, id: 'cat-2', name: 'Sandals' });
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.changeText(screen.getByLabelText('Name'), 'Sandals');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
@@ -636,7 +949,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     signedIn(FULL);
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(await screen.findByText('Name is required.')).toBeOnTheScreen();
@@ -662,7 +975,19 @@ describe('CategoriesScreen and BrandsScreen', () => {
     await renderWithProviders(<CategoriesScreen />);
     await screen.findByText('Shoes');
 
-    expect(screen.queryByRole('button', { name: 'New' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New category' })).toBeNull();
+  });
+
+  it('offers creation once on an empty list', async () => {
+    signedIn(FULL);
+    api.fetchCategories.mockResolvedValue(page([]));
+
+    await renderWithProviders(<CategoriesScreen />);
+    await screen.findByText('No categories yet');
+
+    // The floating New category button; the empty state does not repeat it.
+    expect(screen.getAllByRole('button', { name: /category/i })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'New category' })).toBeOnTheScreen();
   });
 
   it('lists brands on its own screen', async () => {
@@ -684,7 +1009,7 @@ describe('CategoriesScreen and BrandsScreen', () => {
     );
 
     await renderWithProviders(<CategoriesScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'New' }));
+    await fireEvent.press(await screen.findByRole('button', { name: 'New category' }));
     await fireEvent.changeText(screen.getByLabelText('Name'), 'Shoes');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 

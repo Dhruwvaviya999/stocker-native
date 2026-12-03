@@ -3,6 +3,13 @@ import { type HydratedDocument, SchemaTypes, Types } from 'mongoose';
 
 import { CompanyRole, DEFAULT_COMPANY_ROLE } from '../enums/company-role.enum';
 
+export const USERNAME_MAX_LENGTH = 32;
+
+/** The single definition of "the same username". */
+export function normalizeUsername(username: string): string {
+  return username.trim().toLowerCase();
+}
+
 /** Drops the Mongoose version key and renames `_id` to the `id` clients use. */
 function toClientJson(_doc: unknown, ret: Record<string, unknown>): Record<string, unknown> {
   const { _id, __v: _version, ...rest } = ret;
@@ -56,6 +63,27 @@ export class CompanyMembership {
   role: CompanyRole;
 
   /**
+   * The login name INSIDE this company, e.g. `admin01`, `staff03`.
+   *
+   * On the membership rather than the user because it is a company-scoped
+   * identity: unique per company, generated from the role the member was
+   * created with (see `UsernameAllocator`), and meaningless outside the company
+   * code it is typed next to. A person in two companies has two usernames.
+   *
+   * Never rewritten on a role change — `staff01` promoted to MANAGER keeps
+   * signing in as `staff01`. Renaming a login under somebody is worse than a
+   * name that no longer matches the role.
+   */
+  @Prop({
+    type: String,
+    required: true,
+    trim: true,
+    lowercase: true,
+    maxlength: USERNAME_MAX_LENGTH,
+  })
+  username: string;
+
+  /**
    * Revokes access without destroying the record.
    *
    * Checked on every company-scoped request, so deactivating a member takes
@@ -88,6 +116,17 @@ CompanyMembershipSchema.index({ user: 1, company: 1 }, { unique: true });
 
 /** Serves the member list of one company (`GET /companies/:id/members`). */
 CompanyMembershipSchema.index({ company: 1 });
+
+/**
+ * Usernames are unique per company, and this index is what serves company login
+ * (`{ company, username }`). Partial so that memberships written before
+ * usernames existed (no field at all) neither collide with each other nor block
+ * the index build; `migrate:company-identity` back-fills them.
+ */
+CompanyMembershipSchema.index(
+  { company: 1, username: 1 },
+  { unique: true, partialFilterExpression: { username: { $type: 'string' } } },
+);
 
 /**
  * Serves "which companies does this user belong to?", which runs on every

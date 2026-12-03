@@ -1,4 +1,4 @@
-import { Transform, type TransformFnParams } from 'class-transformer';
+import { Transform, Type, type TransformFnParams } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
@@ -9,42 +9,73 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
+import { IsUsablePassword } from '@/modules/auth/dto/password-policy';
+
 import {
+  COMPANY_CODE_MAX_LENGTH,
+  COMPANY_CODE_MIN_LENGTH,
+  COMPANY_CODE_PATTERN,
   COMPANY_NAME_MAX_LENGTH,
-  COMPANY_SLUG_MAX_LENGTH,
-  COMPANY_SLUG_MIN_LENGTH,
-  COMPANY_SLUG_PATTERN,
 } from '../schemas/company.schema';
 import { CompanyRole } from '../enums/company-role.enum';
 
 /** RFC 5321 caps a forward-path at 254 characters. */
 const MAX_EMAIL_LENGTH = 254;
+const MAX_PERSON_NAME_LENGTH = 120;
 
-const SLUG_MESSAGE =
-  'Slug must be lowercase letters, numbers and single hyphens, e.g. "acme-trading".';
+const CODE_MESSAGE =
+  'Company code must be letters and digits, starting with a letter, e.g. "STEP".';
 
 function trimmed({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim() : value;
 }
 
-function normalizedEmail({ value }: TransformFnParams): unknown {
-  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+/** Empty strings become `undefined`, so an optional email left blank is "none". */
+function optionalEmail({ value }: TransformFnParams): unknown {
+  if (typeof value !== 'string') return value;
+  const normalized = value.trim().toLowerCase();
+  return normalized === '' ? undefined : normalized;
 }
 
-function normalizedSlug({ value }: TransformFnParams): unknown {
-  return typeof value === 'string' ? value.trim().toLowerCase() : value;
+function normalizedCode({ value }: TransformFnParams): unknown {
+  return typeof value === 'string' ? value.trim().toUpperCase() : value;
+}
+
+/**
+ * A new company user, as an administrator types it in.
+ *
+ * There is deliberately NO username field: usernames are generated server-side
+ * from the role (`admin01`, `staff03`) so they are predictable for the shop and
+ * never collide. There is no global-role field either — company users are
+ * always MEMBER on the platform.
+ */
+export class NewCompanyUserDto {
+  @Transform(trimmed)
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(MAX_PERSON_NAME_LENGTH)
+  name: string;
+
+  @IsUsablePassword()
+  password: string;
+
+  @IsOptional()
+  @Transform(optionalEmail)
+  @IsEmail()
+  @MaxLength(MAX_EMAIL_LENGTH)
+  email?: string;
 }
 
 /**
  * Creating a company is a PLATFORM operation (`platform:company_create`), so
  * this is only ever submitted by a SUPER_ADMIN.
  *
- * `adminEmail` is what makes creation useful rather than a dead end: a company
- * with no administrator cannot be administered by anyone, and the only role
- * that could fix it is the one that is missing. Seeding the first ADMIN in the
- * same operation is the documented bootstrap path from section 14.
+ * The first administrator is created in the same request: a company with no
+ * ADMIN cannot be administered by anyone, and the only role that could fix it
+ * is the one that is missing. They always become `admin01`.
  */
 export class CreateCompanyDto {
   @Transform(trimmed)
@@ -53,35 +84,24 @@ export class CreateCompanyDto {
   @MaxLength(COMPANY_NAME_MAX_LENGTH)
   name: string;
 
-  /** Optional — derived from `name` when omitted. See `CompaniesService.create`. */
-  @IsOptional()
-  @Transform(normalizedSlug)
+  @Transform(normalizedCode)
   @IsString()
-  @MinLength(COMPANY_SLUG_MIN_LENGTH)
-  @MaxLength(COMPANY_SLUG_MAX_LENGTH)
-  @Matches(COMPANY_SLUG_PATTERN, { message: SLUG_MESSAGE })
-  slug?: string;
+  @MinLength(COMPANY_CODE_MIN_LENGTH)
+  @MaxLength(COMPANY_CODE_MAX_LENGTH)
+  @Matches(COMPANY_CODE_PATTERN, { message: CODE_MESSAGE })
+  code: string;
 
-  /**
-   * Email of an EXISTING user to install as the company's first ADMIN.
-   *
-   * Deliberately an email rather than a user id: an id would have to be
-   * discovered from somewhere, and the only way to discover one is an endpoint
-   * that enumerates users. There is no such endpoint, and there should not be.
-   */
-  @Transform(normalizedEmail)
-  @IsEmail()
-  @MaxLength(MAX_EMAIL_LENGTH)
-  adminEmail: string;
+  @ValidateNested()
+  @Type(() => NewCompanyUserDto)
+  admin: NewCompanyUserDto;
 }
 
 /**
  * Company settings a company ADMIN may change (`company:update`).
  *
- * `slug` is absent on purpose. It is the company's stable identifier; letting it
- * change would break every reference held elsewhere for no real benefit.
- * `isActive` is absent too — suspending a tenant is a platform decision, not one
- * a company's own administrator should be able to take by accident.
+ * `code` is absent on purpose: every member types it at login, so changing it
+ * locks the whole shop out until somebody tells them. `isActive` is absent too —
+ * suspending a tenant is a platform decision.
  */
 export class UpdateCompanyDto {
   @IsOptional()
@@ -93,23 +113,12 @@ export class UpdateCompanyDto {
 }
 
 /**
- * Adds an existing user to a company.
+ * Creates a user directly inside the company in context.
  *
- * There is no user creation here and no invitation email — section 15 defers
- * both. The person must already have registered; an administrator then grants
- * them access to this company at a chosen role.
+ * `role` is typed as CompanyRole, so SUPER_ADMIN is not even expressible. The
+ * username is generated from it and returned in the response.
  */
-export class AddMemberDto {
-  @Transform(normalizedEmail)
-  @IsEmail()
-  @MaxLength(MAX_EMAIL_LENGTH)
-  email: string;
-
-  /**
-   * Typed as CompanyRole, so SUPER_ADMIN is not even expressible — the enum has
-   * no such member. A request naming it fails validation rather than being
-   * silently downgraded, which is the honest outcome.
-   */
+export class CreateMemberDto extends NewCompanyUserDto {
   @IsEnum(CompanyRole)
   role: CompanyRole;
 }
@@ -123,4 +132,10 @@ export class UpdateMemberDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+}
+
+/** An administrator setting a new password for a member. */
+export class ResetMemberPasswordDto {
+  @IsUsablePassword()
+  password: string;
 }

@@ -227,7 +227,32 @@ development URL may not have one, and it exists now so that adding a real
 provider is populating a field rather than migrating a schema. It is never
 published to clients — a client that used it would couple to the provider.
 
-Uploading is not implemented in Phase 4. The API accepts URLs.
+### Uploading photos
+
+Photos go **straight from the phone to Cloudinary**; the API only signs.
+
+```
+POST /api/v1/products/image-uploads     product:update   (ADMIN, MANAGER)
+```
+
+1. The client asks for a ticket: `{ uploadUrl, fileField, fields, storageKey }`.
+2. It POSTs the photo to `uploadUrl` as multipart, with `fields` verbatim and the
+   file under `fileField`.
+3. It saves the returned `secure_url` (plus `width`/`height`) on the product through
+   the ordinary create/update, with the ticket's `storageKey`.
+
+What the signature fixes, so a client cannot change it: the key
+(`stocker/<companyId>/products/<random id>`, chosen by the server), the formats
+(`jpg,png,webp`) and an incoming size cap (longest side 1600 px). Cloudinary refuses a
+signature older than an hour. The API secret never leaves the server.
+
+- Configured by `CLOUDINARY_URL` (`cloudinary://<api_key>:<api_secret>@<cloud_name>`).
+  Unset: `503 IMAGE_UPLOAD_NOT_CONFIGURED`; image URLs still save.
+- Rate limited (`imageUpload`, 120 an hour per address): each ticket spends storage quota.
+- `images` on update replaces the list. Because clients never see `storageKey`, an image
+  resent without one keeps the key already stored for the same URL.
+- An image change is audited as `PRODUCT_UPDATED` with `images` in `changed`.
+- Removing an image from a product does not delete the file from Cloudinary yet.
 
 ## Indexes
 
@@ -265,13 +290,31 @@ serves no query is pure write cost.
 ## Development data
 
 ```bash
-pnpm --filter @stocker/api seed:catalog -- <company-slug>
+pnpm --filter @stocker/api seed:catalog -- <company-code>
 ```
 
 Creates sample categories, brands, products and variants for one company. It
 **refuses to run** if that company already has products, so it cannot overwrite
 real development data. Nothing is fabricated in a database without the command
 being typed.
+
+## Variant identity: size, colour, size type
+
+- Every NEW variant needs `size` and `color`; `sizeType` is `BIG` (default) or `SMALL`.
+- Stored normalised: size trimmed and UPPERCASE (`uk 9` → `UK 9`), colour trimmed and
+  Title Case (`black ` → `Black`, `navy/white` → `Navy/White`).
+- `size + color + sizeType` is unique per product: the partial unique index `variant_identity`
+  on `(company, product, size, color, sizeType)`. A clash answers `409 VARIANT_ALREADY_EXISTS`.
+  SKU and barcode uniqueness are unchanged.
+- Generated SKUs append `-SMALL` for SMALL variants; BIG SKUs are as before.
+- Variants created before size/colour were required still load. Editing one requires both.
+- `GET /products?sizeType=` and `GET /inventory?sizeType=` filter by size type; a legacy variant
+  with no stored size type counts as BIG.
+- **Min stock** is not a variant field. It is the inventory reorder policy's `reorderPoint`,
+  per location (quantity ≤ reorderPoint ⇒ LOW). See [`notifications.md`](./notifications.md).
+- Existing databases: `pnpm --filter @stocker/api migrate:variant-size-type` backfills `BIG`,
+  reports variants missing size/colour, lists duplicates and stops if any exist, otherwise
+  normalises and builds the index. Idempotent.
 
 ## Guidance for future phases
 

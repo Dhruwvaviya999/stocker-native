@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 
 import { createScanGate, readBarcode } from './barcode';
 import { useAppForeground, useCameraPermission, type CameraPermission } from './camera';
@@ -121,11 +129,22 @@ export function useScanner({
 
   const live = enabled && foreground;
 
-  const onResolvedRef = useRef(onResolved);
-  onResolvedRef.current = onResolved;
+  // The torch goes off whenever the scanner stops being live, so returning to
+  // it never finds the light still burning.
+  const [wasLive, setWasLive] = useState(live);
+  if (live !== wasLive) {
+    setWasLive(live);
+    if (!live) setTorch(false);
+  }
 
+  // The latest callbacks, for the native and promise callbacks below that must
+  // stay stable. Written after each commit; a ref is never written during render.
+  const onResolvedRef = useRef(onResolved);
   const isUsableRef = useRef(isUsable);
-  isUsableRef.current = isUsable;
+  useLayoutEffect(() => {
+    onResolvedRef.current = onResolved;
+    isUsableRef.current = isUsable;
+  });
 
   /**
    * The barcode of a result the host refused, if the last one was refused.
@@ -134,6 +153,33 @@ export function useScanner({
    * next scan and by every teardown.
    */
   const unusableRef = useRef<string | null>(null);
+
+  /**
+   * The barcode this scanner is currently waiting on.
+   *
+   * WRITTEN WHEN THE LOOKUP STARTS AND CLEARED WHEN IT IS DEALT WITH, never
+   * derived from `state` during render. `dispatch` is not synchronous, so a
+   * lookup that settles before React re-renders — every cached hit, and every
+   * mocked one — would find a ref still describing the PREVIOUS state and drop
+   * its own answer. That is not a hypothetical: it silently broke the second
+   * scan of a sale, which is the whole feature.
+   *
+   * It exists to answer one question from inside a promise callback: is anybody
+   * still waiting for this? Closing the sheet, blurring the screen,
+   * backgrounding the app and starting a different lookup all clear it.
+   */
+  const pendingRef = useRef<string | null>(null);
+
+  /**
+   * Aborts the request behind `pendingRef`.
+   *
+   * `pendingRef` already stops a stale ANSWER from being acted on. This stops
+   * the stale REQUEST: closing a sheet over a dead network used to leave a
+   * lookup holding a socket for the full request timeout, and sweeping a shelf
+   * left one in flight per code. Guarding the effect and cancelling the work
+   * are different jobs, and this app now does both.
+   */
+  const abortRef = useRef<AbortController | null>(null);
 
   /**
    * One gate per mounted scanner, and it lives exactly as long as the preview.
@@ -145,6 +191,23 @@ export function useScanner({
    * to be the real one.
    */
   const gate = useMemo(() => createScanGate(), []);
+
+  /**
+   * Unmount teardown.
+   *
+   * Separate from the `live` effect above because unmounting is not the same
+   * event: a sheet that is merely hidden goes through `live`, while a route
+   * being popped skips straight to here. Both have to release the request, or
+   * navigating away mid-lookup leaves a socket open for the request timeout.
+   */
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      abortRef.current = null;
+      cancelScanFeedback();
+    },
+    [],
+  );
 
   /* ---------------------------------------------------------------------- */
   /* Permission and lifecycle                                               */
@@ -158,10 +221,13 @@ export function useScanner({
       // An answer for a scanner that has been closed, blurred or backgrounded
       // belongs to nobody. Without this it would still add a sale line.
       pendingRef.current = null;
+      // And the REQUEST behind it belongs to nobody either. Phase 9 stopped the
+      // answer being acted on; this stops the phone paying for it.
+      abortRef.current?.abort();
+      abortRef.current = null;
       unusableRef.current = null;
       gate.reset();
       cancelScanFeedback();
-      setTorch(false);
       return;
     }
 
@@ -208,24 +274,14 @@ export function useScanner({
   /* Resolution                                                             */
   /* ---------------------------------------------------------------------- */
 
-  /**
-   * The barcode this scanner is currently waiting on.
-   *
-   * WRITTEN WHEN THE LOOKUP STARTS AND CLEARED WHEN IT IS DEALT WITH, never
-   * derived from `state` during render. `dispatch` is not synchronous, so a
-   * lookup that settles before React re-renders — every cached hit, and every
-   * mocked one — would find a ref still describing the PREVIOUS state and drop
-   * its own answer. That is not a hypothetical: it silently broke the second
-   * scan of a sale, which is the whole feature.
-   *
-   * It exists to answer one question from inside a promise callback: is anybody
-   * still waiting for this? Closing the sheet, blurring the screen,
-   * backgrounding the app and starting a different lookup all clear it.
-   */
-  const pendingRef = useRef<string | null>(null);
-
   const resolve = useCallback(
     (barcode: string, origin: 'camera' | 'manual'): void => {
+      // Whatever was in flight is now obsolete by definition: this is a new
+      // code, or the same code being asked about again.
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+
       pendingRef.current = barcode;
       unusableRef.current = null;
       dispatch(
@@ -234,9 +290,13 @@ export function useScanner({
           : { type: 'MANUAL_SUBMITTED', barcode },
       );
 
-      void lookup(barcode).then((outcome) => {
+      void lookup(barcode, { signal: controller.signal }).then((outcome) => {
         let usable = true;
         switch (outcome.kind) {
+          case 'cancelled':
+            // Nobody is waiting. No buzz, no notice, no dispatch — the state
+            // machine was already moved on by whatever did the cancelling.
+            return;
           case 'found':
             // THE SAME GUARD THE REDUCER APPLIES, APPLIED HERE TOO.
             //
@@ -274,7 +334,12 @@ export function useScanner({
             if (pendingRef.current !== barcode) return;
             pendingRef.current = null;
             signalScanFailure();
-            dispatch({ type: 'LOOKUP_FAILED', barcode, message: outcome.message });
+            dispatch({
+              type: 'LOOKUP_FAILED',
+              barcode,
+              message: outcome.message,
+              offline: outcome.offline,
+            });
             break;
         }
       });
@@ -288,7 +353,9 @@ export function useScanner({
 
   const scanning = state.status === 'scanning';
   const scanningRef = useRef(scanning);
-  scanningRef.current = scanning;
+  useLayoutEffect(() => {
+    scanningRef.current = scanning;
+  });
 
   const handleDetection = useCallback(
     (detection: NormalizedBarcode): void => {

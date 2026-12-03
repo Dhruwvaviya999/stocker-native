@@ -1,10 +1,12 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 
+import { RefreshToken, RefreshTokenSchema } from '@/modules/auth/schemas/refresh-token.schema';
 import { UsersModule } from '@/modules/users/users.module';
 
 import { CompaniesController, CompanyScopedController } from './companies.controller';
 import { CompaniesService } from './companies.service';
+import { CompanyUsersService } from './company-users.service';
 import { MembershipsService } from './memberships.service';
 import {
   CompanyMembership,
@@ -24,11 +26,14 @@ import { Company, CompanySchema } from './schemas/company.schema';
     MongooseModule.forFeature([
       { name: Company.name, schema: CompanySchema },
       { name: CompanyMembership.name, schema: CompanyMembershipSchema },
+      // Read-write here only to revoke sessions on an administrator password
+      // reset; AuthModule owns the collection.
+      { name: RefreshToken.name, schema: RefreshTokenSchema },
     ]),
     UsersModule,
   ],
   controllers: [CompaniesController, CompanyScopedController],
-  providers: [CompaniesService, MembershipsService],
-  exports: [CompaniesService, MembershipsService, MongooseModule],
+  providers: [CompaniesService, MembershipsService, CompanyUsersService],
+  exports: [CompaniesService, MembershipsService, CompanyUsersService, MongooseModule],
 })
 export class CompaniesModule {}

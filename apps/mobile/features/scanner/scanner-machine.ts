@@ -33,8 +33,20 @@ export type ScannerState =
   | { readonly status: 'invalid'; readonly barcode: string }
   /** Well-formed, and this company has nothing under it. */
   | { readonly status: 'not_found'; readonly barcode: string }
-  /** The lookup could not be completed — offline, server error, no permission. */
-  | { readonly status: 'failed'; readonly barcode: string; readonly message: string }
+  /**
+   * The lookup could not be completed — offline, server error, no permission.
+   *
+   * `offline` separates "your stockroom has no signal" from "the server refused
+   * you". Both stop the scan, but only one of them is the user's to fix, and
+   * painting a dead network in destructive red teaches people that the scanner
+   * is broken when it is doing exactly what it should.
+   */
+  | {
+      readonly status: 'failed';
+      readonly barcode: string;
+      readonly message: string;
+      readonly offline: boolean;
+    }
   /** Resolved to a real variant. */
   | {
       readonly status: 'resolved';
@@ -69,7 +81,13 @@ export type ScannerEvent =
   | { readonly type: 'MANUAL_INVALID'; readonly barcode: string }
   | { readonly type: 'RESOLVED'; readonly barcode: string; readonly lookup: BarcodeLookup }
   | { readonly type: 'NOT_FOUND'; readonly barcode: string }
-  | { readonly type: 'LOOKUP_FAILED'; readonly barcode: string; readonly message: string }
+  | {
+      readonly type: 'LOOKUP_FAILED';
+      readonly barcode: string;
+      readonly message: string;
+      /** True when nothing reached the server. See the `failed` state. */
+      readonly offline: boolean;
+    }
   /** Back to the viewfinder — "Scan again", or a sale accepting the next item. */
   | { readonly type: 'RESUME' }
   /** The camera was released: screen blurred, app backgrounded, sheet closed. */
@@ -167,7 +185,12 @@ export function scannerReducer(state: ScannerState, event: ScannerEvent): Scanne
       if (event.type === 'NOT_FOUND') {
         return { status: 'not_found', barcode: event.barcode };
       }
-      return { status: 'failed', barcode: event.barcode, message: event.message };
+      return {
+        status: 'failed',
+        barcode: event.barcode,
+        message: event.message,
+        offline: event.offline,
+      };
 
     case 'RESUME':
       // Never out of a permission or camera failure — those are not resolved by

@@ -2,6 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
 import {
@@ -11,7 +12,10 @@ import {
   useVariantPositions,
   type InventoryLocation,
 } from '@/features/inventory';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise, formatQuantity } from '@/lib/format';
+import { unknownResultAdvice } from '@/lib/api';
+import { useMutationGate } from '@/lib/network';
+import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
 
 import { customerLabel, variantLabel, variantSubLabel } from './sale-status';
@@ -36,8 +40,7 @@ const COPY = {
     action: 'Fulfil sale',
     review: 'Review fulfilment',
     destinationLabel: 'TAKING STOCK FROM',
-    destinationHint:
-      'Every unit on this sale leaves one location. Splitting a sale across the shop and the godown is not supported.',
+    destinationHint: 'The whole sale leaves one location.',
     doneTitle: 'Sale fulfilled',
     replayTitle: 'Already fulfilled',
     replayBody:
@@ -50,8 +53,7 @@ const COPY = {
     action: 'Return sale',
     review: 'Review return',
     destinationLabel: 'PUTTING STOCK BACK INTO',
-    destinationHint:
-      'Every unit comes back to one location. It need not be the one the goods left from.',
+    destinationHint: 'The whole sale returns to one location.',
     doneTitle: 'Sale returned',
     replayTitle: 'Already returned',
     replayBody:
@@ -153,12 +155,27 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
   const takeBack = useReturnSale();
   const mutation = mode === 'fulfil' ? fulfil : takeBack;
 
+  /*
+   * Stock is server-authoritative and is NEVER queued on the device. When the
+   * app already knows a request cannot arrive, the button says so instead of
+   * accepting a tap it would have to disown later — see `useMutationGate`.
+   */
+  const gate = useMutationGate();
+
+  /*
+   * Two taps inside one React batch both see `isPending === false`, so the
+   * disabled button and the pending guard cannot stop the second on their own.
+   * This ref flips synchronously, before React is asked anything.
+   */
+  const single = useSingleSubmit();
+
   const idempotency = useIdempotencyKey(mode === 'fulfil' ? 'fulfil' : 'return');
 
   const totalQuantity = sale.items.reduce((sum, item) => sum + item.quantity, 0);
 
   function submit(): void {
-    if (location === null || mutation.isPending) return;
+    if (location === null || mutation.isPending || !gate.canSubmit) return;
+    if (!single.begin()) return;
 
     mutation.mutate(
       {
@@ -174,6 +191,9 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
           // operation from the same screen is a genuinely new one rather than a
           // replay of the one just recorded.
           idempotency.renew();
+        },
+        onSettled: () => {
+          single.end();
         },
       },
     );
@@ -200,7 +220,7 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
           <Text variant="bodySm" tone="muted" className="text-center">
             {result.replayed
               ? copy.replayBody
-              : `${String(totalQuantity)} unit${totalQuantity === 1 ? '' : 's'} ${
+              : `${formatQuantity(totalQuantity)} ${
                   mode === 'fulfil' ? 'issued from' : 'returned to'
                 } ${LOCATION_LABEL[location ?? 'SHOP']}.`}
           </Text>
@@ -300,7 +320,7 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
             <Text variant="bodySm" tone="muted">
               {mode === 'fulfil' ? 'Coming from' : 'Going to'}
             </Text>
-            <Badge label={LOCATION_LABEL[location]} tone="primary" size="md" />
+            <Badge label={LOCATION_LABEL[location]} tone="info" size="md" />
           </View>
           <View className="flex-row items-center justify-between">
             <Text variant="bodySm" tone="muted">
@@ -313,35 +333,42 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
         </Card>
 
         {mutation.isError ? (
-          <Card padding="md" className="gap-1">
-            <Text variant="bodySm" tone="destructive" weight="semibold">
-              {getSalesErrorMessage(mutation.error)}
-            </Text>
-            {isDefinitelyUnapplied(mutation.error) ? (
+          isDefinitelyUnapplied(mutation.error) ? (
+            <Card padding="md" className="gap-1">
+              <Text variant="bodySm" tone="destructive" weight="semibold">
+                {getSalesErrorMessage(mutation.error)}
+              </Text>
               <Text variant="caption" tone="muted">
                 No stock was changed.{' '}
                 {sameKeyRetry
                   ? 'You can safely try again.'
                   : 'That reference belongs to a different operation — go back and start this one again.'}
               </Text>
-            ) : (
-              // The honest version for anything we cannot be sure about — a
-              // network failure may or may not have reached the server.
-              // Retrying is still safe, because the key is unchanged.
-              <Text variant="caption" tone="muted">
-                Trying again is safe — this will not be recorded twice.
-              </Text>
-            )}
-          </Card>
+            </Card>
+          ) : (
+            // NOT "failed". The server may have applied this and only the answer
+            // was lost, and guessing is wrong about half the time — which for a
+            // stock movement means either a count that does not add up or a
+            // customer promised something that is not on the shelf.
+            <UnknownResultNotice
+              operation={copy.action.toLowerCase()}
+              advice={unknownResultAdvice(sameKeyRetry)}
+            />
+          )
         ) : null}
+
+        {gate.blockedReason === null ? null : (
+          <RefreshNotice message={gate.blockedReason} tone="warning" />
+        )}
 
         <Button
           label={copy.action}
           onPress={submit}
           variant={mode === 'fulfil' ? 'primary' : 'outline'}
           // Disabled while in flight, so a second tap cannot submit a second
-          // movement while the first is still travelling.
-          disabled={mutation.isPending}
+          // movement while the first is still travelling — and disabled with no
+          // connection, because stock is never recorded on the device.
+          disabled={mutation.isPending || !gate.canSubmit}
           loading={mutation.isPending}
           fullWidth
         />
@@ -413,13 +440,6 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
             </View>
           </Card>
         ))}
-        {/*
-          Said plainly, because the absence of quantity fields is the surprise
-          here for anybody who has used the receiving screen.
-        */}
-        <Text variant="caption" tone="subtle">
-          The whole sale moves at once. There is no partial {mode === 'fulfil' ? 'fulfilment' : 'return'}.
-        </Text>
       </View>
 
       <View className="px-gutter">

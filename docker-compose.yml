@@ -1,31 +1,95 @@
-# Optional local MongoDB for development.
+# Local MongoDB for development (and, optionally, for the e2e suites).
 #
-# The API only needs a reachable MongoDB — this file is one convenient way to
-# get one. A local MongoDB install or a free MongoDB Atlas cluster work equally
-# well; set MONGODB_URI in apps/api/.env to whichever you use.
+# Stock operations (receiving, sales fulfilment, transfers, adjustments,
+# returns) run inside MongoDB transactions, and transactions need a replica set.
+# A standalone mongod refuses them, so both services below run as single-node
+# replica sets. The healthcheck initiates the set on first start and is a no-op
+# afterwards, so there is no separate init step to remember.
 #
-#   docker compose up -d      # start
-#   docker compose down       # stop (keeps data)
-#   docker compose down -v    # stop and delete data
+#   docker compose up -d --wait                  # dev database, waits until PRIMARY
+#   docker compose --profile test up -d --wait   # also the e2e database on 27018
+#   docker compose down                          # stop (keeps dev data)
+#   docker compose down -v                       # stop and delete dev data
 #
-# With this running, use:
-#   MONGODB_URI=mongodb://127.0.0.1:27017/stocker
+# Connection strings:
+#   dev   MONGODB_URI=mongodb://127.0.0.1:27017/stocker?replicaSet=rs0
+#   e2e   mongodb://127.0.0.1:27018/stocker_test_<suite>?replicaSet=rstest
+#         (the defaults hard-coded in the transactional *.e2e.spec.ts suites)
+#
+# Each member advertises itself as 127.0.0.1:<port>, which is what the driver
+# connects to after discovering the set. That works from the host machine. A
+# client running inside another container cannot reach that address: give it
+# `directConnection=true` in the URI instead of `replicaSet=...`.
+#
+# Upgrading from the old standalone setup: the existing `mongo-data` volume is
+# kept and simply becomes the data of the new replica set. Recreate the
+# container with `docker compose up -d --force-recreate --wait`.
+
+x-mongo: &mongo
+  image: mongo:8
+  restart: unless-stopped
 
 services:
   mongo:
-    image: mongo:8
+    <<: *mongo
     container_name: stocker-mongo
-    restart: unless-stopped
+    command: ['mongod', '--replSet', 'rs0', '--bind_ip_all', '--port', '27017']
     ports:
       - '27017:27017'
     volumes:
       - mongo-data:/data/db
     healthcheck:
-      test: ['CMD', 'mongosh', '--quiet', '--eval', "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 20s
+      # Initiates the set if it has never been initiated, then reports healthy
+      # only once this node is a writable PRIMARY. Any other error (mongod not
+      # up yet) is rethrown, which fails the check until the next interval.
+      test:
+        - CMD
+        - mongosh
+        - --port
+        - '27017'
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status() } catch (e) {
+            if (e.codeName !== 'NotYetInitialized') throw e;
+            rs.initiate({ _id: 'rs0', members: [{ _id: 0, host: '127.0.0.1:27017' }] });
+          }
+          if (!db.hello().isWritablePrimary) quit(1);
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
+
+  # Throwaway replica set for the transactional e2e suites (inventory,
+  # purchasing, sales, notifications, reports, audit). Data lives in tmpfs and
+  # disappears with the container. Only started with `--profile test`.
+  mongo-test:
+    <<: *mongo
+    container_name: stocker-mongo-test
+    profiles: ['test']
+    command: ['mongod', '--replSet', 'rstest', '--bind_ip_all', '--port', '27018']
+    ports:
+      - '27018:27018'
+    tmpfs:
+      - /data/db
+    healthcheck:
+      test:
+        - CMD
+        - mongosh
+        - --port
+        - '27018'
+        - --quiet
+        - --eval
+        - >-
+          try { rs.status() } catch (e) {
+            if (e.codeName !== 'NotYetInitialized') throw e;
+            rs.initiate({ _id: 'rstest', members: [{ _id: 0, host: '127.0.0.1:27018' }] });
+          }
+          if (!db.hello().isWritablePrimary) quit(1);
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 30s
 
 volumes:
   mongo-data:

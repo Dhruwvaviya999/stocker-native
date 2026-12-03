@@ -34,11 +34,21 @@ jest.mock('expo-router', () => {
     Redirect: ({ href }: { href: string }) => React.createElement(Text, null, `redirect:${href}`),
     Stack: () => React.createElement(Text, null, 'stack'),
     Tabs,
+    // The tab layout lifts the snackbar above its bar while focused.
+    useFocusEffect: () => undefined,
+    // Read by the app layout's error boundary, which resets on navigation.
+    usePathname: () => '/',
+    // Read by the push lifecycle in the app layout, which registers this
+    // device for alerts and opens the position behind a tapped notification.
+    // Both are best effort and neither navigates in these tests — the stub only
+    // has to exist.
+    useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   };
 });
 
 const ALPHA: CompanyMembership = {
-  company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+  company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+  username: 'user01',
   membershipId: 'm-a',
   role: 'STAFF',
   isActive: true,

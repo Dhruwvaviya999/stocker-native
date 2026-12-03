@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise, inputToPaise, paiseToInput } from '@/features/catalog/money';
+import { Button, Card, Divider, Pressable, Text } from '@/components/ui';
+import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,
   isOperable,
@@ -12,8 +12,8 @@ import {
   ScannerSheet,
   type BarcodeLookup,
 } from '@/features/scanner';
-import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { SupplierPicker } from './supplier-picker';
 import type { PurchaseOrderDetail } from './types';
@@ -43,9 +43,36 @@ interface DraftLine {
   unitPrice: string;
 }
 
+/**
+ * One line to seed a NEW order with.
+ *
+ * ============ WHERE THIS COMES FROM, AND WHAT IT IS NOT ============
+ * The low-stock screens hand this over so somebody who has just seen "4 left,
+ * reorder at 20" does not have to search the catalog for the thing they are
+ * looking at. It is a starting point, nothing more:
+ *
+ *   - the order is still a DRAFT and still has to be submitted deliberately
+ *   - NO supplier is chosen; there is no authoritative preferred supplier in
+ *     the model, and guessing one would put a name on a commitment nobody made
+ *   - the quantity is the Phase 12 suggestion, and is editable like any other
+ *
+ * Ignored entirely when editing an existing order — an order already has its
+ * lines, and seeding one over them would be destroying somebody's work.
+ * ==================================================================
+ */
+export interface PurchaseOrderSeedLine {
+  variantId: string;
+  label: string;
+  subLabel: string;
+  /** Empty string when nothing sensible can be suggested. */
+  quantity: string;
+}
+
 export interface PurchaseOrderFormProps {
   /** Absent when creating. */
   order?: PurchaseOrderDetail;
+  /** Prefills the first line on a NEW order. See `PurchaseOrderSeedLine`. */
+  seedLine?: PurchaseOrderSeedLine;
   submitLabel: string;
   submitting: boolean;
   errorMessage: string | null;
@@ -53,8 +80,17 @@ export interface PurchaseOrderFormProps {
   onCancel: () => void;
 }
 
-function initialLines(order: PurchaseOrderDetail | undefined): DraftLine[] {
-  if (order === undefined) return [];
+function initialLines(
+  order: PurchaseOrderDetail | undefined,
+  seed: PurchaseOrderSeedLine | undefined,
+): DraftLine[] {
+  if (order === undefined) {
+    // The seed only ever applies to a new order, and only when it names a
+    // variant — a line with no variant could not be submitted anyway.
+    return seed === undefined || seed.variantId === ''
+      ? []
+      : [{ ...seed, unitPrice: '' }];
+  }
 
   return order.items.map((item) => ({
     variantId: item.variant?.variantId ?? '',
@@ -62,9 +98,7 @@ function initialLines(order: PurchaseOrderDetail | undefined): DraftLine[] {
       item.variant === null
         ? 'Unknown item'
         : `${item.variant.articleName}${
-            [item.variant.size, item.variant.color].filter(Boolean).length > 0
-              ? ` · ${[item.variant.size, item.variant.color].filter(Boolean).join(' / ')}`
-              : ''
+            formatVariantLabel(item.variant) === '' ? '' : ` · ${formatVariantLabel(item.variant)}`
           }`,
     subLabel: item.variant?.sku ?? '',
     quantity: String(item.orderedQuantity),
@@ -89,6 +123,7 @@ function initialLines(order: PurchaseOrderDetail | undefined): DraftLine[] {
  */
 export function PurchaseOrderForm({
   order,
+  seedLine,
   submitLabel,
   submitting,
   errorMessage,
@@ -99,7 +134,7 @@ export function PurchaseOrderForm({
 
   const [supplierId, setSupplierId] = useState<string | null>(order?.supplier?.id ?? null);
   const [supplierName, setSupplierName] = useState<string | null>(order?.supplier?.name ?? null);
-  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(order));
+  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(order, seedLine));
   const [reference, setReference] = useState(order?.supplierReference ?? '');
   const [notes, setNotes] = useState(order?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -122,9 +157,7 @@ export function PurchaseOrderForm({
    * arrive at receiving, which is a separate operation with its own permission.
    */
   function addOrIncrementLine(picked: PickedVariant): void {
-    const attributes = [picked.size, picked.color].filter(
-      (part): part is string => part !== undefined && part !== '',
-    );
+    const attributes = formatVariantLabel(picked);
 
     setLines((current) => {
       // A repeat of something already on the order changes a quantity, not the
@@ -153,9 +186,7 @@ export function PurchaseOrderForm({
         {
           variantId: picked.variantId,
           label:
-            attributes.length === 0
-              ? picked.articleName
-              : `${picked.articleName} · ${attributes.join(' / ')}`,
+            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
           subLabel: `${picked.articleNo} · ${picked.sku}`,
           quantity: '1',
           // Prefilled from the catalog, and freely editable — the catalog default
@@ -272,7 +303,7 @@ export function PurchaseOrderForm({
           <Card padding="lg" className="items-center gap-1">
             <Ionicons name="cube-outline" size={28} color={colors.subtle} />
             <Text variant="bodySm" tone="muted" className="text-center">
-              No items yet. Search the catalog to add what you are ordering.
+              No items yet.
             </Text>
           </Card>
         ) : (
@@ -347,11 +378,6 @@ export function PurchaseOrderForm({
                 {formatPaise(subtotalPaise)}
               </Text>
             </View>
-            {/* Said out loud, because otherwise somebody trusts this over the
-                figure the server stores a moment later. */}
-            <Text variant="caption" tone="subtle">
-              The server recalculates this when the order is saved.
-            </Text>
           </Card>
         )}
       </View>
@@ -455,6 +481,7 @@ function toPickedVariant(lookup: BarcodeLookup): PickedVariant {
   };
   if (lookup.variant.size !== undefined) picked.size = lookup.variant.size;
   if (lookup.variant.color !== undefined) picked.color = lookup.variant.color;
+  picked.sizeType = lookup.variant.sizeType;
   return picked;
 }
 

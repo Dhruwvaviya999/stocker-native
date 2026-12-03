@@ -1,4 +1,5 @@
 import {
+  CLOUDINARY_URL_PATTERN,
   ENV_DEFAULTS,
   Environment,
   LogLevel,
@@ -37,6 +38,23 @@ export interface AuthConfig {
   readonly bcryptRounds: number;
 }
 
+export interface RateLimitConfig {
+  /** See `RATE_LIMIT_ENABLED` — off only outside production, for the test suites. */
+  readonly enabled: boolean;
+}
+
+export interface CloudinaryConfig {
+  readonly cloudName: string;
+  readonly apiKey: string;
+  /** Signs upload requests. Never sent to a client. */
+  readonly apiSecret: string;
+}
+
+export interface MediaConfig {
+  /** `null` when `CLOUDINARY_URL` is unset: uploads are refused, image URLs still accepted. */
+  readonly cloudinary: CloudinaryConfig | null;
+}
+
 export interface AppConfig {
   readonly nodeEnv: Environment;
   readonly isProduction: boolean;
@@ -50,6 +68,8 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   readonly database: DatabaseConfig;
   readonly auth: AuthConfig;
+  readonly rateLimit: RateLimitConfig;
+  readonly media: MediaConfig;
 }
 
 /** Narrows a raw string to one of `allowed`, without an unchecked cast. */
@@ -94,6 +114,14 @@ function toCorsOrigins(raw: string | undefined): string[] {
   return entries;
 }
 
+function toCloudinary(raw: string | undefined): CloudinaryConfig | null {
+  const match = CLOUDINARY_URL_PATTERN.exec(raw?.trim() ?? '');
+  if (match === null) return null;
+  const [, apiKey, apiSecret, cloudName] = match;
+  if (apiKey === undefined || apiSecret === undefined || cloudName === undefined) return null;
+  return { cloudName, apiKey, apiSecret };
+}
+
 /**
  * Typed configuration factory consumed via `ConfigModule.forRoot({ load: [...] })`.
  * `validateEnv` has already rejected anything malformed by the time this runs,
@@ -115,6 +143,14 @@ export const configuration = (): AppConfig => {
     database: {
       uri: env.MONGODB_URI ?? '',
       name: env.MONGODB_DB_NAME?.trim() || undefined,
+    },
+    rateLimit: {
+      // Defaults to ON. Only an explicit 'false' turns it off, and
+      // `validateEnv` refuses that in production.
+      enabled: env.RATE_LIMIT_ENABLED?.trim() !== 'false',
+    },
+    media: {
+      cloudinary: toCloudinary(env.CLOUDINARY_URL),
     },
     auth: {
       // validateEnv has already rejected a missing or too-short secret, so the

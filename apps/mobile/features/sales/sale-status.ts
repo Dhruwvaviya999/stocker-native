@@ -9,6 +9,7 @@
  */
 
 import type { BadgeTone, IoniconName } from '@/components/ui';
+import { formatVariantLabel, type SizeType } from '@/features/catalog/variant-label';
 
 import type { SaleStatus } from './types';
 
@@ -23,14 +24,15 @@ export const SALE_STATUS_LABEL: Readonly<Record<SaleStatus, string>> = {
 /**
  * Semantic tones from the existing palette. No new colours.
  *
- * The progression reads as one: neutral while it is only a draft, primary once
- * it is a live commitment, success when the goods have gone, destructive when it
- * was called off, warning when goods came back — a returned sale is not a
- * failure, but it is something somebody should notice.
+ * The progression reads as one: neutral while it is only a draft, info once
+ * it is a live commitment (not primary: the brand accent means "act", and a
+ * confirmed sale is a state), success when the goods have gone, destructive
+ * when it was called off, warning when goods came back — a returned sale is
+ * not a failure, but it is something somebody should notice.
  */
 export const SALE_STATUS_TONE: Readonly<Record<SaleStatus, BadgeTone>> = {
   DRAFT: 'neutral',
-  CONFIRMED: 'primary',
+  CONFIRMED: 'info',
   FULFILLED: 'success',
   CANCELLED: 'destructive',
   RETURNED: 'warning',
@@ -94,31 +96,7 @@ export function isTerminal(status: SaleStatus): boolean {
  * Absolute rather than relative: these are commercial dates somebody reconciles
  * against paperwork, and "3 days ago" is not what is printed on a receipt.
  */
-export function formatDate(iso: string | undefined): string {
-  if (iso === undefined || iso === '') return '';
-
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleDateString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-/** Date and time, for fulfilment and return records where the hour matters. */
-export function formatDateTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export { formatDate, formatDateTime } from '@/lib/format';
 
 /** The customer's name, or the walk-in label. Never empty. */
 export function customerLabel(customer: { name: string } | null): string {
@@ -126,21 +104,19 @@ export function customerLabel(customer: { name: string } | null): string {
 }
 
 /**
- * "Nike Air Max 90 · 9 / Black", or the SKU when the product is gone.
+ * "Nike Air Max 90 · 9 · Black · BIG", or the SKU when the product is gone.
  *
  * Never empty: a sold line whose variant can no longer be loaded is still a real
  * commercial fact, and dropping it because its label is missing would put a hole
  * in the sale.
  */
 export function variantLabel(
-  variant: { articleName: string; sku: string; size?: string; color?: string } | null,
+  variant: { articleName: string; sku: string; size?: string; color?: string; sizeType?: SizeType } | null,
 ): string {
   if (variant === null) return 'Unknown item';
 
-  const attributes = [variant.size, variant.color].filter(
-    (part): part is string => part !== undefined && part !== '',
-  );
-  const suffix = attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`;
+  const attributes = formatVariantLabel(variant);
+  const suffix = attributes === '' ? '' : ` · ${attributes}`;
   const name = variant.articleName === '' ? variant.sku : variant.articleName;
 
   return `${name}${suffix}`;

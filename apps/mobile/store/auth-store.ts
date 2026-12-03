@@ -10,7 +10,20 @@ export interface AuthState {
   /** Starts 'loading': the app cannot know the answer until storage is read. */
   status: AuthStatus;
   user: AuthUser | null;
+  /**
+   * Whether the SERVER has confirmed this session in the current app run.
+   *
+   * `false` means the app is running on locally stored state that has not been
+   * checked — the offline cold start. Everything renders, nothing is trusted:
+   * the server still authorises every request, so an unverified session that
+   * turns out to be dead simply gets refused and signed out the moment there is
+   * a network. The flag exists so the UI can say so, and so the app knows to
+   * revalidate when connectivity returns.
+   */
+  verified: boolean;
   setSession: (user: AuthUser) => void;
+  /** A session restored from the device and not yet confirmed. See `verified`. */
+  setUnverifiedSession: (user: AuthUser | null) => void;
   clearSession: () => void;
   setStatus: (status: AuthStatus) => void;
 }
@@ -24,8 +37,10 @@ export interface AuthState {
 export const useAuthStore = create<AuthState>()((set) => ({
   status: 'loading',
   user: null,
-  setSession: (user) => set({ status: 'authenticated', user }),
-  clearSession: () => set({ status: 'unauthenticated', user: null }),
+  verified: false,
+  setSession: (user) => set({ status: 'authenticated', user, verified: true }),
+  setUnverifiedSession: (user) => set({ status: 'authenticated', user, verified: false }),
+  clearSession: () => set({ status: 'unauthenticated', user: null, verified: false }),
   setStatus: (status) => set({ status }),
 }));
 
@@ -41,8 +56,14 @@ export function useCurrentUser(): AuthUser | null {
   return useAuthStore((state) => state.user);
 }
 
+/** Whether the server has confirmed this session in this app run. */
+export function useSessionVerified(): boolean {
+  return useAuthStore((state) => state.verified);
+}
+
 export interface AuthStoreActions {
   setSession: (user: AuthUser) => void;
+  setUnverifiedSession: (user: AuthUser | null) => void;
   clearSession: () => void;
   setStatus: (status: AuthStatus) => void;
 }
@@ -54,6 +75,11 @@ export interface AuthStoreActions {
  * on every invocation rather than caching the result.
  */
 export function getAuthStoreActions(): AuthStoreActions {
-  const { setSession, clearSession, setStatus } = useAuthStore.getState();
-  return { setSession, clearSession, setStatus };
+  const { setSession, setUnverifiedSession, clearSession, setStatus } = useAuthStore.getState();
+  return { setSession, setUnverifiedSession, clearSession, setStatus };
+}
+
+/** The verification flag, for non-React callers such as the session bridge. */
+export function isSessionVerified(): boolean {
+  return useAuthStore.getState().verified;
 }

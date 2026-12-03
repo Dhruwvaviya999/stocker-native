@@ -47,6 +47,16 @@ export interface TransactionCapability {
   serverVersion: string;
 }
 
+/**
+ * Work to run once the transaction has actually committed.
+ *
+ * Registered from INSIDE the transaction — where the interesting thing was
+ * observed — and run afterwards, where it can no longer affect the outcome.
+ * Phase 12 has exactly one caller: a stock movement that crosses a reorder
+ * threshold registers the notification it wants raised.
+ */
+export type AfterCommitHook = () => Promise<void>;
+
 export interface TransactionOptions {
   /**
    * Join a transaction the CALLER already opened, instead of starting one.
@@ -179,6 +189,38 @@ export class TransactionService implements OnApplicationBootstrap {
    * `withTransaction` handles commit retries for UnknownTransactionCommitResult;
    * the loop here covers a conflict surfacing outside that path.
    */
+  /**
+   * After-commit work, keyed by the session it was registered against.
+   *
+   * A Map rather than a field on the session so nothing is monkey-patched onto
+   * a driver object, and a WeakMap-like lifetime is enforced explicitly: the
+   * entry is created by the outermost `run` and deleted in its `finally`, so a
+   * session that ends without committing takes its hooks with it.
+   */
+  private readonly afterCommit = new Map<ClientSession, AfterCommitHook[]>();
+
+  /**
+   * Registers work to run AFTER this transaction commits.
+   *
+   * ===================== THE RULE THIS ENFORCES =====================
+   * Inventory correctness comes first, always. A notification that cannot be
+   * created must never roll back a stock movement, a purchase receipt or a sale
+   * fulfilment — so notification work does not run inside the transaction at
+   * all. It runs here, after the commit, where the worst it can do is not
+   * happen.
+   *
+   * A hook that throws is logged and swallowed for the same reason. The phase
+   * brief is explicit: push delivery and notification creation are best-effort,
+   * and the in-app record is the source of truth for what the user sees.
+   * ==================================================================
+   *
+   * Silently ignored when there is no transaction in progress — a caller that
+   * registers against a session this service does not own has nothing to hook.
+   */
+  onCommitted(session: ClientSession, hook: AfterCommitHook): void {
+    this.afterCommit.get(session)?.push(hook);
+  }
+
   async run<T>(
     work: (session: ClientSession) => Promise<T>,
     options: TransactionOptions = {},
@@ -208,13 +250,21 @@ export class TransactionService implements OnApplicationBootstrap {
     }
 
     const session = await this.connection.startSession();
+    // Created before the work so `onCommitted` has somewhere to put a hook, and
+    // torn down in the `finally` below whatever the outcome.
+    this.afterCommit.set(session, []);
 
     try {
       for (let attempt = 1; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
         try {
           // `withTransaction` returns whatever the callback returns; the cast is
           // needed because its own signature is loosely typed.
-          return (await session.withTransaction(async () => work(session))) as T;
+          const result = (await session.withTransaction(async () => work(session))) as T;
+
+          // COMMITTED. Only now, and only outside the transaction.
+          await this.drainAfterCommit(session);
+
+          return result;
         } catch (error: unknown) {
           const transient =
             hasErrorLabel(error, TRANSIENT_LABEL) || hasErrorLabel(error, UNKNOWN_COMMIT_LABEL);
@@ -239,7 +289,40 @@ export class TransactionService implements OnApplicationBootstrap {
         HttpStatus.CONFLICT,
       );
     } finally {
+      // An aborted or failed transaction discards its hooks unrun, which is the
+      // correct outcome: nothing committed, so there is nothing to announce.
+      this.afterCommit.delete(session);
       await session.endSession();
+    }
+  }
+
+  /**
+   * Runs the registered hooks, one at a time, swallowing failures.
+   *
+   * SEQUENTIAL rather than `Promise.all`: the hooks are notification writes for
+   * a handful of positions, and running them in order keeps the load on the
+   * database predictable under a large multi-line receipt. Bounded by the
+   * number of lines in one transaction, which the DTOs already cap.
+   *
+   * The list is cleared before draining so a hook that somehow registers
+   * another cannot loop.
+   */
+  private async drainAfterCommit(session: ClientSession): Promise<void> {
+    const hooks = this.afterCommit.get(session) ?? [];
+    if (hooks.length === 0) return;
+    this.afterCommit.set(session, []);
+
+    for (const hook of hooks) {
+      try {
+        await hook();
+      } catch (error: unknown) {
+        // Deliberately swallowed. The transaction has committed; the stock is
+        // correct; a failed notification must not turn that into an error the
+        // caller sees. Logged without any payload — see docs/notifications.md.
+        this.logger.error(
+          `after-commit hook failed: ${error instanceof Error ? error.message : 'unknown error'}`,
+        );
+      }
     }
   }
 

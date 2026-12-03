@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
-import { Card, Text, type IoniconName } from '@/components/ui';
+import { Card, type IoniconName, Pressable, Text } from '@/components/ui';
 
 import { getReportErrorMessage } from './reports-errors';
 
@@ -22,7 +22,6 @@ export interface ReportSectionProps {
   isEmpty?: boolean;
   emptyIcon?: IoniconName;
   emptyTitle?: string;
-  emptyDescription?: string;
 
   children: ReactNode;
 }
@@ -53,7 +52,6 @@ export function ReportSection({
   isEmpty = false,
   emptyIcon,
   emptyTitle,
-  emptyDescription,
   children,
 }: ReportSectionProps) {
   return (
@@ -102,7 +100,6 @@ export function ReportSection({
           <EmptyState
             {...(emptyIcon === undefined ? {} : { icon: emptyIcon })}
             title={emptyTitle ?? 'Nothing to show yet'}
-            {...(emptyDescription === undefined ? {} : { description: emptyDescription })}
           />
         </Card>
       ) : (

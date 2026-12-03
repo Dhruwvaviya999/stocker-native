@@ -8,7 +8,7 @@ import { useThemeColors } from '@/lib/theme';
 import type { IoniconName } from './button';
 import { Text, type TextTone, type TextVariant } from './text';
 
-export type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'destructive';
+export type BadgeTone = 'neutral' | 'primary' | 'info' | 'success' | 'warning' | 'destructive';
 export type BadgeSize = 'sm' | 'md';
 
 type ToneSpec = { container: string; text: TextTone; ink: ColorToken };
@@ -16,6 +16,7 @@ type ToneSpec = { container: string; text: TextTone; ink: ColorToken };
 const TONE: Record<BadgeTone, ToneSpec> = {
   neutral: { container: 'bg-surface-secondary', text: 'muted', ink: 'muted' },
   primary: { container: 'bg-primary-subtle', text: 'primary', ink: 'primary' },
+  info: { container: 'bg-info-subtle', text: 'info', ink: 'info' },
   success: { container: 'bg-success-subtle', text: 'success', ink: 'success' },
   warning: { container: 'bg-warning-subtle', text: 'warning', ink: 'warning' },
   destructive: { container: 'bg-destructive-subtle', text: 'destructive', ink: 'destructive' },

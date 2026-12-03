@@ -14,7 +14,8 @@ import type { Permission } from './permissions';
 export interface CompanyContext {
   /** The company's ObjectId as a string. THE value every tenant-scoped query filters on. */
   id: string;
-  slug: string;
+  /** Display only, e.g. "STEP". Never filter on it. */
+  code: string;
   name: string;
   /**
    * The caller's active membership in this company.

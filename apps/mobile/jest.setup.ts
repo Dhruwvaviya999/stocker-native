@@ -8,6 +8,46 @@
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 
+import { configure as configureTestingLibrary } from '@testing-library/react-native';
+// The gesture handler's native module, for the root view the sheet renders in.
+import 'react-native-gesture-handler/jestSetup';
+
+/**
+ * How long `findBy*` and `waitFor` are allowed to wait.
+ *
+ * ============ WHY THE DEFAULT IS NOT ENOUGH ============
+ * The library's default is one second, which is generous for a query that
+ * resolves immediately and marginal for a screen suite sharing a machine with
+ * two other Jest workers, a MongoDB replica set and whatever else is running.
+ *
+ * When it is exceeded the failure names a perfectly correct assertion and
+ * points at code with nothing wrong with it — and it lands on a different suite
+ * each run. That is the worst kind of failing test, because it teaches people
+ * to re-run rather than to read.
+ *
+ * Five seconds does not hide a real hang: a query that never resolves still
+ * fails, five seconds later, with the same message. It only stops a slow
+ * machine being reported as a broken app.
+ * ======================================================
+ */
+configureTestingLibrary({ asyncUtilTimeout: 5000 });
+
+/**
+ * The reliability singletons are required LAZILY, inside `beforeEach`.
+ *
+ * Importing them at the top of this file would load `lib/network/monitor` — and
+ * everything it imports — before any spec's `jest.mock` factories have been
+ * registered, so a spec that mocks the `/health` probe would find the monitor
+ * already holding the real one. Requiring them after the spec module has been
+ * evaluated puts the mock registry in charge, which is the whole point of it.
+ */
+function resetReliabilitySingletons(): void {
+  const appState = require('@/lib/app-state') as typeof import('@/lib/app-state');
+  const monitor = require('@/lib/network/monitor') as typeof import('@/lib/network/monitor');
+  monitor.resetNetworkMonitorForTests();
+  appState.resetAppStateForTests();
+}
+
 /**
  * expo-secure-store is a native keychain module with no JS implementation under
  * Jest. This in-memory stand-in has the same contract, which lets the token
@@ -19,6 +59,8 @@
  */
 // eslint-disable-next-line no-var
 var mockSecureStoreValues: Map<string, string>;
+
+import { AccessibilityInfo } from 'react-native';
 
 jest.mock('expo-secure-store', () => {
   mockSecureStoreValues = new Map<string, string>();
@@ -36,7 +78,36 @@ jest.mock('expo-secure-store', () => {
 });
 
 /** Fixed insets, so `Screen` can lay out without a native safe-area provider. */
-jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);
+jest.mock(
+  'react-native-safe-area-context',
+  () => require('react-native-safe-area-context/jest/mock').default,
+);
+
+/**
+ * The bottom sheet's gestures and springs are native. Its own mock renders the
+ * sheet's content in place; ours draws a modal sheet beside the app, as the
+ * real one is through its portal, and reports a close once it happens.
+ *
+ * @see bottom-sheet-mock.tsx for why each of those matters.
+ */
+jest.mock('@gorhom/bottom-sheet', () => require('./bottom-sheet-mock'));
+
+/*
+ * ============ REDUCE MOTION IS ON IN TESTS ============
+ * A Jest environment has no motion, so reporting it as available is a fiction
+ * with a cost: `Skeleton` starts an `Animated.loop`, the JS driver schedules
+ * frames forever while it is mounted, and React Testing Library's `act` never
+ * settles — so any `findBy*` that overlaps a loading skeleton times out rather
+ * than failing on what it was actually asserting. Four suites hit exactly that
+ * the moment the lists grew skeletons.
+ *
+ * Reporting it as ENABLED is both truthful here and the better default: every
+ * screen test then renders the reduced-motion path, which is the one that has
+ * to work for the people who turn the setting on. The animated path is covered
+ * deliberately in `components/feedback/skeleton.spec.tsx`, which overrides this.
+ * ======================================================
+ */
+jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
 
 /**
  * The camera.
@@ -52,7 +123,60 @@ jest.mock('react-native-safe-area-context', () => require('react-native-safe-are
  */
 jest.mock('expo-camera', () => require('./camera-mock'));
 
+/**
+ * Connectivity.
+ *
+ * Same reasoning as the camera: a native module with no JS under Jest, replaced
+ * by a stand-in that behaves like the real one — it holds a state, it notifies
+ * listeners, and it counts its subscriptions so the leak tests have something
+ * to assert on.
+ */
+jest.mock('expo-network', () => require('./network-mock'));
+
+/**
+ * AsyncStorage ships its own in-memory Jest mock, so the persistence layer runs
+ * for real against something with the same contract.
+ */
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
+/**
+ * The mock is a CommonJS module, so `requireMock` hands back the module object
+ * itself on some resolutions and an ESM-style `{ default }` wrapper on others.
+ * Unwrapping once here keeps every caller from having to know which.
+ */
+interface AsyncStorageLike {
+  clear: () => Promise<void>;
+}
+
+export function resetAsyncStorage(): Promise<void> {
+  const mock = jest.requireMock('@react-native-async-storage/async-storage') as
+    AsyncStorageLike | { default: AsyncStorageLike };
+  const storage = 'clear' in mock ? mock : mock.default;
+  return storage.clear();
+}
+
 export type { MockCameraState, MockScanResult } from './camera-mock';
+export type { MockNetworkState } from './network-mock';
+
+/** The fake network's control surface, reached through the mock's own module. */
+export function getMockNetwork(): typeof import('./network-mock') {
+  return jest.requireMock('expo-network') as typeof import('./network-mock');
+}
+
+/**
+ * Puts the device on, or off, the network — and notifies every listener, as the
+ * OS would.
+ */
+export function setNetworkState(next: import('./network-mock').NetworkState): void {
+  getMockNetwork().__setNetworkState(next);
+}
+
+/** Live `expo-network` subscriptions. Zero is what a clean teardown looks like. */
+export function networkListenerCount(): number {
+  return getMockNetwork().__state.listeners.size;
+}
 
 /** The fake camera's control surface, reached through the mock's own module. */
 export function getMockCamera(): import('./camera-mock').MockCameraState {
@@ -86,6 +210,13 @@ export function resetSecureStore(): void {
 
 beforeEach(() => {
   resetSecureStore();
+
+  // Every suite starts online, with no listeners and an empty cache. A test
+  // that cares about being offline says so; every other test gets a working
+  // network without arranging one.
+  (jest.requireMock('expo-network') as typeof import('./network-mock')).__reset();
+  resetReliabilitySingletons();
+  void resetAsyncStorage();
 
   // The camera starts granted, unblocked and with no history. A test that
   // cares says otherwise before rendering; every other test gets a working

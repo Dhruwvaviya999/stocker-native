@@ -1,3 +1,4 @@
+import type { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import type { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
 import type { MovementType } from '@/modules/inventory/enums/movement-type.enum';
 
@@ -201,6 +202,33 @@ export interface InventorySummaryView {
   zeroStockPositions: number;
   /** Distinct variants with at least one unit somewhere. */
   variantsWithStock: number;
+
+  /* --- Reorder health (Phase 12) ---------------------------------------- */
+
+  /**
+   * Positions whose STORED state is LOW — at or below their reorder point but
+   * not empty. Read from the field the alerting reads, never recomputed, so the
+   * dashboard and the notifications can never tell different stories.
+   */
+  lowStockPositions: number;
+  /**
+   * Positions whose stored state is OUT_OF_STOCK.
+   *
+   * Overlaps `zeroStockPositions` by construction and is kept separate anyway:
+   * that one is a raw count of empty rows, this one is the alerting state, and
+   * a discrepancy between them is a signal worth being able to see rather than
+   * a duplication worth collapsing.
+   */
+  outOfStockPositions: number;
+  /**
+   * How many positions have a reorder point at all.
+   *
+   * Published because `lowStockPositions: 0` is ambiguous without it: it means
+   * "nothing is running out" only if somebody has said what running out means.
+   * With this alongside it, a shop that has configured nothing can be told so
+   * rather than shown a reassuring zero.
+   */
+  reorderPolicyPositions: number;
 }
 
 /** One movement type's contribution over a period. */
@@ -238,8 +266,10 @@ export interface MovementSummaryView {
   unitsReceived: number;
   /** Units that left on sales. */
   unitsIssued: number;
-  /** Units that came back from customers. */
+  /** Units that came back from customers (SALES_RETURN). */
   unitsReturned: number;
+  /** Units sent back to suppliers (PURCHASE_RETURN). */
+  unitsReturnedToSupplier: number;
   /** Units moved between locations, counted ONCE — the outbound leg only. */
   unitsTransferred: number;
   /** Signed net of every adjustment: positive found, negative written off. */
@@ -250,7 +280,10 @@ export interface MovementTrendPointView {
   bucketStart: string;
   received: number;
   issued: number;
+  /** Customer returns (SALES_RETURN). */
   returned: number;
+  /** Returns to suppliers (PURCHASE_RETURN). */
+  returnedToSupplier: number;
   /** Signed. */
   adjusted: number;
 }
@@ -270,6 +303,8 @@ export interface StockedVariantView {
   sku: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL; a legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   units: number;
   byLocation: { location: InventoryLocation; units: number }[];
 }
@@ -293,6 +328,8 @@ export interface TopProductRowView {
   sku?: string;
   size?: string;
   color?: string;
+  /** Present on variant rows only, like `sku`. */
+  sizeType?: SizeType;
   /** GROSS units on fulfilled sales in the period. What the ranking is ordered by. */
   unitsSold: number;
   /** GROSS line value on those sales. */

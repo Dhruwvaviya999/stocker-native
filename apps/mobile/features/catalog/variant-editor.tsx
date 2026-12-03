@@ -1,26 +1,26 @@
 import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
-import { ScrollView, View } from 'react-native';
+import { Controller, useForm } from 'react-hook-form';
+import { View } from 'react-native';
 
 import { FormField } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
 import { Button, Text } from '@/components/ui';
 import { zodResolver } from '@/lib/validation';
 
-import { inputToPaise, paiseToInput } from './money';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import { EMPTY_VARIANT_FORM, variantFormSchema, type VariantFormValues } from './schemas';
 import type { ProductVariant } from './types';
-
-const SHEET_MAX_HEIGHT = 460;
+import { SizeTypeChips } from './size-type-chips';
+import { DEFAULT_SIZE_TYPE, type SizeType } from './variant-label';
 
 /** What a saved variant looks like once prices are back in paise. */
 export interface VariantDraft {
   /** Absent for a variant that has not been saved yet. */
   id?: string;
-  sku?: string;
   barcode?: string;
   size?: string;
   color?: string;
+  sizeType?: SizeType;
   sellingPriceOverridePaise?: number;
   purchasePriceOverridePaise?: number;
 }
@@ -47,10 +47,10 @@ function toFormValues(variant: ProductVariant | VariantDraft | null): VariantFor
   }
 
   return {
-    sku: variant.sku ?? '',
     barcode: variant.barcode ?? '',
     size: variant.size ?? '',
     color: variant.color ?? '',
+    sizeType: variant.sizeType ?? DEFAULT_SIZE_TYPE,
     sellingPrice:
       variant.sellingPriceOverridePaise === undefined
         ? ''
@@ -103,10 +103,13 @@ export function VariantEditor({
     if (variant !== null && 'id' in variant && variant.id !== undefined) {
       draft.id = variant.id;
     }
-    if (values.sku !== '') draft.sku = values.sku;
+    // No SKU: the server generates it on create and keeps it on edit.
     if (values.barcode !== '') draft.barcode = values.barcode;
-    if (values.size !== '') draft.size = values.size;
-    if (values.color !== '') draft.color = values.color;
+    // Required by the schema, so always present — and always sent, which is what
+    // completes a legacy variant that was saved without them.
+    draft.size = values.size;
+    draft.color = values.color;
+    draft.sizeType = values.sizeType;
 
     // `?? undefined` so a blank field stays absent rather than becoming 0 —
     // absent means "inherit", zero would mean "free".
@@ -126,127 +129,135 @@ export function VariantEditor({
       onClose={onClose}
       title={isEditing ? 'Edit variant' : 'Add variant'}
     >
-      <ScrollView style={{ maxHeight: SHEET_MAX_HEIGHT }} keyboardShouldPersistTaps="handled">
-        <View className="gap-4 pb-2">
-          {errorMessage === null ? null : (
-            <View
-              accessible
-              accessibilityRole="alert"
-              accessibilityLiveRegion="polite"
-              className="rounded-lg bg-destructive-subtle px-4 py-3"
-            >
-              <Text variant="bodySm" tone="destructive">
-                {errorMessage}
+      <View className="gap-4 pb-2">
+        {errorMessage === null ? null : (
+          <View
+            accessible
+            accessibilityRole="alert"
+            accessibilityLiveRegion="polite"
+            className="rounded-md bg-destructive-subtle px-4 py-3"
+          >
+            <Text variant="bodySm" tone="destructive">
+              {errorMessage}
+            </Text>
+          </View>
+        )}
+
+        <View className="flex-row gap-3">
+          <View className="flex-1">
+            <FormField
+              control={control}
+              name="size"
+              label="Size"
+              required
+              placeholder="9"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
+          <View className="flex-1">
+            <FormField
+              control={control}
+              name="color"
+              label="Colour"
+              required
+              placeholder="Black"
+              autoCapitalize="words"
+              autoCorrect={false}
+              returnKeyType="next"
+            />
+          </View>
+        </View>
+
+        <Controller
+          control={control}
+          name="sizeType"
+          render={({ field }) => (
+            <View className="gap-2">
+              <Text variant="label" weight="medium">
+                Size type
               </Text>
-            </View>
-          )}
-
-          <View className="flex-row gap-3">
-            <View className="flex-1">
-              <FormField
-                control={control}
-                name="size"
-                label="Size"
-                placeholder="9"
-                autoCapitalize="characters"
-                autoCorrect={false}
-                returnKeyType="next"
-              />
-            </View>
-            <View className="flex-1">
-              <FormField
-                control={control}
-                name="color"
-                label="Colour"
-                placeholder="Black"
-                autoCapitalize="words"
-                autoCorrect={false}
-                returnKeyType="next"
-              />
-            </View>
-          </View>
-
-          <FormField
-            control={control}
-            name="sku"
-            label="SKU"
-            hint="Left blank, one is generated from the article number."
-            placeholder="AIR-1024-9-BLACK"
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
-
-          <FormField
-            control={control}
-            name="barcode"
-            label="Barcode"
-            hint="Optional. 6 to 64 digits."
-            placeholder="8901234567890"
-            keyboardType="number-pad"
-            autoCorrect={false}
-            returnKeyType="next"
-          />
-
-          <Text variant="label" tone="muted" weight="semibold" className="uppercase">
-            Price overrides
-          </Text>
-          <Text variant="caption" tone="subtle" className="-mt-2">
-            Leave blank to use the product&apos;s prices.
-          </Text>
-
-          <View className="flex-row gap-3">
-            <View className="flex-1">
-              <FormField
-                control={control}
-                name="purchasePrice"
-                label="Purchase"
-                placeholder="—"
-                keyboardType="decimal-pad"
-                returnKeyType="next"
-              />
-            </View>
-            <View className="flex-1">
-              <FormField
-                control={control}
-                name="sellingPrice"
-                label="Selling"
-                placeholder="—"
-                keyboardType="decimal-pad"
-                returnKeyType="done"
-              />
-            </View>
-          </View>
-
-          <View className="flex-row gap-3 pt-1">
-            <View className="flex-1">
-              <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
-            </View>
-            <View className="flex-1">
-              <Button
-                label={isEditing ? 'Save' : 'Add'}
-                fullWidth
-                loading={saving}
-                onPress={() => {
-                  void submit();
+              <SizeTypeChips
+                value={field.value}
+                onChange={(next) => {
+                  if (next !== null) field.onChange(next);
                 }}
               />
             </View>
-          </View>
-
-          {onDeactivate === undefined ? null : (
-            <Button
-              label="Deactivate variant"
-              variant="destructive"
-              fullWidth
-              leftIcon="archive-outline"
-              loading={deactivating}
-              onPress={onDeactivate}
-              accessibilityHint="Retires this variation. It stays on record and can be restored."
-            />
           )}
+        />
+
+        <FormField
+          control={control}
+          name="barcode"
+          label="Barcode"
+          placeholder="8901234567890"
+          keyboardType="number-pad"
+          autoCorrect={false}
+          returnKeyType="next"
+        />
+
+        <Text variant="label" tone="muted" weight="semibold" className="uppercase">
+          Price overrides
+        </Text>
+        <Text variant="caption" tone="subtle" className="-mt-2">
+          Blank uses the product&apos;s price.
+        </Text>
+
+        <View className="flex-row gap-3">
+          <View className="flex-1">
+            <FormField
+              control={control}
+              name="purchasePrice"
+              label="Purchase"
+              prefix="₹"
+              placeholder="—"
+              keyboardType="decimal-pad"
+              returnKeyType="next"
+            />
+          </View>
+          <View className="flex-1">
+            <FormField
+              control={control}
+              name="sellingPrice"
+              label="Selling"
+              prefix="₹"
+              placeholder="—"
+              keyboardType="decimal-pad"
+              returnKeyType="done"
+            />
+          </View>
         </View>
-      </ScrollView>
+
+        <View className="flex-row gap-3 pt-1">
+          <View className="flex-1">
+            <Button label="Cancel" variant="ghost" fullWidth onPress={onClose} />
+          </View>
+          <View className="flex-1">
+            <Button
+              label={isEditing ? 'Save' : 'Add'}
+              fullWidth
+              loading={saving}
+              onPress={() => {
+                void submit();
+              }}
+            />
+          </View>
+        </View>
+
+        {onDeactivate === undefined ? null : (
+          <Button
+            label="Deactivate variant"
+            variant="destructive"
+            fullWidth
+            leftIcon="archive-outline"
+            loading={deactivating}
+            onPress={onDeactivate}
+            accessibilityHint="Retires this variation. It stays on record and can be restored."
+          />
+        )}
+      </View>
     </BottomSheet>
   );
 }

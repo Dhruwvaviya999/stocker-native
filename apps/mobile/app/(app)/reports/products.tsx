@@ -1,9 +1,10 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, RefreshControl, View } from 'react-native';
+import { RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
-import { Card, Text } from '@/components/ui';
+import { Card, SegmentedButtons, Text } from '@/components/ui';
 import {
   defaultRange,
   formatCompactPaise,
@@ -18,9 +19,10 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
-import { cn } from '@/lib/cn';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const RANKING_LIMIT = 10;
 
@@ -62,24 +64,35 @@ export default function ProductReportScreen() {
 
   const refreshing = summary.isRefetching || ranking.isRefetching;
 
-  const refresh = useCallback(() => {
-    void Promise.all([summary.refetch(), ranking.refetch()]);
+  const refetchAll = useCallback(async () => {
+    await Promise.all([summary.refetch(), ranking.refetch()]);
   }, [summary, ranking]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: summary.dataUpdatedAt,
+    hasData: summary.data !== undefined,
+  });
 
   const rows = useMemo<RankingRow[]>(() => {
     if (ranking.data === undefined) return [];
 
     return ranking.data.rows.map((row) => {
-      const attributes = [row.size, row.color].filter(
-        (part): part is string => part !== undefined && part !== '',
-      );
+      const attributes = formatVariantLabel(row);
 
       return {
         id: row.variantId ?? row.productId ?? row.articleNo,
         title:
           row.articleName === ''
             ? (row.sku ?? row.articleNo)
-            : `${row.articleName}${attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`}`,
+            : `${row.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
         subtitle: row.sku ?? row.articleNo,
         primary: `${formatCount(row.unitsSold)} sold`,
         secondary: formatCompactPaise(row.salesSubtotalPaise),
@@ -104,8 +117,8 @@ export default function ProductReportScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -115,6 +128,14 @@ export default function ProductReportScreen() {
       <View className="px-gutter">
         <Header title="Product report" onBack={goBack} />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={setRange} />
@@ -164,16 +185,6 @@ export default function ProductReportScreen() {
                   {formatCount(kpi.newProducts)}
                 </Text>
               </Card>
-
-              {/*
-                Zero stock is the reliable current-state fact. A low-stock alert
-                would need a reorder threshold per variant, and none is modelled
-                — inventing one would be a number nobody agreed to.
-              */}
-              <Text variant="caption" tone="subtle">
-                Products without stock are counted exactly. Low-stock warnings need a reorder
-                level per variant, which is not yet part of the catalog.
-              </Text>
             </>
           )}
         </ReportSection>
@@ -189,34 +200,18 @@ export default function ProductReportScreen() {
             isEmpty={rows.length === 0}
             emptyIcon="cube-outline"
             emptyTitle="Nothing sold in this period"
-            emptyDescription="Fulfil a sale to see what is moving."
             action={
-              <View className="flex-row overflow-hidden rounded-full border border-border">
-                {(['product', 'variant'] as const).map((option) => {
-                  const selected = groupBy === option;
-                  return (
-                    <Pressable
-                      key={option}
-                      onPress={() => setGroupBy(option)}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      accessibilityLabel={option === 'product' ? 'By article' : 'By variant'}
-                      className={cn(
-                        'min-h-touch-min justify-center px-3 py-1.5',
-                        selected ? 'bg-primary-subtle' : 'active:bg-surface-secondary',
-                      )}
-                    >
-                      <Text
-                        variant="caption"
-                        weight={selected ? 'semibold' : 'medium'}
-                        tone={selected ? 'primary' : 'muted'}
-                      >
-                        {option === 'product' ? 'Article' : 'Variant'}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+              <SegmentedButtons
+                width="hug"
+                size="sm"
+                options={(['product', 'variant'] as const).map((option) => ({
+                  value: option,
+                  label: option === 'product' ? 'Article' : 'Variant',
+                  accessibilityLabel: option === 'product' ? 'By article' : 'By variant',
+                }))}
+                value={groupBy}
+                onChange={setGroupBy}
+              />
             }
           >
             <RankingList rows={rows} />

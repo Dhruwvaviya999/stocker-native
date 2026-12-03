@@ -1,8 +1,8 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
@@ -15,7 +15,12 @@ export interface HeaderProps {
   className?: string;
 }
 
-/** In-screen header — expo-router's native header is disabled app-wide. */
+/**
+ * In-screen header — expo-router's native header is disabled app-wide.
+ *
+ * A heading, with an optional short subtitle such as a count. No explanatory
+ * sentence under it — the heading says it.
+ */
 export function Header({ title, subtitle, onBack, right, large = false, className }: HeaderProps) {
   const colors = useThemeColors();
 
@@ -23,8 +28,9 @@ export function Header({ title, subtitle, onBack, right, large = false, classNam
     <View
       className={cn(
         'min-h-touch-min flex-row items-center gap-3',
-        // Large headers float on the page; compact ones need a separating hairline.
-        large ? 'pb-4 pt-2' : 'border-b border-border py-3',
+        // M3 top app bar: no divider. Spacing, not a hairline, separates it
+        // from what follows, so a search bar below never touches a line.
+        large ? 'pb-4 pt-2' : 'py-3',
         className,
       )}
     >

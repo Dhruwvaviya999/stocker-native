@@ -6,7 +6,7 @@
  * on a receipt rather than a visual glitch.
  */
 
-import { formatPaise, inputToPaise, paiseToInput } from './money';
+import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import { productFormSchema, taxonomySchema, variantFormSchema } from './schemas';
 import { countActiveFilters, EMPTY_PRODUCT_FILTERS } from './types';
 
@@ -98,6 +98,7 @@ describe('productFormSchema', () => {
     categoryId: 'cat-1',
     brandId: 'brand-1',
     unit: 'PAIR' as const,
+    images: [],
     purchasePrice: '3000',
     sellingPrice: '4999',
   };
@@ -110,6 +111,15 @@ describe('productFormSchema', () => {
 
   it('accepts a well-formed product', () => {
     expect(productFormSchema.safeParse(VALID).success).toBe(true);
+  });
+
+  it('accepts up to 8 photos and refuses a ninth', () => {
+    const photo = (n: number) => ({ url: `https://img.test/${String(n)}.jpg` });
+    const eight = Array.from({ length: 8 }, (_, n) => photo(n));
+    expect(productFormSchema.safeParse({ ...VALID, images: eight }).success).toBe(true);
+    expect(productFormSchema.safeParse({ ...VALID, images: [...eight, photo(9)] }).success).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -157,10 +167,21 @@ describe('productFormSchema', () => {
 });
 
 describe('variantFormSchema', () => {
-  const EMPTY = { sku: '', barcode: '', size: '', color: '', sellingPrice: '', purchasePrice: '' };
+  const EMPTY = {
+    barcode: '',
+    size: '9',
+    color: 'Black',
+    sizeType: 'BIG' as const,
+    sellingPrice: '',
+    purchasePrice: '',
+  };
 
-  it('accepts a completely empty variant — every field is optional', () => {
+  it('accepts a variant with only size, colour and size type — the rest is optional', () => {
     expect(variantFormSchema.safeParse(EMPTY).success).toBe(true);
+  });
+
+  it('refuses a variant without size or colour', () => {
+    expect(variantFormSchema.safeParse({ ...EMPTY, size: '', color: '' }).success).toBe(false);
   });
 
   it.each([
@@ -172,10 +193,6 @@ describe('variantFormSchema', () => {
 
   it('accepts a 13-digit barcode', () => {
     expect(variantFormSchema.safeParse({ ...EMPTY, barcode: '8901234567890' }).success).toBe(true);
-  });
-
-  it('rejects an SKU with a space', () => {
-    expect(variantFormSchema.safeParse({ ...EMPTY, sku: 'AIR 8' }).success).toBe(false);
   });
 
   it('accepts a blank price override, meaning inherit', () => {

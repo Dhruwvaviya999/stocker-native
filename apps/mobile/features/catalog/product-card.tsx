@@ -1,12 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { memo } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, View } from 'react-native';
 
-import { Badge, Text } from '@/components/ui';
+import { Badge, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 
-import { formatPaise } from './money';
+import { formatPaise } from '@/lib/format';
 import type { ProductListItem } from './types';
 
 /**
@@ -58,7 +58,7 @@ function ProductCardComponent({ product, onPress }: ProductCardProps) {
       ) : (
         <View
           style={{ width: THUMBNAIL_SIZE, height: THUMBNAIL_SIZE }}
-          className="items-center justify-center rounded-lg bg-surface-secondary"
+          className="items-center justify-center rounded-sm bg-surface-secondary"
         >
           <Ionicons name="cube-outline" size={PLACEHOLDER_ICON_SIZE} color={colors.subtle} />
         </View>

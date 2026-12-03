@@ -1,10 +1,14 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import type { ProductVariantDocument } from '@/modules/catalog/schemas/product-variant.schema';
 import type { ProductDocument } from '@/modules/catalog/schemas/product.schema';
 
 import type { InventoryLocation } from '../enums/inventory-location.enum';
+import type { StockState } from '../enums/stock-state.enum';
+import { suggestedReplenishment } from '../stock-state';
 import type { MovementReferenceType, MovementType } from '../enums/movement-type.enum';
 import type { InventoryMovementDocument } from '../schemas/inventory-movement.schema';
 import type { InventoryDocument } from '../schemas/inventory.schema';
+import type { StockTransferDocument } from '../schemas/stock-transfer.schema';
 
 /**
  * Outbound shapes for the inventory engine.
@@ -25,6 +29,8 @@ export interface InventoryProductView {
   barcode?: string;
   size?: string;
   color?: string;
+  /** BIG or SMALL. A legacy variant without one reads as BIG. */
+  sizeType: SizeType;
   /** First product image, for the list row. Absent when the product has none. */
   imageUrl?: string;
 }
@@ -35,6 +41,31 @@ export interface InventoryView {
   quantity: number;
   product: InventoryProductView | null;
   updatedAt: string;
+
+  /* --- Reorder policy and derived state (Phase 12) ---------------------- */
+
+  /**
+   * The stored state, NOT recomputed here.
+   *
+   * The screen must show what the database decided, because that is the value
+   * the alerting was based on. A client-side `quantity <= reorderPoint` would
+   * be a second implementation of the rule, free to disagree with the one that
+   * chose whether to notify.
+   */
+  stockState: StockState;
+  /** null when no threshold is set — see `ReorderSettingsDto`. */
+  reorderPoint: number | null;
+  reorderTarget: number | null;
+  /** false mutes alerts for this position; the state is still calculated. */
+  isReorderEnabled: boolean;
+  /**
+   * `reorderTarget - quantity`, floored at zero, or null with no target.
+   *
+   * A SUGGESTION and nothing more. Nothing in the system acts on it — section
+   * 117 forbids creating a purchase order automatically — it exists so a person
+   * raising one does not have to do the subtraction.
+   */
+  suggestedReplenishment: number | null;
 }
 
 export interface MovementActorView {
@@ -88,6 +119,40 @@ export interface StockMutationResult {
   replayed: boolean;
 }
 
+/**
+ * A stock transfer's record: `GET /inventory/transfers` and `.../transfers/:id`.
+ * Its two ledger legs carry `referenceType: TRANSFER` and this `id`.
+ */
+export interface StockTransferLineView {
+  quantity: number;
+  product: InventoryProductView | null;
+}
+
+export interface StockTransferView {
+  id: string;
+  /** `TR-2026-000012`. */
+  transferNumber: string;
+  fromLocation: InventoryLocation;
+  toLocation: InventoryLocation;
+  /** In the order they were sent. At least one. */
+  lines: StockTransferLineView[];
+  /** Sum of the lines' quantities. */
+  totalQuantity: number;
+  reason?: string;
+  transferredBy: MovementActorView | null;
+  /** ISO-8601, UTC, assigned by the server. */
+  createdAt: string;
+}
+
+/**
+ * `POST /inventory/transfers` and `.../transfers/batch`: the usual mutation
+ * result plus the transfer's record. Positions are per line, source first.
+ */
+export interface StockTransferResult extends StockMutationResult {
+  /** Null only when replaying a transfer made before transfer records existed. */
+  transfer: StockTransferView | null;
+}
+
 /** One position plus its recent history — what the detail screen renders. */
 export interface InventoryDetailView {
   inventory: InventoryView;
@@ -113,6 +178,7 @@ export function toInventoryProductView(
     articleName: product?.articleName ?? '',
     variantId: variant._id.toString(),
     sku: variant.sku,
+    sizeType: variant.sizeType ?? SizeType.BIG,
   };
 
   if (variant.barcode !== undefined) view.barcode = variant.barcode;
@@ -135,6 +201,11 @@ export function toInventoryView(
     quantity: inventory.quantity,
     product: toInventoryProductView(product),
     updatedAt: inventory.updatedAt.toISOString(),
+    stockState: inventory.stockState,
+    reorderPoint: inventory.reorderPoint,
+    reorderTarget: inventory.reorderTarget,
+    isReorderEnabled: inventory.isReorderEnabled,
+    suggestedReplenishment: suggestedReplenishment(inventory.quantity, inventory.reorderTarget),
   };
 }
 
@@ -164,11 +235,37 @@ export function toMovementView(
   if (movement.counterpartLocation !== undefined) {
     view.counterpartLocation = movement.counterpartLocation;
   }
-  if (movement.reason !== undefined) view.reason = movement.reason;
+  // `!= null`, not `!== undefined`: a document written before the request
+  // boundary turned `reason: null` into "no reason" may hold a stored null,
+  // and `reason` is a string or absent on the wire, never null.
+  if (movement.reason != null) view.reason = movement.reason;
   if (movement.referenceType !== undefined) view.referenceType = movement.referenceType;
   if (movement.referenceId !== undefined) {
     view.referenceId = movement.referenceId.toString();
   }
 
+  return view;
+}
+
+export function toTransferView(
+  transfer: StockTransferDocument,
+  catalog: ReadonlyMap<string, VariantWithProduct>,
+  actor: ActorFields | undefined,
+): StockTransferView {
+  const view: StockTransferView = {
+    id: transfer._id.toString(),
+    transferNumber: transfer.transferNumber,
+    fromLocation: transfer.fromLocation,
+    toLocation: transfer.toLocation,
+    lines: transfer.lines.map((line) => ({
+      quantity: line.quantity,
+      product: toInventoryProductView(catalog.get(line.variant.toString())),
+    })),
+    totalQuantity: transfer.totalQuantity,
+    transferredBy: actor === undefined ? null : { id: actor.id, name: actor.name },
+    createdAt: transfer.createdAt.toISOString(),
+  };
+  // `!= null` for the same reason as `toMovementView`: a stored null is "no reason".
+  if (transfer.reason != null) view.reason = transfer.reason;
   return view;
 }

@@ -28,7 +28,7 @@ export enum PurchaseOrderStatus {
    * record of what was agreed, and editing what was agreed after agreeing it is
    * an amendment, which Phase 6 deliberately does not implement.
    */
-  ORDERED = 'ORDERED',
+  PENDING = 'PENDING',
 
   /**
    * Some goods have arrived, some have not.
@@ -36,7 +36,7 @@ export enum PurchaseOrderStatus {
    * DERIVED, never set directly: it is what the server computes when at least
    * one unit has been received and at least one is still outstanding.
    */
-  PARTIALLY_RECEIVED = 'PARTIALLY_RECEIVED',
+  PARTIAL = 'PARTIAL',
 
   /**
    * Every ordered unit has arrived. Terminal.
@@ -50,7 +50,7 @@ export enum PurchaseOrderStatus {
   /**
    * Abandoned before completion. Terminal.
    *
-   * Reachable from DRAFT (nothing was ever committed) and from ORDERED (placed,
+   * Reachable from DRAFT (nothing was ever committed) and from PENDING (placed,
    * then called off before anything arrived). NOT reachable once goods have
    * arrived: cancelling a delivery that physically happened would leave stock on
    * the shelf with a cancelled document explaining it.
@@ -60,16 +60,16 @@ export enum PurchaseOrderStatus {
 
 export const PURCHASE_ORDER_STATUSES: readonly PurchaseOrderStatus[] = [
   PurchaseOrderStatus.DRAFT,
-  PurchaseOrderStatus.ORDERED,
-  PurchaseOrderStatus.PARTIALLY_RECEIVED,
+  PurchaseOrderStatus.PENDING,
+  PurchaseOrderStatus.PARTIAL,
   PurchaseOrderStatus.RECEIVED,
   PurchaseOrderStatus.CANCELLED,
 ];
 
 export const PURCHASE_ORDER_STATUS_LABEL: Readonly<Record<PurchaseOrderStatus, string>> = {
   [PurchaseOrderStatus.DRAFT]: 'Draft',
-  [PurchaseOrderStatus.ORDERED]: 'Ordered',
-  [PurchaseOrderStatus.PARTIALLY_RECEIVED]: 'Partially received',
+  [PurchaseOrderStatus.PENDING]: 'Pending',
+  [PurchaseOrderStatus.PARTIAL]: 'Partial',
   [PurchaseOrderStatus.RECEIVED]: 'Received',
   [PurchaseOrderStatus.CANCELLED]: 'Cancelled',
 };
@@ -91,7 +91,7 @@ export const SUBMITTABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
 /**
  * The states from which an order may be CANCELLED.
  *
- * PARTIALLY_RECEIVED is deliberately absent. Some of those goods are physically
+ * PARTIAL is deliberately absent. Some of those goods are physically
  * on a shelf and their stock movements are already in the ledger; marking the
  * order cancelled would say they never came. Cancelling only the OUTSTANDING
  * part is a real and useful workflow — short-closing an order — but it is a
@@ -100,7 +100,7 @@ export const SUBMITTABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
  */
 export const CANCELLABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
   PurchaseOrderStatus.DRAFT,
-  PurchaseOrderStatus.ORDERED,
+  PurchaseOrderStatus.PENDING,
 ]);
 
 /**
@@ -112,8 +112,8 @@ export const CANCELLABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
  * Not CANCELLED: the order was called off.
  */
 export const RECEIVABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
-  PurchaseOrderStatus.ORDERED,
-  PurchaseOrderStatus.PARTIALLY_RECEIVED,
+  PurchaseOrderStatus.PENDING,
+  PurchaseOrderStatus.PARTIAL,
 ]);
 
 /**
@@ -126,6 +126,17 @@ export const RECEIVABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
  * Takes the CURRENT status so terminal states stay terminal: a cancelled order
  * is not resurrected by this function, and it is never called for one.
  */
+/**
+ * The states from which received goods may be RETURNED to the supplier: only
+ * those where goods have actually arrived. A return never changes the status —
+ * the order still records what was ordered and received; returns are tracked
+ * per line in `returnedQuantity`.
+ */
+export const RETURNABLE_STATUSES: ReadonlySet<PurchaseOrderStatus> = new Set([
+  PurchaseOrderStatus.PARTIAL,
+  PurchaseOrderStatus.RECEIVED,
+]);
+
 export function deriveStatus(
   current: PurchaseOrderStatus,
   items: readonly { orderedQuantity: number; receivedQuantity: number }[],
@@ -138,12 +149,12 @@ export function deriveStatus(
   const ordered = items.reduce((sum, item) => sum + item.orderedQuantity, 0);
   const received = items.reduce((sum, item) => sum + item.receivedQuantity, 0);
 
-  if (received <= 0) return PurchaseOrderStatus.ORDERED;
+  if (received <= 0) return PurchaseOrderStatus.PENDING;
 
   // `>=` rather than `===` is defence, not permissiveness: over-receiving is
   // rejected before this is ever reached, so the two are equivalent in practice.
   // If a bug ever did produce an overage, reporting RECEIVED is far better than
-  // silently reporting PARTIALLY_RECEIVED forever on an order nothing more can
+  // silently reporting PARTIAL forever on an order nothing more can
   // arrive against.
-  return received >= ordered ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIALLY_RECEIVED;
+  return received >= ordered ? PurchaseOrderStatus.RECEIVED : PurchaseOrderStatus.PARTIAL;
 }

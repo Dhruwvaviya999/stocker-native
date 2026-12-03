@@ -1,13 +1,19 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import {
+  EmptyState,
+  ErrorState,
+  ListSkeleton,
+  OfflineEmptyState,
+  RefreshNotice,
+  StaleNotice,
+} from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Badge, Button, Text } from '@/components/ui';
+import { Fab, FAB_CLEARANCE } from '@/components/ui';
 import {
   countActiveFilters,
   EMPTY_PRODUCT_FILTERS,
@@ -18,46 +24,13 @@ import {
   type ProductListItem,
 } from '@/features/catalog';
 import { ScanIconButton } from '@/features/scanner';
-import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
+import { useReliableQuery } from '@/lib/query';
+import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
-const TOOLBAR_ICON_SIZE = 18;
-
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
 const CREATE_PRODUCT = 'product:create';
-
-interface ToolbarButtonProps {
-  label: string;
-  icon: keyof typeof Ionicons.glyphMap;
-  badge?: number;
-  onPress: () => void;
-}
-
-function ToolbarButton({ label, icon, badge, onPress }: ToolbarButtonProps) {
-  const colors = useThemeColors();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      className={cn(
-        'h-touch-min flex-row items-center gap-1.5 rounded-md border border-border-strong px-3',
-        'active:bg-surface-secondary',
-      )}
-    >
-      <Ionicons name={icon} size={TOOLBAR_ICON_SIZE} color={colors.foreground} />
-      <Text variant="bodySm" weight="medium">
-        {label}
-      </Text>
-      {badge !== undefined && badge > 0 ? (
-        <Badge label={String(badge)} tone="primary" size="sm" />
-      ) : null}
-    </Pressable>
-  );
-}
 
 /**
  * The product catalog.
@@ -88,17 +61,35 @@ export default function ProductsScreen() {
   const { products, total, query } = useProductList(appliedFilters);
   const activeFilterCount = countActiveFilters(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: products.length > 0,
+  });
+
   // Stable identities, so the memoised rows are not invalidated on every render.
   const openProduct = useCallback(
     (productId: string) => router.push({ pathname: '/products/[id]', params: { id: productId } }),
     [router],
   );
 
+  /*
+   * One cached press handler per row id.
+   *
+   * Every card here is wrapped in `React.memo`, and an inline
+   * `onPress={() => open(item.id)}` defeats it completely — a new function on
+   * every call means the memo comparison fails and all ten visible rows
+   * re-render on every keystroke in the search box. See `usePerItemHandler`.
+   */
+  const pressHandler = usePerItemHandler(openProduct);
+
   const renderItem = useCallback(
     ({ item }: { item: ProductListItem }) => (
-      <ProductCard product={item} onPress={() => openProduct(item.id)} />
+      <ProductCard product={item} onPress={pressHandler(item.id)} />
     ),
-    [openProduct],
+    [pressHandler],
   );
 
   const keyExtractor = useCallback((item: ProductListItem) => item.id, []);
@@ -110,6 +101,8 @@ export default function ProductsScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = activeFilterCount > 0 || debouncedSearch !== '';
+  // Lets the last row scroll clear of the New product button.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -130,61 +123,56 @@ export default function ProductsScreen() {
                 accessibilityLabel="Scan to find a product"
                 onPress={() => router.push({ pathname: '/scan', params: { context: 'lookup' } })}
               />
-              {canCreate ? (
-                <Button
-                  label="New"
-                  size="sm"
-                  leftIcon="add"
-                  onPress={() => router.push('/products/new')}
-                  accessibilityHint="Opens the new product form"
-                />
-              ) : null}
             </>
           }
         />
 
-        <View className="gap-3 pb-3">
+        <View className="pb-3">
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}
             placeholder="Search name, article, SKU or barcode"
+            filter={{
+              onPress: () => setFilterOpen(true),
+              activeCount: activeFilterCount,
+              accessibilityLabel: 'Filter and sort',
+            }}
           />
-
-          <View className="flex-row items-center gap-2">
-            <ToolbarButton
-              label="Filter"
-              icon="options-outline"
-              badge={activeFilterCount}
-              onPress={() => setFilterOpen(true)}
-            />
-            {hasFiltersOrSearch ? (
-              <Pressable
-                onPress={() => {
-                  setFilters(EMPTY_PRODUCT_FILTERS);
-                  setSearchInput('');
-                }}
-                accessibilityRole="button"
-                accessibilityLabel="Clear filters and search"
-                className="h-touch-min justify-center px-2 active:opacity-60"
-              >
-                <Text variant="bodySm" tone="primary" weight="medium">
-                  Clear
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
         </View>
       </View>
 
-      {query.isPending ? <LoadingState label="Loading products" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <ListSkeleton label="Loading products" variant="card" rows={6} />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is NOT an error and NOT an empty catalog. It
+        gets its own state, because "No products" here would be a lie about the
+        business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load products"
           onRetry={() => {
             void query.refetch();
           }}
         />
+      ) : null}
+
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
       ) : null}
 
       {query.isSuccess ? (
@@ -197,20 +185,18 @@ export default function ProductsScreen() {
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
           keyboardShouldPersistTaps="handled"
+          refreshControl={
+            <RefreshControl refreshing={reliability.refreshing} onRefresh={reliability.onRefresh} />
+          }
           contentContainerStyle={
-            products.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            products.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'cube-outline'}
               title={hasFiltersOrSearch ? 'No matching products' : 'No products yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Add your first product to start building the catalog.'
-                    : 'Ask a manager to add products to this catalog.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',
@@ -219,9 +205,7 @@ export default function ProductsScreen() {
                       setSearchInput('');
                     },
                   }
-                : canCreate
-                  ? { actionLabel: 'Add product', onAction: () => router.push('/products/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -240,6 +224,16 @@ export default function ProductsScreen() {
         onClose={() => setFilterOpen(false)}
         onApply={setFilters}
       />
+
+      {canCreate ? (
+        <Fab
+          label="New product"
+          icon="add"
+          aboveTabBar
+          accessibilityHint="Opens the new product form"
+          onPress={() => router.push('/products/new')}
+        />
+      ) : null}
     </View>
   );
 }

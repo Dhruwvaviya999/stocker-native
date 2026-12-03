@@ -12,7 +12,7 @@
  * issue of the goods.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import SalesScreen from '@/app/(app)/(tabs)/sales';
 import CustomerDetailScreen from '@/app/(app)/customers/[id]';
@@ -135,6 +135,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };
@@ -221,7 +222,8 @@ function signedIn(permissions: readonly string[]): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,
@@ -315,6 +317,7 @@ describe('SalesScreen', () => {
     await waitFor(() => {
       expect(api.fetchSales).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'FULFILLED' }),
+        expect.anything(),
       );
     });
   });
@@ -326,12 +329,12 @@ describe('SalesScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Draft'));
     await waitFor(() => {
-      expect(api.fetchSales).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT' }));
+      expect(api.fetchSales).toHaveBeenCalledWith(expect.objectContaining({ status: 'DRAFT' }), expect.anything());
     });
 
     await fireEvent.press(screen.getByLabelText('Draft'));
     await waitFor(() => {
-      expect(api.fetchSales).toHaveBeenLastCalledWith(expect.objectContaining({ status: null }));
+      expect(api.fetchSales).toHaveBeenLastCalledWith(expect.objectContaining({ status: null }), expect.anything());
     });
   });
 
@@ -340,7 +343,17 @@ describe('SalesScreen', () => {
     await renderWithProviders(<SalesScreen />);
     await screen.findByText('SO-2026-000042');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New sale' })).toBeNull();
+  });
+
+  it('offers New sale to someone who may create', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(STAFF);
+    await renderWithProviders(<SalesScreen />);
+    await screen.findByText('SO-2026-000042');
+
+    expect(await screen.findByRole('button', { name: 'New sale' })).toBeTruthy();
   });
 });
 
@@ -357,14 +370,14 @@ describe('SaleDetailScreen', () => {
     signedIn(STAFF);
     await renderWithProviders(<SaleDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText('2 × ₹4,500')).toBeTruthy();
   });
 
   it('offers Fulfil and Cancel on a CONFIRMED sale — and never Edit', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Fulfil sale')).toBeTruthy();
     expect(screen.getByLabelText('Cancel sale')).toBeTruthy();
@@ -372,22 +385,12 @@ describe('SaleDetailScreen', () => {
     expect(screen.queryByLabelText('Confirm sale')).toBeNull();
   });
 
-  it('says that confirming has moved no stock', async () => {
-    // The single most surprising property of Phase 7, so it is stated rather
-    // than discovered at fulfilment.
-    signedIn(MANAGER);
-    await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
-
-    expect(screen.getByText(/No stock has moved yet/)).toBeTruthy();
-  });
-
   it('offers Edit, Confirm and Cancel on a DRAFT — and never Fulfil', async () => {
     signedIn(MANAGER);
     api.fetchSale.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Edit sale')).toBeTruthy();
     expect(screen.getByLabelText('Confirm sale')).toBeTruthy();
@@ -401,11 +404,10 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Cancel sale')).toBeNull();
     expect(screen.getByLabelText('Return sale')).toBeTruthy();
-    expect(screen.getByText(/cannot be cancelled/)).toBeTruthy();
   });
 
   it('offers nothing at all on a terminal sale', async () => {
@@ -413,7 +415,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'RETURNED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     for (const label of ['Edit sale', 'Confirm sale', 'Cancel sale', 'Fulfil sale', 'Return sale']) {
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -425,7 +427,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Return sale')).toBeNull();
   });
@@ -460,7 +462,7 @@ describe('SaleDetailScreen', () => {
     api.confirmSale.mockResolvedValue(detail({ status: 'CONFIRMED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -483,7 +485,7 @@ describe('SaleDetailScreen', () => {
     );
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -519,12 +521,13 @@ describe('NewSaleScreen', () => {
     expect(screen.getByText('3 · NOTES')).toBeTruthy();
   });
 
-  it('defaults to a walk-in, which is a complete sale on its own', async () => {
+  it('defaults to a walk-in', async () => {
     signedIn(STAFF);
 
     await renderWithProviders(<NewSaleScreen />);
 
-    expect(await screen.findByText(/A walk-in sale is complete without a name/)).toBeTruthy();
+    const picker = await screen.findByLabelText('Choose customer');
+    expect(picker).toHaveAccessibilityValue({ text: 'Walk-in customer' });
   });
 
   it('says that saving moves no stock', async () => {
@@ -532,7 +535,7 @@ describe('NewSaleScreen', () => {
 
     await renderWithProviders(<NewSaleScreen />);
 
-    expect(await screen.findByText(/No stock moves until it is fulfilled/)).toBeTruthy();
+    expect(await screen.findByText(/No stock moves until the sale is fulfilled/)).toBeTruthy();
   });
 
   it('offers only active customers, because the server refuses the rest', async () => {
@@ -544,6 +547,7 @@ describe('NewSaleScreen', () => {
     await waitFor(() => {
       expect(api.fetchCustomers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: true }),
+        expect.anything(),
       );
     });
   });
@@ -573,10 +577,10 @@ describe('FulfilScreen', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText(/Quantity for/)).toBeNull();
-    expect(screen.getByText(/There is no partial fulfilment/)).toBeTruthy();
+    expect(screen.getByText('The whole sale leaves one location.')).toBeTruthy();
   });
 
   it('shows what is on the shelf at the chosen location', async () => {
@@ -606,7 +610,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -627,7 +631,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -650,7 +654,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -669,7 +673,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -690,7 +694,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -713,7 +717,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -731,7 +735,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -746,7 +750,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -765,7 +769,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'TIMEOUT' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -791,13 +795,15 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'NETWORK_ERROR' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
 
     await waitFor(() => {
-      expect(screen.getByText('No connection. Check your internet and try again.')).toBeTruthy();
+      // NOT "failed": a request that got no answer may still have been carried
+      // out, and the app is not allowed to guess which.
+      expect(screen.getByText("Couldn't confirm the fulfil sale")).toBeTruthy();
     });
     expect(api.fulfilSale).toHaveBeenCalledTimes(1);
   });
@@ -832,7 +838,7 @@ describe('ReturnScreen', () => {
     );
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));
@@ -853,7 +859,7 @@ describe('ReturnScreen', () => {
     api.returnSale.mockResolvedValue(stockResult({ sale: detail({ status: 'RETURNED' }) }));
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));
@@ -884,7 +890,9 @@ describe('CustomersScreen', () => {
 
     await renderWithProviders(<CustomersScreen />);
 
-    expect(await screen.findByText('Inactive')).toBeTruthy();
+    // Scoped to the ROW: "Inactive" is also a filter chip above the list.
+    const row = await screen.findByLabelText(/Priya Sharma/);
+    expect(within(row).getByText('Inactive')).toBeTruthy();
   });
 
   it('filters by status through the server, not on the client', async () => {
@@ -897,6 +905,7 @@ describe('CustomersScreen', () => {
     await waitFor(() => {
       expect(api.fetchCustomers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: false }),
+        expect.anything(),
       );
     });
   });
@@ -906,7 +915,17 @@ describe('CustomersScreen', () => {
     await renderWithProviders(<CustomersScreen />);
     await screen.findByText('Priya Sharma');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New customer' })).toBeNull();
+  });
+
+  it('offers New customer to someone who may create', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(STAFF);
+    await renderWithProviders(<CustomersScreen />);
+    await screen.findByText('Priya Sharma');
+
+    expect(await screen.findByRole('button', { name: 'New customer' })).toBeTruthy();
   });
 });
 
@@ -929,10 +948,10 @@ describe('CustomerDetailScreen', () => {
     await renderWithProviders(<CustomerDetailScreen />);
     await screen.findByText('+91 98200 12345');
 
-    expect(api.fetchCustomerSales).toHaveBeenCalledWith('cus-1', 1, 20);
+    expect(api.fetchCustomerSales).toHaveBeenCalledWith('cus-1', 1, 20, expect.anything());
   });
 
-  it('says a name alone is enough when nothing else is on file', async () => {
+  it('says when nothing but a name is on file', async () => {
     signedIn(MANAGER);
     api.fetchCustomer.mockResolvedValue(
       customer({ phone: undefined, email: undefined, address: undefined, notes: undefined }),
@@ -940,17 +959,16 @@ describe('CustomerDetailScreen', () => {
 
     await renderWithProviders(<CustomerDetailScreen />);
 
-    expect(await screen.findByText(/That is enough to record a sale/)).toBeTruthy();
+    expect(await screen.findByText('No contact details on file.')).toBeTruthy();
   });
 
-  it('offers deactivation only to an admin, and says nothing is deleted', async () => {
+  it('offers deactivation only to an admin', async () => {
     signedIn(ADMIN);
 
     await renderWithProviders(<CustomerDetailScreen />);
     await screen.findByText('+91 98200 12345');
 
     expect(screen.getByLabelText('Deactivate customer')).toBeTruthy();
-    expect(screen.getByText(/Customers are never deleted/)).toBeTruthy();
   });
 
   it('withholds deactivation from a manager', async () => {
@@ -962,7 +980,7 @@ describe('CustomerDetailScreen', () => {
     expect(screen.queryByLabelText('Deactivate customer')).toBeNull();
   });
 
-  it('deactivates through the delete route', async () => {
+  it('asks before deactivating, and says what survives', async () => {
     signedIn(ADMIN);
     api.deactivateCustomer.mockResolvedValue(customer({ isActive: false }));
 
@@ -971,17 +989,23 @@ describe('CustomerDetailScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Deactivate customer'));
 
+    expect(await screen.findByText('Deactivate this customer?')).toBeTruthy();
+    expect(screen.getByText(/stays on every past sale/)).toBeTruthy();
+    expect(api.deactivateCustomer).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
+
     await waitFor(() => {
       expect(api.deactivateCustomer).toHaveBeenCalledWith('cus-1');
     });
   });
 
-  it('explains that an inactive customer keeps their history', async () => {
+  it('says that an inactive customer takes no new sales', async () => {
     signedIn(ADMIN);
     api.fetchCustomer.mockResolvedValue(customer({ isActive: false }));
 
     await renderWithProviders(<CustomerDetailScreen />);
 
-    expect(await screen.findByText(/Their existing sales are unaffected/)).toBeTruthy();
+    expect(await screen.findByText('No new sales can be recorded.')).toBeTruthy();
   });
 });

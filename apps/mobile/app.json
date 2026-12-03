@@ -2,12 +2,18 @@
   "expo": {
     "name": "Stocker",
     "slug": "stocker",
-    "version": "0.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "stocker",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/d071b425-faa7-492e-8954-40afa1fd5205"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.stocker.app"
@@ -15,12 +21,18 @@
     "android": {
       "package": "com.stocker.app",
       "adaptiveIcon": {
-        "backgroundColor": "#F7F8FA",
+        "backgroundColor": "#1B1B1B",
+        "backgroundImage": "./assets/images/android-icon-background.png",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "permissions": ["android.permission.CAMERA", "android.permission.VIBRATE"]
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.VIBRATE",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "output": "static",
@@ -28,10 +40,11 @@
     },
     "plugins": [
       "expo-router",
+      "expo-notifications",
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#F7F8FA",
+          "backgroundColor": "#F6F6F6",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }
@@ -39,9 +52,17 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Stocker uses the camera to read the barcode on a product label. Nothing is recorded or uploaded.",
+          "cameraPermission": "Stocker uses the camera to read product barcodes and to take product photos.",
           "microphonePermission": false,
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Stocker lets you choose a photo from your gallery to show on a product.",
+          "cameraPermission": "Stocker uses the camera to read product barcodes and to take product photos.",
+          "microphonePermission": false
         }
       ]
     ],
@@ -50,7 +71,11 @@
       "reactCompiler": true
     },
     "extra": {
-      "router": {}
-    }
+      "router": {},
+      "eas": {
+        "projectId": "d071b425-faa7-492e-8954-40afa1fd5205"
+      }
+    },
+    "owner": "dhruwvaviya"
   }
 }

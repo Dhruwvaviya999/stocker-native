@@ -8,7 +8,7 @@
  * what to type instead.
  */
 
-import { getUserMessage, normalizeError, type ApiError } from '@/lib/api';
+import { getUserMessage, mutationCertainty, normalizeError, type ApiError } from '@/lib/api';
 
 export interface RemainingInfo {
   requested: number;
@@ -105,19 +105,7 @@ export function getPurchasingErrorMessage(error: unknown): string {
  * transaction that rolled back.
  */
 export function isDefinitelyUnapplied(error: unknown): boolean {
-  const code = normalizeError(error).code;
-  return (
-    code === 'RECEIVING_EXCEEDS_ORDERED' ||
-    code === 'RECEIVING_NOT_ALLOWED' ||
-    code === 'RECEIVING_INVALID_QUANTITY' ||
-    code === 'RECEIVING_EMPTY' ||
-    code === 'PURCHASE_ORDER_INVALID_STATUS' ||
-    code === 'PURCHASE_ITEM_NOT_FOUND' ||
-    code === 'PURCHASE_ITEM_DUPLICATE' ||
-    code === 'VARIANT_INACTIVE' ||
-    code === 'TRANSACTION_UNAVAILABLE' ||
-    code === 'VALIDATION_ERROR' ||
-    code === 'PERMISSION_DENIED' ||
-    code === 'FORBIDDEN'
-  );
+  // See `mutationCertainty`: every 4xx is a refusal decided before any write,
+  // and a request dispatched while offline never left the device.
+  return mutationCertainty(error) === 'unapplied';
 }

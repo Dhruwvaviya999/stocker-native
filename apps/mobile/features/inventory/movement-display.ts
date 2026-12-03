@@ -12,6 +12,8 @@
  */
 
 import type { BadgeTone } from '@/components/ui';
+import { formatDateTime } from '@/lib/format';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 import { LOCATION_LABEL, type Movement, type MovementType } from './types';
 
@@ -24,7 +26,8 @@ export const MOVEMENT_TYPE_LABEL: Readonly<Record<MovementType, string>> = {
   TRANSFER_OUT: 'Transfer out',
   TRANSFER_IN: 'Transfer in',
   ADJUSTMENT: 'Adjustment',
-  RETURN: 'Return',
+  PURCHASE_RETURN: 'Purchase return',
+  SALES_RETURN: 'Sales return',
 };
 
 /**
@@ -37,7 +40,8 @@ export const MOVEMENT_TYPE_ICON = {
   TRANSFER_OUT: 'arrow-forward-circle',
   TRANSFER_IN: 'arrow-back-circle',
   ADJUSTMENT: 'construct',
-  RETURN: 'return-down-back',
+  PURCHASE_RETURN: 'return-up-forward',
+  SALES_RETURN: 'return-down-back',
 } as const satisfies Record<MovementType, string>;
 
 /**
@@ -51,10 +55,11 @@ export function movementDelta(movement: Pick<Movement, 'type' | 'quantity'>): nu
   switch (movement.type) {
     case 'PURCHASE':
     case 'TRANSFER_IN':
-    case 'RETURN':
+    case 'SALES_RETURN':
       return Math.abs(movement.quantity);
     case 'SALE':
     case 'TRANSFER_OUT':
+    case 'PURCHASE_RETURN':
       return -Math.abs(movement.quantity);
     case 'ADJUSTMENT':
       // Already signed by the server. Passed through UNCHANGED — recomputing it
@@ -125,10 +130,8 @@ export function movementLocationLabel(
 export function productLabel(product: Movement['product']): string {
   if (product === null) return 'Unknown item';
 
-  const attributes = [product.size, product.color].filter(
-    (part): part is string => part !== undefined && part !== '',
-  );
-  const suffix = attributes.length === 0 ? '' : ` · ${attributes.join(' / ')}`;
+  const attributes = formatVariantLabel(product);
+  const suffix = attributes === '' ? '' : ` · ${attributes}`;
   const name = product.articleName === '' ? product.sku : product.articleName;
 
   return `${name}${suffix}`;
@@ -148,14 +151,4 @@ export function productSubLabel(product: Movement['product']): string {
  * device locale decides the format; the server sends UTC and the runtime
  * converts.
  */
-export function formatMovementTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-
-  return date.toLocaleString(undefined, {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+export const formatMovementTime = formatDateTime;

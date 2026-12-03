@@ -75,7 +75,8 @@ export interface ReportRange {
  * conversion happens here, once.
  */
 export function deviceOffsetMinutes(now: Date = new Date()): number {
-  return -now.getTimezoneOffset();
+  // `0 -` rather than unary minus: at UTC that gives 0, not -0.
+  return 0 - now.getTimezoneOffset();
 }
 
 /** Local midnight at the start of the day `offsetDays` from the given date. */

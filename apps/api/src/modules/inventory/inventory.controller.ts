@@ -1,4 +1,14 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 
 import type { PaginatedResult } from '@/common';
 import { CurrentUser } from '@/modules/auth/decorators/current-user.decorator';
@@ -9,18 +19,25 @@ import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
 import {
   InventoryQueryDto,
+  LowStockQueryDto,
   MovementQueryDto,
+  OpeningStockDto,
+  ReorderSettingsDto,
   StockAdjustmentDto,
   StockInDto,
   StockOutDto,
   StockReturnDto,
+  StockTransferBatchDto,
   StockTransferDto,
+  TransferQueryDto,
 } from './dto/inventory-request.dto';
 import type {
   InventoryDetailView,
   InventoryMovementView,
   InventoryView,
   StockMutationResult,
+  StockTransferResult,
+  StockTransferView,
 } from './dto/inventory-response.dto';
 import { InventoryQueryService } from './inventory-query.service';
 import type { StockOperationOutcome } from './inventory-write.service';
@@ -66,6 +83,25 @@ export class InventoryController {
   }
 
   /**
+   * Positions that need attention: LOW or OUT_OF_STOCK, emptiest first.
+   *
+   * `inventory:read`, NOT `inventory:reorder_settings`. Seeing what is running
+   * out is the job of everybody on the floor; deciding the threshold at which
+   * it counts as running out is a supervisory act. Section 39 separates the
+   * two, and this is where the separation is visible.
+   *
+   * Declared before `:id`, like every other literal segment on this controller.
+   */
+  @RequirePermissions('inventory:read')
+  @Get('low-stock')
+  lowStock(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: LowStockQueryDto,
+  ): Promise<PaginatedResult<InventoryView>> {
+    return this.queries.lowStock(company, query);
+  }
+
+  /**
    * Declared BEFORE `:id` so the literal segment is matched first — otherwise
    * Express would read "movements" as an inventory id.
    */
@@ -76,6 +112,28 @@ export class InventoryController {
     @Query() query: MovementQueryDto,
   ): Promise<PaginatedResult<InventoryMovementView>> {
     return this.queries.listMovements(company, query);
+  }
+
+  /**
+   * Transfer records, newest first. `inventory:history`, like the ledger they
+   * summarise. Declared before `:id` for the same reason as `movements`.
+   */
+  @RequirePermissions('inventory:history')
+  @Get('transfers')
+  listTransfers(
+    @CurrentCompany() company: CompanyContext,
+    @Query() query: TransferQueryDto,
+  ): Promise<PaginatedResult<StockTransferView>> {
+    return this.queries.listTransfers(company, query);
+  }
+
+  @RequirePermissions('inventory:history')
+  @Get('transfers/:transferId')
+  transferDetail(
+    @CurrentCompany() company: CompanyContext,
+    @Param('transferId') transferId: string,
+  ): Promise<StockTransferView> {
+    return this.queries.findTransfer(company, transferId);
   }
 
   /**
@@ -94,12 +152,65 @@ export class InventoryController {
     return this.queries.findPositionsForVariant(company, variantId);
   }
 
+  /**
+   * One position's full history, paginated.
+   *
+   * `inventory:history`, NOT `inventory:read`, matching `/inventory/movements`.
+   * The authority to read the ledger does not change because the route narrows
+   * it to one position — somebody who may not see who moved what across the
+   * company may not see it for one shelf either.
+   *
+   * Two segments, so it cannot collide with `:id` or with the literal
+   * `movements` route above.
+   */
+  @RequirePermissions('inventory:history')
+  @Get(':id/movements')
+  positionMovements(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Query() query: MovementQueryDto,
+  ): Promise<PaginatedResult<InventoryMovementView>> {
+    return this.queries.listPositionMovements(company, id, query);
+  }
+
   @RequirePermissions('inventory:read')
   @Get(':id')
   detail(
     @CurrentCompany() company: CompanyContext,
     @Param('id') id: string,
   ): Promise<InventoryDetailView> {
+    return this.queries.findDetail(company, id);
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Reorder policy                                                         */
+  /* ---------------------------------------------------------------------- */
+
+  /**
+   * Sets the reorder point, target and mute flag on one position.
+   *
+   * THE ONE PATCH ON THIS CONTROLLER, and it does not contradict the "no CRUD"
+   * rule above: it cannot change a quantity. It changes the CONFIGURATION that
+   * decides when the quantity is worth mentioning, which has no ledger to
+   * corrupt and no cause to record.
+   *
+   * `PATCH` rather than `PUT` because the three fields are independently
+   * settable and `null` already means something — see `ReorderSettingsDto`.
+   */
+  @RequirePermissions('inventory:reorder_settings')
+  @Patch(':id/reorder-settings')
+  async updateReorderSettings(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ReorderSettingsDto,
+  ): Promise<InventoryDetailView> {
+    await this.writes.updateReorderSettings(company, user, id, dto);
+
+    // Re-read through the query service so the response is the SAME shape the
+    // detail screen already renders, catalog join and recent movements
+    // included. A settings save should not hand back a different-looking
+    // position from the one the screen was showing a moment ago.
     return this.queries.findDetail(company, id);
   }
 
@@ -148,6 +259,22 @@ export class InventoryController {
     return this.project(await this.writes.adjustStock(company, user, dto));
   }
 
+  /**
+   * Counted stock for positions that have never existed, many in one go. The
+   * same permission as an adjustment, because that is what each line records:
+   * a person's count, with nobody's delivery behind it.
+   */
+  @RequirePermissions('inventory:adjust')
+  @Post('opening-stock')
+  @HttpCode(HttpStatus.OK)
+  async openingStock(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: OpeningStockDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.recordOpeningStock(company, user, dto));
+  }
+
   @RequirePermissions('inventory:transfer')
   @Post('transfers')
   @HttpCode(HttpStatus.OK)
@@ -155,8 +282,25 @@ export class InventoryController {
     @CurrentCompany() company: CompanyContext,
     @CurrentUser() user: AuthUser,
     @Body() dto: StockTransferDto,
-  ): Promise<StockMutationResult> {
-    return this.project(await this.writes.transferStock(company, user, dto));
+  ): Promise<StockTransferResult> {
+    return this.queries.projectTransferOutcome(await this.writes.transferStock(company, user, dto));
+  }
+
+  /**
+   * Several variants between the same two locations as ONE transfer under one
+   * number. All lines land or none do; a short line is reported with its index.
+   */
+  @RequirePermissions('inventory:transfer')
+  @Post('transfers/batch')
+  @HttpCode(HttpStatus.OK)
+  async transferBatch(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: StockTransferBatchDto,
+  ): Promise<StockTransferResult> {
+    return this.queries.projectTransferOutcome(
+      await this.writes.transferStockBatch(company, user, dto),
+    );
   }
 
   @RequirePermissions('inventory:return')

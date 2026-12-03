@@ -1,0 +1,41 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "corepack": true,
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "preview": {
+      "channel": "preview",
+      "distribution": "internal",
+      "autoIncrement": true,
+      "corepack": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://stocker-api-91bb.onrender.com",
+        "EXPO_PUBLIC_API_TIMEOUT": "60000"
+      }
+    },
+    "production": {
+      "channel": "production",
+      "autoIncrement": true,
+      "corepack": true,
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://stocker-api-91bb.onrender.com",
+        "EXPO_PUBLIC_API_TIMEOUT": "60000"
+      }
+    }
+  }
+}

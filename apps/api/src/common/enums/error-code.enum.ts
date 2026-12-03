@@ -29,6 +29,15 @@ export enum ErrorCode {
   AUTH_REFRESH_INVALID = 'AUTH_REFRESH_INVALID',
   AUTH_ACCOUNT_DISABLED = 'AUTH_ACCOUNT_DISABLED',
   AUTH_EMAIL_EXISTS = 'AUTH_EMAIL_EXISTS',
+  /**
+   * Company login (company code + username + password). The company checks are
+   * reported before credentials on purpose: a company code is printed on the
+   * shop's own paperwork and is not a secret, so naming a mistyped code is
+   * worth more to a real user than hiding it is worth against an attacker.
+   * Unknown username and wrong password still share AUTH_INVALID_CREDENTIALS.
+   */
+  AUTH_COMPANY_NOT_FOUND = 'AUTH_COMPANY_NOT_FOUND',
+  AUTH_COMPANY_INACTIVE = 'AUTH_COMPANY_INACTIVE',
 
   /**
    * Tenancy and authorisation.
@@ -45,7 +54,7 @@ export enum ErrorCode {
   COMPANY_NOT_FOUND = 'COMPANY_NOT_FOUND',
   COMPANY_INACTIVE = 'COMPANY_INACTIVE',
   COMPANY_ACCESS_DENIED = 'COMPANY_ACCESS_DENIED',
-  COMPANY_SLUG_EXISTS = 'COMPANY_SLUG_EXISTS',
+  COMPANY_CODE_EXISTS = 'COMPANY_CODE_EXISTS',
   MEMBERSHIP_NOT_FOUND = 'MEMBERSHIP_NOT_FOUND',
   MEMBERSHIP_INACTIVE = 'MEMBERSHIP_INACTIVE',
   MEMBERSHIP_ALREADY_EXISTS = 'MEMBERSHIP_ALREADY_EXISTS',
@@ -77,8 +86,15 @@ export enum ErrorCode {
   PRODUCT_ALREADY_EXISTS = 'PRODUCT_ALREADY_EXISTS',
 
   VARIANT_NOT_FOUND = 'VARIANT_NOT_FOUND',
+  /** Same product + size + colour + size type as an existing variant. */
+  VARIANT_ALREADY_EXISTS = 'VARIANT_ALREADY_EXISTS',
   VARIANT_SKU_EXISTS = 'VARIANT_SKU_EXISTS',
   VARIANT_BARCODE_EXISTS = 'VARIANT_BARCODE_EXISTS',
+  /**
+   * The deployment has no image storage configured (`CLOUDINARY_URL` unset).
+   * A 503: nothing the caller sent was wrong, and image URLs still save.
+   */
+  IMAGE_UPLOAD_NOT_CONFIGURED = 'IMAGE_UPLOAD_NOT_CONFIGURED',
 
   /**
    * Inventory.
@@ -147,6 +163,13 @@ export enum ErrorCode {
   RECEIVING_EXCEEDS_ORDERED = 'RECEIVING_EXCEEDS_ORDERED',
   RECEIVING_NOT_ALLOWED = 'RECEIVING_NOT_ALLOWED',
   RECEIVING_EMPTY = 'RECEIVING_EMPTY',
+
+  /**
+   * Returning received goods to a supplier. EXCEEDS_RECEIVED carries the
+   * returnable quantity in `details`, like RECEIVING_EXCEEDS_ORDERED.
+   */
+  PURCHASE_RETURN_NOT_ALLOWED = 'PURCHASE_RETURN_NOT_ALLOWED',
+  PURCHASE_RETURN_EXCEEDS_RECEIVED = 'PURCHASE_RETURN_EXCEEDS_RECEIVED',
 
   /**
    * Customers.

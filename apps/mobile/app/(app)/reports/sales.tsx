@@ -2,9 +2,10 @@ import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 
+import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { Card, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import {
   defaultRange,
   formatBucketFull,
@@ -24,6 +25,7 @@ import {
   type RankingRow,
   type ReportRange,
 } from '@/features/reports';
+import { useReliableQuery } from '@/lib/query';
 import { useThemeColors } from '@/lib/theme';
 
 const RANKING_LIMIT = 8;
@@ -60,14 +62,27 @@ export default function SalesReportScreen() {
   const refreshing =
     summary.isRefetching || trend.isRefetching || products.isRefetching || customers.isRefetching;
 
-  const refresh = useCallback(() => {
-    void Promise.all([
+  const refetchAll = useCallback(async () => {
+    await Promise.all([
       summary.refetch(),
       trend.refetch(),
       products.refetch(),
       customers.refetch(),
     ]);
   }, [summary, trend, products, customers]);
+
+  /*
+   * The shared reliability handle. It is what makes a pull-to-refresh with
+   * no signal say "this is the last saved copy" instead of flashing an
+   * error, and what puts the "last updated" line above figures that are no
+   * longer live. Report data is deliberately KEPT while offline — a blank
+   * screen is worse than an hour-old number that says how old it is.
+   */
+  const reliability = useReliableQuery({
+    refetch: refetchAll,
+    dataUpdatedAt: summary.dataUpdatedAt,
+    hasData: summary.data !== undefined,
+  });
 
   const trendPoints = useMemo(() => {
     if (trend.data === undefined) return [];
@@ -119,8 +134,8 @@ export default function SalesReportScreen() {
       padded={false}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={refreshing || reliability.refreshing}
+          onRefresh={reliability.onRefresh}
           tintColor={colors.muted}
           colors={[colors.primary]}
           progressBackgroundColor={colors.surface}
@@ -130,6 +145,14 @@ export default function SalesReportScreen() {
       <View className="px-gutter">
         <Header title="Sales report" onBack={goBack} />
       </View>
+
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
+
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mt-2" />
+      )}
 
       <View className="pt-3">
         <PeriodPicker value={range} onChange={setRange} />
@@ -184,10 +207,6 @@ export default function SalesReportScreen() {
                     {formatPaise(kpi.salesAfterReturnsPaise)}
                   </Text>
                 </View>
-                <Text variant="caption" tone="subtle">
-                  Returns are counted in the period they happened, which may not be the period
-                  the sale was made in. This figure can be negative.
-                </Text>
               </Card>
             </>
           )}
@@ -202,13 +221,12 @@ export default function SalesReportScreen() {
           isEmpty={trendPoints.every((point) => point.values[0] === 0)}
           emptyIcon="trending-up-outline"
           emptyTitle="No sales in this period"
-          emptyDescription="Choose a longer period, or fulfil a sale to see it appear here."
         >
           <Card padding="md">
             <TrendChart
               label="Sales subtotal over time"
               points={trendPoints}
-              series={[{ key: 'sales', label: 'Sales', color: colors.primary }]}
+              series={[{ key: 'sales', label: 'Sales', color: colors.info }]}
               formatValue={formatCompactPaise}
             />
           </Card>
@@ -238,7 +256,6 @@ export default function SalesReportScreen() {
           isEmpty={customerRows.length === 0}
           emptyIcon="people-outline"
           emptyTitle="No named customers in this period"
-          emptyDescription="Sales recorded without a customer are counted, but cannot be ranked."
         >
           <RankingList rows={customerRows} />
         </ReportSection>
@@ -255,8 +272,7 @@ export default function SalesReportScreen() {
               {customers.data.walkInOrders === 1 ? '' : 's'}
             </Text>
             <Text variant="caption" tone="subtle">
-              Worth {formatPaise(customers.data.walkInSubtotalPaise)}. Not attributable to a
-              named customer, so they are excluded from the ranking above.
+              Worth {formatPaise(customers.data.walkInSubtotalPaise)}. Not in the ranking above.
             </Text>
           </Card>
         )}

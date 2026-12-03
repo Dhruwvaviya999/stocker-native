@@ -19,76 +19,113 @@
  */
 :root {
   /* Surfaces */
-  --color-background: 247 248 250;
+  --color-background: 246 246 246;
   --color-surface: 255 255 255;
-  --color-surface-secondary: 241 243 246;
+  --color-surface-secondary: 238 238 238;
 
   /* Text */
-  --color-foreground: 20 24 31;
-  --color-muted: 92 102 114;
-  --color-subtle: 100 109 123;
+  --color-foreground: 27 27 27;
+  --color-muted: 71 71 71;
+  --color-subtle: 99 99 99;
 
   /* Lines */
-  --color-border: 228 231 236;
-  --color-border-strong: 138 147 161;
+  --color-border: 226 226 226;
+  --color-border-strong: 119 119 119;
 
   /* Overlay scrim. Deliberately dark in BOTH themes: a scrim must always dim
      what is behind it, so it cannot be derived from `foreground`, which
      inverts. Used with an opacity modifier, e.g. `bg-scrim/40`. */
-  --color-scrim: 12 15 20;
+  --color-scrim: 19 19 19;
 
-  /* Accent */
-  --color-primary: 58 79 203;
+  /* Inverse surface — M3's inverse-surface / inverse-on-surface: the snackbar,
+     a dark card in the light theme and a light one in the dark theme, so it
+     stands apart from whatever screen it floats over. Neutral tones 20 / 95. */
+  --color-inverse-surface: 48 48 48;
+  --color-inverse-foreground: 241 241 241;
+
+  /* Accent — the brand ink: a neutral with no hue. For the action a screen
+     exists for, the active tab, links and selection. Never for a status: see
+     `info`. Because the brand carries no hue, any colour on screen is a state.
+
+     Every colour here is a Material 3 tone, from HCT tonal palettes
+     (@material/material-color-utilities). Primary is the neutral palette
+     (chroma 0): tone 10 in light and 90 in dark, ink 100 / 10, its tonal fill
+     tone 85 / 30. Status accents use tone 40 in light and 80 in dark, solid-fill
+     ink 100 / 20. `-pressed` is the M3 pressed state layer (10% of the ink over
+     the fill). Hues: info 248, success 150, warning 70, destructive 25 (the M3
+     error palette). Neutrals are pure grey (chroma 0). Status `-subtle` fills
+     use a softer chroma (22) than M3 containers so a list of badges stays calm.
+     Content on the tonal primary fill (the FAB, selected chips and segments)
+     uses `primary-subtle-foreground`, M3's on-primary-container: tone 10 in
+     light and 90 in dark, which keeps a label above AA under the pressed
+     ripple. */
+  --color-primary: 27 27 27;
   --color-primary-foreground: 255 255 255;
-  --color-primary-subtle: 238 241 254;
-  --color-primary-pressed: 47 63 168;
+  --color-primary-subtle: 212 212 212;
+  --color-primary-subtle-foreground: 27 27 27;
+  --color-primary-pressed: 50 50 50;
+
+  /* Info — a neutral, live state (an order placed, a sale confirmed, a
+     location). Azure: the brand is neutral, so a coloured chip is always a
+     state and never an action. Red only ever means "danger". */
+  --color-info: 0 99 154;
+  --color-info-foreground: 255 255 255;
+  --color-info-subtle: 221 237 255;
 
   /* Status */
-  --color-success: 18 122 69;
+  --color-success: 26 108 49;
   --color-success-foreground: 255 255 255;
-  --color-success-subtle: 232 246 238;
+  --color-success-subtle: 212 243 210;
 
-  --color-warning: 154 91 6;
+  --color-warning: 134 83 0;
   --color-warning-foreground: 255 255 255;
-  --color-warning-subtle: 253 243 228;
+  --color-warning-subtle: 255 231 207;
 
-  --color-destructive: 194 50 31;
+  --color-destructive: 186 26 26;
   --color-destructive-foreground: 255 255 255;
-  --color-destructive-subtle: 253 237 234;
-  --color-destructive-pressed: 158 40 25;
+  --color-destructive-subtle: 255 229 226;
+  --color-destructive-pressed: 193 49 49;
 }
 
 .dark:root {
-  --color-background: 12 15 20;
-  --color-surface: 20 24 31;
-  --color-surface-secondary: 28 34 43;
+  --color-background: 19 19 19;
+  --color-surface: 31 31 31;
+  --color-surface-secondary: 42 42 42;
 
-  --color-foreground: 242 244 247;
-  --color-muted: 155 165 180;
-  --color-subtle: 131 141 155;
+  --color-foreground: 226 226 226;
+  --color-muted: 198 198 198;
+  --color-subtle: 171 171 171;
 
-  --color-border: 38 45 56;
-  --color-border-strong: 90 101 117;
+  --color-border: 71 71 71;
+  --color-border-strong: 145 145 145;
 
   /* Pure black in dark mode: the surfaces behind are already dark, so the
      scrim needs to go further to read as a separate layer. */
   --color-scrim: 0 0 0;
 
-  --color-primary: 123 138 240;
-  --color-primary-foreground: 12 15 20;
-  --color-primary-subtle: 26 32 54;
-  --color-primary-pressed: 150 162 245;
+  --color-inverse-surface: 226 226 226;
+  --color-inverse-foreground: 48 48 48;
 
-  --color-success: 61 187 116;
-  --color-success-foreground: 8 19 13;
-  --color-success-subtle: 18 37 26;
+  --color-primary: 226 226 226;
+  --color-primary-foreground: 27 27 27;
+  --color-primary-subtle: 71 71 71;
+  --color-primary-subtle-foreground: 226 226 226;
+  --color-primary-pressed: 206 206 206;
 
-  --color-warning: 224 160 58;
-  --color-warning-foreground: 24 15 2;
-  --color-warning-subtle: 42 31 12;
+  --color-info: 150 204 255;
+  --color-info-foreground: 0 51 83;
+  --color-info-subtle: 36 59 80;
 
-  --color-destructive: 240 115 96;
-  --color-destructive-foreground: 26 9 6;
-  --color-destructive-subtle: 44 21 18;
-  --color-destructive-pressed: 245 145 130;
+  --color-success: 136 217 144;
+  --color-success-foreground: 0 57 19;
+  --color-success-subtle: 38 63 40;
+
+  --color-warning: 255 185 96;
+  --color-warning-foreground: 71 42 0;
+  --color-warning-subtle: 77 52 19;
+
+  --color-destructive: 255 180 171;
+  --color-destructive-foreground: 105 0 5;
+  --color-destructive-subtle: 85 47 43;
+  --color-destructive-pressed: 240 162 154;
 }

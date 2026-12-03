@@ -37,6 +37,7 @@ import {
   PO_SUPPLIER_REFERENCE_MAX_LENGTH,
 } from '../schemas/purchase-order.schema';
 import { RECEIPT_NOTES_MAX_LENGTH } from '../schemas/purchase-receipt.schema';
+import { PURCHASE_RETURN_REASON_MAX_LENGTH } from '../schemas/purchase-return.schema';
 import {
   MAX_SUPPLIER_CONTACTS,
   SUPPLIER_ADDRESS_MAX_LENGTH,
@@ -47,6 +48,7 @@ import {
   SUPPLIER_PERSON_MAX_LENGTH,
   SUPPLIER_PHONE_MAX_LENGTH,
 } from '../schemas/supplier.schema';
+import { BooleanQueryParam } from '@/common';
 
 const MIN_NAME_LENGTH = 2;
 const MAX_SEARCH_LENGTH = 120;
@@ -69,28 +71,6 @@ function optionalText({ value }: TransformFnParams): unknown {
   if (typeof value !== 'string') return value;
   const trimmedValue = value.trim();
   return trimmedValue === '' ? undefined : trimmedValue;
-}
-
-function booleanFromQuery({ value }: TransformFnParams): unknown {
-  if (typeof value === 'boolean') return value;
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  return value;
-}
-
-/**
- * `@Type(() => String)` first — the global ValidationPipe runs with
- * `enableImplicitConversion: true`, which truthy-casts `'false'` to `true` for a
- * Boolean-typed property before any `@Transform` sees it. Phase 4 shipped that
- * bug once; this is the fix, reused verbatim.
- */
-function BooleanQueryParam(): PropertyDecorator {
-  return function apply(target: object, key: string | symbol): void {
-    IsOptional()(target, key);
-    Type(() => String)(target, key);
-    Transform(booleanFromQuery)(target, key);
-    IsBoolean()(target, key);
-  };
 }
 
 /** An optional free-text note, normalised so `""` becomes absent. */
@@ -453,3 +433,41 @@ export class ReceivePurchaseOrderDto {
 }
 
 export class ReceiptQueryDto extends PageQueryDto {}
+
+/* -------------------------------------------------------------------------- */
+/* Purchase returns                                                           */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Sending received goods back to the supplier.
+ *
+ * Same line shape as a receipt and for the same reason: no variant and no
+ * price, both are read from the order line. Each quantity is capped at what
+ * that line has received and not yet returned.
+ */
+export class ReturnPurchaseOrderDto {
+  /** Where the goods leave from. Stock there must cover every line. */
+  @IsEnum(InventoryLocation)
+  location: InventoryLocation;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_ORDER_ITEMS)
+  @ValidateNested({ each: true })
+  @Type(() => ReceiveLineDto)
+  lines: ReceiveLineDto[];
+
+  @Transform(trimmed)
+  @IsString()
+  @IsNotEmpty()
+  @MinLength(IDEMPOTENCY_KEY_MIN_LENGTH)
+  @MaxLength(IDEMPOTENCY_KEY_MAX_LENGTH)
+  @Matches(IDEMPOTENCY_KEY_PATTERN, { message: IDEMPOTENCY_KEY_MESSAGE })
+  idempotencyKey: string;
+
+  /** Why the goods are going back (damaged, wrong size...). Optional. */
+  @OptionalNote(PURCHASE_RETURN_REASON_MAX_LENGTH)
+  reason?: string;
+}
+
+export class PurchaseReturnQueryDto extends PageQueryDto {}

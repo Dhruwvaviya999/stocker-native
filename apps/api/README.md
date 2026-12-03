@@ -46,7 +46,8 @@ message naming it. Values are never printed (a connection string can contain a p
 ## Running
 
 ```bash
-pnpm --filter @stocker/api start:dev    # watch mode
+pnpm --filter @stocker/api start:dev    # watch mode, development database (stocker_dev)
+pnpm --filter @stocker/api start:main   # the real data (stocker), NODE_ENV=production
 pnpm --filter @stocker/api build        # compile to dist/
 pnpm --filter @stocker/api start:prod   # run the compiled build
 pnpm --filter @stocker/api lint         # eslint
@@ -54,8 +55,16 @@ pnpm --filter @stocker/api typecheck    # tsc --noEmit
 pnpm --filter @stocker/api test         # jest unit tests
 ```
 
-The root package.json provides shortcuts: `pnpm dev:api`, and `pnpm api <script>` for any of the
-above. `pnpm -r build | typecheck | lint` run across every workspace package.
+The root package.json provides shortcuts: `pnpm dev:api`, `pnpm start:api` (= `start:main`), and
+`pnpm api <script>` for any of the above. `pnpm -r build | typecheck | lint` run across every
+workspace package.
+
+**Two databases, one cluster.** `.env` points at `stocker_dev`, so development, the seed scripts
+and every other script work there by default. `start:main` loads `.env.production` on top of
+`.env` (its values win): `MONGODB_DB_NAME=stocker`, `NODE_ENV=production` and an explicit
+`CORS_ORIGINS`. Under production the seed and admin scripts refuse to write without an explicit
+override, and Mongoose does not build indexes, so run `sync:indexes` against `stocker` after a
+schema adds one.
 
 The server binds to `0.0.0.0`, not `localhost`, so an Android emulator or a physical device on
 the same network can reach it.

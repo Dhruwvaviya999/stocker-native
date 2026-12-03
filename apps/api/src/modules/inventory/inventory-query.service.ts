@@ -1,4 +1,5 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types, type QueryFilter } from 'mongoose';
 
@@ -20,26 +21,33 @@ import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
 import {
   InventorySort,
   MovementSort,
-  StockState,
+  StockStateFilter,
   type InventoryQueryDto,
+  type LowStockQueryDto,
   type MovementQueryDto,
+  type TransferQueryDto,
 } from './dto/inventory-request.dto';
 import {
   toInventoryView,
   toMovementView,
+  toTransferView,
   type ActorFields,
   type InventoryDetailView,
   type InventoryMovementView,
   type InventoryView,
+  type StockTransferResult,
+  type StockTransferView,
   type VariantWithProduct,
 } from './dto/inventory-response.dto';
 import type { InventoryLocation } from './enums/inventory-location.enum';
+import { ATTENTION_STATES, StockState } from './enums/stock-state.enum';
 import { MOVEMENT_DIRECTION, MovementType } from './enums/movement-type.enum';
 import {
   InventoryMovement,
   type InventoryMovementDocument,
 } from './schemas/inventory-movement.schema';
 import { Inventory, type InventoryDocument } from './schemas/inventory.schema';
+import { StockTransfer, type StockTransferDocument } from './schemas/stock-transfer.schema';
 
 /** How many recent entries the detail screen shows. Enough to explain, not a feed. */
 const RECENT_MOVEMENT_LIMIT = 20;
@@ -94,15 +102,26 @@ export class InventoryQueryService {
     private readonly productModel: Model<ProductDocument>,
     @InjectModel(User.name)
     private readonly userModel: Model<UserDocument>,
+    @InjectModel(StockTransfer.name)
+    private readonly transferModel: Model<StockTransferDocument>,
   ) {}
 
   /* ---------------------------------------------------------------------- */
   /* Inventory                                                              */
   /* ---------------------------------------------------------------------- */
 
+  /**
+   * One page of stock positions.
+   *
+   * @param states When supplied, restricts the page to these PERSISTED stock
+   *   states and overrides `query.stockState`. Only {@link lowStock} passes it;
+   *   it is not reachable from a request, which is what keeps the low-stock
+   *   endpoint from being widened by a query parameter.
+   */
   async list(
     context: CompanyContext,
     query: InventoryQueryDto,
+    states?: readonly StockState[],
   ): Promise<PaginatedResult<InventoryView>> {
     const company = new Types.ObjectId(context.id);
     const filter: Record<string, unknown> = { company };
@@ -111,10 +130,23 @@ export class InventoryQueryService {
       filter['location'] = query.location;
     }
 
-    if (query.stockState === StockState.OUT_OF_STOCK) {
-      filter['quantity'] = 0;
-    } else if (query.stockState === StockState.IN_STOCK) {
+    if (states !== undefined) {
+      filter['stockState'] = { $in: states };
+    } else if (query.stockState === StockStateFilter.IN_STOCK) {
+      // Quantity, not state: "has some" is a question about the number, and it
+      // stays true for a position whose reorder policy says it is LOW.
       filter['quantity'] = { $gt: 0 };
+    } else if (query.stockState === StockStateFilter.ATTENTION) {
+      filter['stockState'] = { $in: ATTENTION_STATES };
+    } else if (query.stockState === StockStateFilter.LOW) {
+      filter['stockState'] = StockState.LOW;
+    } else if (query.stockState === StockStateFilter.OUT_OF_STOCK) {
+      // The PERSISTED state rather than `quantity: 0`, so this rides the
+      // `(company, stockState, updatedAt)` index. The two agree by
+      // construction — `calculateStockState` returns OUT_OF_STOCK for every
+      // quantity at or below zero — and `migrate:phase12` backfills positions
+      // written before the state existed.
+      filter['stockState'] = StockState.OUT_OF_STOCK;
     }
 
     const scope = await this.resolveVariantScope(company, query);
@@ -147,6 +179,37 @@ export class InventoryQueryService {
       total,
       query,
     );
+  }
+
+  /**
+   * The low-stock screen.
+   *
+   * A THIN WRAPPER on `list`, not a second query path. Everything a position
+   * needs on screen — the catalog join, the search resolution, the pagination
+   * envelope — is the same work, and duplicating it would be duplicating the
+   * places it can drift.
+   *
+   * Two differences, both deliberate:
+   *
+   *  1. The state filter is passed as an ARGUMENT, so no query parameter can
+   *     widen the endpoint to include healthy stock.
+   *  2. Emptiest first by default. On a list of things that need attention, the
+   *     ones nearest zero are the ones somebody should look at, so the default
+   *     order is the useful order rather than the most recently touched.
+   */
+  async lowStock(
+    context: CompanyContext,
+    query: LowStockQueryDto,
+  ): Promise<PaginatedResult<InventoryView>> {
+    const states = query.state === undefined ? ATTENTION_STATES : [query.state];
+
+    // Mutated rather than spread: `skip` is a GETTER on PageQueryDto, and a
+    // spread would copy its computed value into a plain object and drop the
+    // prototype with it. The DTO is a fresh per-request instance, so setting a
+    // default on it is local to this call.
+    if (query.sort === undefined) query.sort = InventorySort.QUANTITY_ASC;
+
+    return this.list(context, query, states);
   }
 
   /**
@@ -230,6 +293,47 @@ export class InventoryQueryService {
   /* Movements                                                              */
   /* ---------------------------------------------------------------------- */
 
+  /**
+   * The full history of ONE stock position, paginated.
+   *
+   * ============ WHY THIS EXISTS ALONGSIDE `listMovements` ============
+   * `findDetail` already returns the ten most recent movements, which is what
+   * the detail screen opens with. This is what "see everything" leads to, and
+   * it is a genuinely different query: bounded to one position, and unbounded
+   * in depth.
+   *
+   * A client could express it as `listMovements` with `variant` and `location`
+   * — that is exactly what this delegates to — but only by first reading the
+   * position to learn which variant and location it holds. Doing that read
+   * here saves the round trip AND makes the id in the URL the thing being
+   * authorised, so an id belonging to another company 404s before any movement
+   * is touched.
+   *
+   * The type and date filters still apply on top. The variant and location do
+   * not come from the query and cannot be overridden by it — a "this
+   * position's history" endpoint that could be pointed at another position
+   * would be an endpoint whose name lies.
+   * ==================================================================
+   */
+  async listPositionMovements(
+    context: CompanyContext,
+    inventoryId: string,
+    query: MovementQueryDto,
+  ): Promise<PaginatedResult<InventoryMovementView>> {
+    const position = await this.findPositionOrThrow(context, inventoryId);
+
+    // Mutated rather than spread: `skip` is a getter on PageQueryDto, and a
+    // spread would copy its computed value and drop the prototype with it. The
+    // DTO is a fresh per-request instance, so this is local to the call.
+    query.variant = position.variant.toString();
+    query.location = position.location;
+    // A product filter would widen the result past this position. Cleared
+    // rather than rejected: it is meaningless here, not hostile.
+    query.product = undefined;
+
+    return this.listMovements(context, query);
+  }
+
   async listMovements(
     context: CompanyContext,
     query: MovementQueryDto,
@@ -296,6 +400,79 @@ export class InventoryQueryService {
       ),
       total,
       query,
+    );
+  }
+
+  /* ---------------------------------------------------------------------- */
+  /* Transfers                                                              */
+  /* ---------------------------------------------------------------------- */
+
+  async listTransfers(
+    context: CompanyContext,
+    query: TransferQueryDto,
+  ): Promise<PaginatedResult<StockTransferView>> {
+    const filter: Record<string, unknown> = { company: new Types.ObjectId(context.id) };
+    if (query.variant !== undefined && Types.ObjectId.isValid(query.variant)) {
+      // Any transfer with a line for this variant.
+      filter['lines.variant'] = new Types.ObjectId(query.variant);
+    }
+    const scopedFilter = filter as QueryFilter<StockTransferDocument>;
+
+    const [transfers, total] = await Promise.all([
+      this.transferModel
+        .find(scopedFilter)
+        // `_id` breaks ties, so a page boundary never shows one twice.
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(query.skip)
+        .limit(query.limit)
+        .exec(),
+      this.transferModel.countDocuments(scopedFilter).exec(),
+    ]);
+
+    return paginate(await this.projectTransfers(transfers), total, query);
+  }
+
+  /** Scoped to the caller's company: another tenant's id is simply not found. */
+  async findTransfer(context: CompanyContext, id: string): Promise<StockTransferView> {
+    const transfer = Types.ObjectId.isValid(id)
+      ? await this.transferModel
+          .findOne({ _id: new Types.ObjectId(id), company: new Types.ObjectId(context.id) })
+          .exec()
+      : null;
+    if (transfer === null) {
+      throw new AppException(
+        ErrorCode.NOT_FOUND,
+        'That transfer could not be found.',
+        HttpStatus.NOT_FOUND,
+      );
+    }
+    const [view] = await this.projectTransfers([transfer]);
+    return view!;
+  }
+
+  /** A transfer's mutation result: the usual projection plus its record. */
+  async projectTransferOutcome(outcome: {
+    inventory: InventoryDocument[];
+    movements: InventoryMovementDocument[];
+    replayed: boolean;
+    transfer: StockTransferDocument | null;
+  }): Promise<StockTransferResult> {
+    const [projected, transfers] = await Promise.all([
+      this.projectOutcome(outcome),
+      outcome.transfer === null ? Promise.resolve([]) : this.projectTransfers([outcome.transfer]),
+    ]);
+    return { ...projected, transfer: transfers[0] ?? null };
+  }
+
+  private async projectTransfers(
+    transfers: readonly StockTransferDocument[],
+  ): Promise<StockTransferView[]> {
+    const [catalog, actors] = await Promise.all([
+      this.loadCatalog(transfers.flatMap((transfer) => transfer.lines.map((line) => line.variant))),
+      this.loadActors(transfers.map((transfer) => transfer.transferredBy)),
+    ]);
+    return transfers.map((transfer) =>
+      toTransferView(transfer, catalog, actors.get(transfer.transferredBy.toString())),
     );
   }
 
@@ -433,7 +610,8 @@ export class InventoryQueryService {
       query.variant !== undefined ||
       query.product !== undefined ||
       query.brand !== undefined ||
-      query.category !== undefined;
+      query.category !== undefined ||
+      query.sizeType !== undefined;
 
     if (!hasCatalogFilter) {
       return null;
@@ -443,6 +621,12 @@ export class InventoryQueryService {
 
     if (query.variant !== undefined && Types.ObjectId.isValid(query.variant)) {
       variantFilter['_id'] = new Types.ObjectId(query.variant);
+    }
+    if (query.sizeType !== undefined) {
+      // A legacy variant without a stored size type counts as BIG — what the
+      // migration backfills.
+      variantFilter['sizeType'] =
+        query.sizeType === SizeType.BIG ? { $in: [SizeType.BIG, null] } : query.sizeType;
     }
 
     // Product-shaped filters narrow to a product set first, then to its variants.

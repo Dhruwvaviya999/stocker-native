@@ -39,12 +39,14 @@ export const API_ERROR_CODES = [
   'AUTH_REFRESH_INVALID',
   'AUTH_ACCOUNT_DISABLED',
   'AUTH_EMAIL_EXISTS',
+  'AUTH_COMPANY_NOT_FOUND',
+  'AUTH_COMPANY_INACTIVE',
 
   // Tenancy and authorisation.
   'COMPANY_NOT_FOUND',
   'COMPANY_INACTIVE',
   'COMPANY_ACCESS_DENIED',
-  'COMPANY_SLUG_EXISTS',
+  'COMPANY_CODE_EXISTS',
   'MEMBERSHIP_NOT_FOUND',
   'MEMBERSHIP_INACTIVE',
   'MEMBERSHIP_ALREADY_EXISTS',
@@ -62,6 +64,8 @@ export const API_ERROR_CODES = [
   'VARIANT_NOT_FOUND',
   'VARIANT_SKU_EXISTS',
   'VARIANT_BARCODE_EXISTS',
+  'VARIANT_ALREADY_EXISTS',
+  'IMAGE_UPLOAD_NOT_CONFIGURED',
 
   // Suppliers and purchasing (Phase 6).
   'SUPPLIER_NOT_FOUND',
@@ -76,6 +80,8 @@ export const API_ERROR_CODES = [
   'RECEIVING_INVALID_QUANTITY',
   'RECEIVING_EXCEEDS_ORDERED',
   'RECEIVING_NOT_ALLOWED',
+  'PURCHASE_RETURN_NOT_ALLOWED',
+  'PURCHASE_RETURN_EXCEEDS_RECEIVED',
   'RECEIVING_EMPTY',
 
   // Reporting (Phase 8).
@@ -103,6 +109,10 @@ export const API_ERROR_CODES = [
   // Client-side only — produced by `normalizeError`, never by the server.
   'NETWORK_ERROR',
   'TIMEOUT',
+  // The app aborted its own request: a superseded search, an unmounted screen,
+  // a closed scanner sheet. Distinct from every other code because it is the
+  // one that must NEVER be shown to anybody.
+  'CANCELLED',
   'UNKNOWN',
 ] as const;
 
@@ -128,6 +138,8 @@ export interface ApiFailure {
     message: string;
     details?: ApiErrorDetail[];
   };
+  /** The id the server logged this failure under. See `apiFailureSchema`. */
+  requestId?: string;
   timestamp: string;
   path: string;
 }
@@ -154,6 +166,14 @@ export const apiFailureSchema = z.object({
   }),
   timestamp: z.string(),
   path: z.string(),
+  /**
+   * The id the server logged this failure under, echoed so a user can quote it.
+   *
+   * Optional because an older server does not send one, and a client that
+   * refused a perfectly good error envelope over a missing diagnostic field
+   * would turn a useful message into "something went wrong".
+   */
+  requestId: z.string().optional(),
 });
 
 /** `apiSuccessSchema(userSchema)` -> schema for `ApiSuccess<User>`. */

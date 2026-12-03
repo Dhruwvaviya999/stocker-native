@@ -33,11 +33,29 @@ const SCAN_GC_MS = 60_000;
 export type BarcodeLookupOutcome =
   | { readonly kind: 'found'; readonly lookup: BarcodeLookup }
   | { readonly kind: 'not_found' }
-  | { readonly kind: 'failed'; readonly message: string };
+  | {
+      readonly kind: 'failed';
+      readonly message: string;
+      /**
+       * True when the request never got an answer — no signal, or a server that
+       * is not there. The scanner presents these differently from a refusal.
+       */
+      readonly offline: boolean;
+    }
+  /**
+   * The caller abandoned this lookup — the sheet closed, the screen blurred, a
+   * different code was scanned.
+   *
+   * Its own outcome rather than a `failed` with a quiet message, because the
+   * difference is not cosmetic: a failure buzzes, shows a notice and stops the
+   * scanner, and doing any of that for a request the app itself cancelled would
+   * blame the user's network for the user's own tap.
+   */
+  | { readonly kind: 'cancelled' };
 
 export interface BarcodeLookupApi {
   /** Resolves one barcode. Never rejects — every outcome is a value. */
-  lookup: (barcode: string) => Promise<BarcodeLookupOutcome>;
+  lookup: (barcode: string, options?: { signal?: AbortSignal }) => Promise<BarcodeLookupOutcome>;
   /** Drops every cached scan for this company. */
   forget: () => void;
 }
@@ -68,18 +86,22 @@ export function useBarcodeLookup(): BarcodeLookupApi {
   const companyId = useActiveCompanyId();
 
   const lookup = useCallback(
-    async (barcode: string): Promise<BarcodeLookupOutcome> => {
+    async (barcode: string, options?: { signal?: AbortSignal }): Promise<BarcodeLookupOutcome> => {
       // Reached only if a scanner were mounted with no company selected, which
       // the layout redirect prevents. Answered rather than thrown, because the
       // caller has no better move than to show the message either way.
       if (companyId === null) {
-        return { kind: 'failed', message: 'Select a company before scanning.' };
+        return { kind: 'failed', message: 'Select a company before scanning.', offline: false };
       }
 
       try {
         const data = await client.fetchQuery({
           queryKey: scannerKeys.barcode(companyId, barcode),
-          queryFn: () => fetchVariantByBarcode(barcode),
+          // The signal is the caller's, not React Query's: a scanner sheet that
+          // closes mid-lookup should stop the request there and then rather
+          // than pay for an answer nothing will read.
+          queryFn: ({ signal }) =>
+            fetchVariantByBarcode(barcode, { signal: options?.signal ?? signal }),
           staleTime: SCAN_STALE_MS,
           gcTime: SCAN_GC_MS,
           // No retry. Somebody is standing still holding a phone; two silent
@@ -92,6 +114,12 @@ export function useBarcodeLookup(): BarcodeLookupApi {
       } catch (error: unknown) {
         const apiError = normalizeError(error);
 
+        // Checked FIRST. An abort is not a lookup failure and must not be
+        // rendered as one.
+        if (apiError.isCancelled || options?.signal?.aborted === true) {
+          return { kind: 'cancelled' };
+        }
+
         // NOT_FOUND is the server's answer for both "no such barcode" and "that
         // barcode belongs to another company" — deliberately indistinguishable,
         // so this branch must not try to tell them apart either.
@@ -99,7 +127,11 @@ export function useBarcodeLookup(): BarcodeLookupApi {
           return { kind: 'not_found' };
         }
 
-        return { kind: 'failed', message: describeLookupFailure(apiError) };
+        return {
+          kind: 'failed',
+          message: describeLookupFailure(apiError),
+          offline: apiError.isTransportFailure,
+        };
       }
     },
     [client, companyId],

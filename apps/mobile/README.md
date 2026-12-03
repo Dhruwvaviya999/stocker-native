@@ -2,19 +2,11 @@
 
 The Stocker inventory app — Expo / React Native client, built with expo-router and NativeWind.
 
-**This is Phase 1: foundation only.** What exists is the shell and the design system — theming,
-navigation scaffolding, the shared component library, and tooling. There is deliberately no
-product functionality yet.
-
-Explicitly **not** in this phase:
-
-- No authentication, sessions, or user accounts
-- No products, stock, orders, or any other business feature
-- No offline support, local persistence, or background sync
-- No tests (no test runner is configured)
-
-Do not treat a folder listed below as proof that a feature exists. The layout is the convention
-this phase establishes; several directories are created as the work that belongs in them lands.
+It is the app company users (ADMIN, MANAGER, STAFF) run the shop with: catalog, inventory and
+transfers between Shop and Godown, purchasing, sales, reports, notifications, the audit log and
+company administration, plus the screens a SUPER_ADMIN uses to manage companies. Barcode
+scanning, an offline banner and role-based permissions are built in. Tests run on Jest with
+React Native Testing Library.
 
 ## Stack
 
@@ -61,15 +53,17 @@ with Expo Go on a physical device.
 
 Other scripts (run with `pnpm --filter @stocker/mobile <script>`):
 
-| Script      | Does                                  |
-| ----------- | ------------------------------------- |
-| `start`     | Start the Metro dev server            |
-| `android`   | Start and open on an Android emulator |
-| `ios`       | Start and open on an iOS simulator    |
-| `web`       | Start and open in a browser           |
-| `typecheck` | `tsc --noEmit`                        |
-| `lint`      | ESLint over the package               |
-| `build`     | Export the web build to `dist/`       |
+| Script           | Does                                  |
+| ---------------- | ------------------------------------- |
+| `start`          | Start the Metro dev server            |
+| `android`        | Start and open on an Android emulator |
+| `ios`            | Start and open on an iOS simulator    |
+| `web`            | Start and open in a browser           |
+| `typecheck`      | `tsc --noEmit`                        |
+| `lint`           | ESLint over the package               |
+| `test`           | Jest, every spec                      |
+| `check:contrast` | WCAG AA audit of the colour tokens    |
+| `build`          | Export the web build to `dist/`       |
 
 Formatting is repo-wide and runs from the root: `pnpm format` (or `pnpm format:check`).
 
@@ -102,49 +96,80 @@ app/          expo-router routes. File-based, so this tree IS the navigation gra
               features/ and components/, do not put business logic here.
 
 components/   Shared, presentational, feature-agnostic UI. Split by role:
-                ui/        Text, Button, IconButton, Card, Badge, Divider, Avatar
-                form/      Field, TextInput, SearchInput, FormField
+                ui/        Text, Button, IconButton, Card, Badge, Divider, Avatar,
+                           Pressable, Chip, SegmentedButtons, Fab, ToggleRow,
+                           Switch, RadioMark, ChoiceRow, SurfaceProvider
+                form/      Field, FieldFrame, TextInput, SearchInput, FormField,
+                           DateRangeCalendar
                 layout/    Screen, Header
-                feedback/  EmptyState, LoadingState, ErrorState, SuccessState, Skeleton
-                overlay/   Modal, BottomSheet
+                feedback/  EmptyState, LoadingState, ErrorState, SuccessState,
+                           Skeleton, ListSkeleton, ErrorBoundary, ToastProvider
+                           and useToast, OfflineBanner, OfflineBannerHost,
+                           OfflineEmptyState, StaleNotice, RefreshNotice,
+                           UnknownResultNotice
+                overlay/   Modal, BottomSheet, ConfirmDialog, OverlayHost
               Each folder has a barrel `index.ts` re-exporting its components and
               their prop types. Nothing here may know about a domain entity.
 
 features/     Vertical slices, one folder per domain area. A slice owns its own
               components, hooks, and API calls, and exposes them through a barrel.
-              Slices depend on components/ and lib/, and on the two FOUNDATION
-              slices below — never otherwise on each other.
+              Slices depend on components/, lib/, store/ and constants/, on the
+              FOUNDATION slices below, and on each other only along the edges
+              drawn under them.
 
-                catalog/  products and variants. Everything sellable, orderable
-                          or countable is one of its rows, so sales, purchasing
-                          and inventory all read from it.
-                scanner/  barcode capture and resolution. Consumed by sales,
-                          purchasing, inventory and the product list, always
-                          through its barrel — never by importing the camera.
+                catalog/    products and variants. Everything sellable, orderable
+                            or countable is one of its rows, so inventory, sales,
+                            purchasing, reports, the scanner, the audit log and
+                            notifications all read from it. It imports no slice.
+                inventory/  stock positions, movements and transfers. Purchasing
+                            and sales move stock with its location chips and
+                            idempotency keys; reports read its locations and
+                            movement types, and the scanner its positions.
+                scanner/    barcode capture and resolution. Consumed by sales,
+                            purchasing and the Inventory and Products tabs, always
+                            through its barrel — never by importing the camera.
 
-              The graph is acyclic and stays that way:
+              The module graph is acyclic and stays that way (A <- B: B imports A):
 
-                catalog  <-  scanner  <-  sales, purchasing
-                catalog  <-  inventory <- scanner
+                catalog        <-  inventory, scanner, purchasing, sales, reports,
+                                   audit, notifications
+                inventory      <-  scanner, purchasing, sales, reports
+                scanner        <-  purchasing, sales
+                reports        <-  purchasing, sales, inventory
+                purchasing     <-  inventory
+                notifications  <-  auth
+                companies      <-  auth
+                auth           <-  companies
 
-              `scanner/` imports `catalog/` (the one shared definition of a valid
-              barcode) and `inventory/` (availability shown beside a scan result).
-              Neither of those imports `scanner/`, and neither may start to —
-              that edge is what would close the cycle. `sales/` and `purchasing/`
-              import `scanner/` and are imported by nothing.
+              Three pairs of slices import each other: inventory and purchasing
+              (the transfer form's VariantPicker), inventory and reports (a stock
+              write invalidates the reports), and auth and companies. In each
+              pair one side imports single modules, never the other's barrel:
+              inventory takes `purchasing/variant-picker` and `reports/use-reports`,
+              auth takes `companies/types`. Through the purchasing barrel, the
+              transfer form would reach the receive, return and PO forms, which
+              reach `inventory/` again: a require cycle at app start. `scanner/`
+              imports `catalog/` (the one shared definition of a valid barcode)
+              and `inventory/` (availability shown beside a scan result); neither
+              imports `scanner/`, and neither may start to. `sales/` is imported
+              by no other slice.
 
 lib/          Cross-cutting infrastructure: the `cn` class merger, theming, env
-              parsing, the HTTP client, the query client, and the zod validation
-              primitives. No UI, no domain rules.
+              parsing, the HTTP client, the query client, token and session
+              storage, network status, formatting, logging, the zod validation
+              primitives and a few small hooks. No UI, no domain rules.
 
-store/        Zustand stores for client state — state the server does not own
-              (UI preferences, transient selections). Anything the server owns
-              belongs in TanStack Query, not here.
+store/        Zustand stores for client state — the session and the active company
+              as the UI renders them, and UI preferences. Tokens live in lib/auth;
+              anything else the server owns belongs in TanStack Query, not here.
 
-constants/    Design tokens: colours and the spacing/radius/typography scales.
-              The single source of truth for the visual language.
+constants/    Design tokens in TypeScript, for native props and layout maths:
+              colours and the spacing/radius/typography scales. They mirror
+              `global.css` and `tailwind.config.js` (what the classes read);
+              keep them in sync.
 
-types/        Shared TypeScript types used across more than one slice.
+types/        Types shared beyond one slice: the API envelope (types, schemas and
+              guards), mirrored from the backend and read by lib/api.
 ```
 
 ## Design system rules
@@ -160,11 +185,16 @@ Contributors must follow these:
    automatically; a hardcoded colour silently breaks theming. When a native prop needs a real
    colour value (`ActivityIndicator color`, `placeholderTextColor`, `selectionColor`, StatusBar,
    navigation themes), take it from `useThemeColors()` in `@/lib/theme` — never inline it.
-2. **Use the 4pt spacing scale.** Tailwind's default scale is already 4pt-based. The standard
-   screen gutter is 16px (`p-gutter`, `px-gutter`); `p-gutter-lg` is 20px. Do not invent
-   arbitrary offsets.
+2. **Use the 4pt spacing scale.** Tailwind's default spacing scale is rem-based: 4pt steps on
+   web, where rem is 16px, but NativeWind inlines rem as 14px on iOS and Android, so on a phone
+   every rem class is 14/16 of its web size (`gap-2` is 7pt there, 8px on web). Radius, type and
+   the px aliases are exact everywhere. The standard screen gutter is 16px (`p-gutter`,
+   `px-gutter`); `p-gutter-lg` is 20px. Where two sizes must line up on a phone, use a px value
+   (`gap-[8px]`). Do not invent arbitrary offsets.
 3. **44px minimum touch target** on anything interactive — `min-h-touch-min`, an explicit
-   height, or a `hitSlop` that gets it there. This is an accessibility floor, not a suggestion.
+   height, or a `hitSlop` that gets it there (on web too: `Pressable` from `@/components/ui`
+   draws the slop, which react-native-web ignores). This is an accessibility floor, not a
+   suggestion.
 4. **Every interactive element needs an accessibility role and label**: `accessibilityRole`,
    plus an `accessibilityLabel` or readable text children, plus `accessibilityState` for
    disabled / busy / selected / checked. An icon-only control without a label is unusable with

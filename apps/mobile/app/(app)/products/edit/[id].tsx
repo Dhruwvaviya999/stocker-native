@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { ProductForm, useProduct, useUpdateProduct } from '@/features/catalog';
 import { useHasPermission } from '@/store/company-store';
@@ -9,6 +9,7 @@ const UPDATE_PRODUCT = 'product:update';
 
 export default function EditProductScreen() {
   const router = useRouter();
+  const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const canUpdate = useHasPermission(UPDATE_PRODUCT);
 
@@ -22,7 +23,6 @@ export default function EditProductScreen() {
         <EmptyState
           icon="lock-closed-outline"
           title="Not available"
-          description="Only managers and administrators can edit products."
         />
       </Screen>
     );
@@ -69,7 +69,12 @@ export default function EditProductScreen() {
             { id, ...input },
             // Back to the detail screen, which the mutation has already
             // refreshed from the response — no second fetch.
-            { onSuccess: () => router.back() },
+            {
+              onSuccess: () => {
+                toast.success('Product updated');
+                router.back();
+              },
+            },
           );
         }}
       />

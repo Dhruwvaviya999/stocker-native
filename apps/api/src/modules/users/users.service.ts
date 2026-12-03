@@ -13,7 +13,10 @@ import { User, type UserDocument } from './schemas/user.schema';
  */
 export interface CreateUserInput {
   name: string;
-  email: string;
+  /** Optional: company users created by an administrator need not have one. */
+  email?: string | undefined;
+  /** Platform-login name; SUPER_ADMIN accounts only. */
+  platformUsername?: string | undefined;
   passwordHash: string;
   globalRole: GlobalRole;
 }
@@ -47,15 +50,30 @@ export class UsersService {
   }
 
   /**
-   * The ONLY read that opts into `passwordHash` (it is `select: false` in the
-   * schema). Use it for credential verification and nothing else — the returned
-   * document must never be handed to a serialiser.
+   * The reads that opt into `passwordHash` (it is `select: false` in the
+   * schema). Use them for credential verification and nothing else — the
+   * returned document must never be handed to a serialiser.
    */
-  async findByEmailWithPassword(email: string): Promise<UserDocument | null> {
-    return this.userModel
-      .findOne({ email: normalizeEmail(email) })
-      .select('+passwordHash')
-      .exec();
+  async findByIdWithPassword(id: string): Promise<UserDocument | null> {
+    if (!Types.ObjectId.isValid(id)) {
+      return null;
+    }
+    return this.userModel.findById(id).select('+passwordHash').exec();
+  }
+
+  /**
+   * Platform login: the identifier is an email when it contains `@`, otherwise
+   * a platform username. Both are stored lowercased.
+   */
+  async findByPlatformIdentifierWithPassword(identifier: string): Promise<UserDocument | null> {
+    const normalized = identifier.trim().toLowerCase();
+    if (normalized === '') {
+      return null;
+    }
+    const filter = normalized.includes('@')
+      ? { email: normalized }
+      : { platformUsername: normalized };
+    return this.userModel.findOne(filter).select('+passwordHash').exec();
   }
 
   async existsByEmail(email: string): Promise<boolean> {
@@ -99,7 +117,32 @@ export class UsersService {
    * AUTH_EMAIL_EXISTS.
    */
   async create(input: CreateUserInput): Promise<UserDocument> {
-    return this.userModel.create({ ...input, email: normalizeEmail(input.email) });
+    const email = input.email === undefined ? undefined : normalizeEmail(input.email);
+    const platformUsername = input.platformUsername?.trim().toLowerCase();
+    return this.userModel.create({
+      name: input.name,
+      passwordHash: input.passwordHash,
+      globalRole: input.globalRole,
+      // Omitted rather than stored as null/empty, so the partial unique
+      // indexes ignore users without one.
+      ...(email === undefined || email === '' ? {} : { email }),
+      ...(platformUsername === undefined || platformUsername === ''
+        ? {}
+        : { platformUsername }),
+    });
+  }
+
+  /** Replaces the stored hash. The caller hashes; this never sees a password. */
+  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
+    await this.userModel.updateOne({ _id: id }, { $set: { passwordHash } }).exec();
+  }
+
+  /**
+   * Compensation only: undoes a user created moments ago when the write that
+   * was meant to accompany it (its membership) failed.
+   */
+  async deleteById(id: Types.ObjectId): Promise<void> {
+    await this.userModel.deleteOne({ _id: id }).exec();
   }
 
   /**

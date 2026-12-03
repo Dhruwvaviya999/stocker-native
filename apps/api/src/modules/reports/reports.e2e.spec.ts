@@ -8,11 +8,13 @@ import request from 'supertest';
 import { ErrorCode } from '@/common';
 import { CompanyRole } from '@/modules/companies/enums/company-role.enum';
 import { InventoryLocation } from '@/modules/inventory/enums/inventory-location.enum';
-import { MovementType } from '@/modules/inventory/enums/movement-type.enum';
+import { MOVEMENT_TYPES, MovementType } from '@/modules/inventory/enums/movement-type.enum';
 import { TransactionService } from '@/modules/inventory/transaction.service';
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { createTestCompany, createTestUser, type TestCompanyMember } from '@/testing/test-identity';
+import { resolveTestDatabase, dropTestDatabase } from '@/testing/test-database';
 
 /**
  * REPORTING IS READ-ONLY, but the DATA it reports on is not: seeding it means
@@ -20,7 +22,14 @@ import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
  * this suite needs a replica set, exactly as Phases 5, 6 and 7 do.
  */
 const DEFAULT_URI = 'mongodb://127.0.0.1:27018/stocker_test_reports?replicaSet=rstest';
-const MONGODB_URI = process.env.REPORTS_TEST_MONGODB_URI ?? DEFAULT_URI;
+/*
+ * The database this suite drops on the way out is resolved through
+ * `resolveTestDatabase`, which REFUSES any name that is not a test database.
+ * Without that check, pointing the override below at a development or
+ * production cluster would delete it. See `src/testing/test-database.ts`.
+ */
+const TEST_TARGET = resolveTestDatabase(DEFAULT_URI, 'REPORTS_TEST_MONGODB_URI');
+const MONGODB_URI = TEST_TARGET.uri;
 
 function applyTestEnvironment(): void {
   process.env.NODE_ENV = 'test';
@@ -28,7 +37,7 @@ function applyTestEnvironment(): void {
   // SET, never deleted — deleting lets the developer's own .env supply a value,
   // and a dbName override wins over the URI. `afterAll` drops the database it
   // connects to, so a redirected target would destroy real data.
-  process.env.MONGODB_DB_NAME = new URL(MONGODB_URI).pathname.replace(/^\//, '');
+  process.env.MONGODB_DB_NAME = TEST_TARGET.dbName;
   process.env.API_PREFIX = 'api/v1';
   process.env.CORS_ORIGINS = '*';
   process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789-abcdefghijklmnop';
@@ -36,15 +45,18 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites register dozens of accounts from one address, which the real
+  // registration limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
 
-const PASSWORD = 'Correct-Horse-9';
 const COMPANY_HEADER = 'X-Company-Id';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
   companies: '/api/v1/companies',
   categories: '/api/v1/categories',
   brands: '/api/v1/brands',
@@ -192,7 +204,7 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
   }, 180_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 
@@ -223,16 +235,8 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
     emailCounter += 1;
     const email = `${name}.${String(emailCounter)}@reports.test`;
     const fullName = `Rep ${name}`;
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name: fullName, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    return { email, name: fullName, userId: String(data['user']['id']), token: data['accessToken'] };
+    const actor = await createTestUser(app, { name: fullName, email });
+    return { ...actor, name: fullName };
   }
 
   function authed(
@@ -247,37 +251,16 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
 
   /** A company with all three roles, a customer and three variants. */
   async function createTenant(prefix: string): Promise<Tenant> {
-    const root = await registerActor(`${prefix}-root`);
-    await userModel
-      .updateOne({ _id: root.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
-      .exec();
-
-    const admin = await registerActor(`${prefix}-admin`);
-    const manager = await registerActor(`${prefix}-manager`);
-    const staff = await registerActor(`${prefix}-staff`);
-
     emailCounter += 1;
-    const created = await authed('post', ROUTES.companies, root).send({
+    const tenantCompany = await createTestCompany(app, {
       name: `Rep ${prefix} ${String(emailCounter)}`,
-      adminEmail: admin.email,
+      roles: [CompanyRole.MANAGER, CompanyRole.STAFF],
+      adminName: `Rep ${prefix}-admin`,
+      memberNames: [`Rep ${prefix}-manager`, `Rep ${prefix}-staff`],
     });
-    expect(created.status).toBe(201);
-    const companyData = successData(created.body);
-    if (!isRecord(companyData) || !isRecord(companyData['company'])) {
-      throw new Error(`unexpected company payload: ${describeValue(companyData)}`);
-    }
-    const companyId = String(companyData['company']['id']);
-
-    for (const [actor, role] of [
-      [manager, CompanyRole.MANAGER],
-      [staff, CompanyRole.STAFF],
-    ] as const) {
-      const added = await authed('post', `${ROUTES.companies}/${companyId}/members`, admin).send({
-        email: actor.email,
-        role,
-      });
-      expect(added.status).toBe(201);
-    }
+    const companyId = tenantCompany.companyId;
+    const admin = tenantCompany.admin;
+    const [manager, staff] = tenantCompany.members as [TestCompanyMember, TestCompanyMember];
 
     const category = await authed('post', ROUTES.categories, admin, companyId).send({
       name: 'Shoes',
@@ -1167,8 +1150,8 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
       expect(num(row(MovementType.SALE), 'units')).toBe(10);
       expect(num(row(MovementType.SALE), 'netUnits')).toBe(-10);
 
-      expect(num(row(MovementType.RETURN), 'units')).toBe(4);
-      expect(num(row(MovementType.RETURN), 'netUnits')).toBe(4);
+      expect(num(row(MovementType.SALES_RETURN), 'units')).toBe(4);
+      expect(num(row(MovementType.SALES_RETURN), 'netUnits')).toBe(4);
 
       expect(num(summary, 'unitsReceived')).toBe(256);
       expect(num(summary, 'unitsIssued')).toBe(10);
@@ -1190,7 +1173,7 @@ describe('Reports: dashboard, trends, rankings and activity (e2e)', () => {
       const rows = asArray(asRecord(successData(response.body))['rows']);
       // Every member of the enum, present. A missing key is indistinguishable
       // from a bug; an explicit zero is an answer.
-      expect(rows).toHaveLength(6);
+      expect(rows).toHaveLength(MOVEMENT_TYPES.length);
       const adjustment = asRecord(rows.find((row) => row['type'] === MovementType.ADJUSTMENT));
       expect(num(adjustment, 'movements')).toBe(0);
       expect(num(adjustment, 'units')).toBe(0);

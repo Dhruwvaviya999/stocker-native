@@ -11,11 +11,12 @@
  * second delivery.
  */
 
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import PurchaseDetailScreen from '@/app/(app)/purchases/[id]';
 import NewPurchaseScreen from '@/app/(app)/purchases/new';
 import ReceiveScreen from '@/app/(app)/purchases/receive';
+import ReturnScreen from '@/app/(app)/purchases/return';
 import PurchasesScreen from '@/app/(app)/(tabs)/purchases';
 import SupplierDetailScreen from '@/app/(app)/suppliers/[id]';
 import SuppliersScreen from '@/app/(app)/suppliers';
@@ -28,6 +29,8 @@ import type {
   PurchaseOrderDetail,
   PurchaseOrderListItem,
   PurchaseReceipt,
+  PurchaseReturn,
+  PurchaseReturnResult,
   ReceivingResult,
   Supplier,
 } from './types';
@@ -57,11 +60,13 @@ jest.mock('@/features/purchasing/api', () => ({
   fetchPurchaseOrders: jest.fn(),
   fetchPurchaseOrder: jest.fn(),
   fetchReceipts: jest.fn(),
+  fetchPurchaseReturns: jest.fn(),
   createPurchaseOrder: jest.fn(),
   updatePurchaseOrder: jest.fn(),
   submitPurchaseOrder: jest.fn(),
   cancelPurchaseOrder: jest.fn(),
   receivePurchaseOrder: jest.fn(),
+  returnPurchaseOrder: jest.fn(),
 }));
 
 /** The catalog transport, for the variant picker on the creation screen. */
@@ -94,11 +99,13 @@ type PurchasingApiMocks = Record<
   | 'fetchPurchaseOrders'
   | 'fetchPurchaseOrder'
   | 'fetchReceipts'
+  | 'fetchPurchaseReturns'
   | 'createPurchaseOrder'
   | 'updatePurchaseOrder'
   | 'submitPurchaseOrder'
   | 'cancelPurchaseOrder'
-  | 'receivePurchaseOrder',
+  | 'receivePurchaseOrder'
+  | 'returnPurchaseOrder',
   jest.Mock
 >;
 
@@ -116,6 +123,7 @@ const VARIANT = {
   articleNo: 'AIR-1024',
   articleName: 'Nike Air Max',
   sku: 'AIR-1024-9-BLACK',
+  sizeType: 'BIG' as const,
   size: '9',
   color: 'Black',
 };
@@ -139,11 +147,12 @@ function listItem(overrides: Partial<PurchaseOrderListItem> = {}): PurchaseOrder
     id: 'po-1',
     purchaseOrderNumber: 'PO-2026-000124',
     supplier: { id: 'sup-1', name: 'ABC Footwear', isActive: true },
-    status: 'ORDERED',
+    status: 'PENDING',
     orderDate: '2026-08-24T00:00:00.000Z',
     itemCount: 2,
     totalOrderedQuantity: 100,
     totalReceivedQuantity: 0,
+    totalReturnedQuantity: 0,
     subtotalPaise: 8_450_000,
     createdAt: '2026-08-24T00:00:00.000Z',
     ...overrides,
@@ -164,6 +173,8 @@ function detail(overrides: Partial<PurchaseOrderDetail> = {}): PurchaseOrderDeta
         orderedQuantity: 100,
         receivedQuantity: 0,
         remainingQuantity: 100,
+        returnedQuantity: 0,
+        returnableQuantity: 0,
         unitPurchasePricePaise: 320000,
         lineTotalPaise: 32_000_000,
       },
@@ -203,7 +214,7 @@ function receivingResult(overrides: Partial<ReceivingResult> = {}): ReceivingRes
   return {
     receipt: receipt(),
     order: detail({
-      status: 'PARTIALLY_RECEIVED',
+      status: 'PARTIAL',
       totalReceivedQuantity: 60,
       items: [
         {
@@ -212,6 +223,8 @@ function receivingResult(overrides: Partial<ReceivingResult> = {}): ReceivingRes
           orderedQuantity: 100,
           receivedQuantity: 60,
           remainingQuantity: 40,
+          returnedQuantity: 0,
+          returnableQuantity: 60,
           unitPurchasePricePaise: 320000,
           lineTotalPaise: 32_000_000,
         },
@@ -242,7 +255,8 @@ function signedIn(permissions: readonly string[]): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,
@@ -266,6 +280,7 @@ const MANAGER = [
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  'purchase:return',
 ];
 
 const ADMIN = [...MANAGER, 'supplier:delete'];
@@ -288,6 +303,7 @@ beforeEach(() => {
   api.fetchPurchaseOrders.mockResolvedValue(page([listItem()]));
   api.fetchPurchaseOrder.mockResolvedValue(detail());
   api.fetchReceipts.mockResolvedValue(page([]));
+  api.fetchPurchaseReturns.mockResolvedValue(page([]));
   catalogApi.fetchProducts.mockResolvedValue(page([]));
 });
 
@@ -310,7 +326,14 @@ describe('SuppliersScreen', () => {
 
     await renderWithProviders(<SuppliersScreen />);
 
-    expect(await screen.findByText('Inactive')).toBeTruthy();
+    /*
+     * Scoped to the ROW. "Inactive" is also the caption of a filter chip above
+     * the list, so an unscoped query matches two elements — which `findBy`
+     * reports by retrying until it times out, naming the timeout rather than
+     * the ambiguity.
+     */
+    const row = await screen.findByLabelText(/ABC Footwear/);
+    expect(within(row).getByText('Inactive')).toBeTruthy();
   });
 
   it('filters by status through the server, not on the client', async () => {
@@ -323,6 +346,7 @@ describe('SuppliersScreen', () => {
     await waitFor(() => {
       expect(api.fetchSuppliers).toHaveBeenCalledWith(
         expect.objectContaining({ isActive: false }),
+        expect.anything(),
       );
     });
   });
@@ -332,7 +356,17 @@ describe('SuppliersScreen', () => {
     await renderWithProviders(<SuppliersScreen />);
     await screen.findByText('ABC Footwear');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New supplier' })).toBeNull();
+  });
+
+  it('offers New supplier to a manager', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(MANAGER);
+    await renderWithProviders(<SuppliersScreen />);
+    await screen.findByText('ABC Footwear');
+
+    expect(await screen.findByRole('button', { name: 'New supplier' })).toBeTruthy();
   });
 });
 
@@ -358,10 +392,11 @@ describe('SupplierDetailScreen', () => {
 
     expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
       expect.objectContaining({ supplierId: 'sup-1' }),
+      expect.anything(),
     );
   });
 
-  it('offers deactivation only to an admin, and says nothing is deleted', async () => {
+  it('offers deactivation only to an admin', async () => {
     signedIn(ADMIN);
     mockParams = { id: 'sup-1' };
 
@@ -369,7 +404,6 @@ describe('SupplierDetailScreen', () => {
     await screen.findByText('Ravi Menon');
 
     expect(screen.getByLabelText('Deactivate supplier')).toBeTruthy();
-    expect(screen.getByText(/Suppliers are never deleted/)).toBeTruthy();
   });
 
   it('withholds deactivation from a manager', async () => {
@@ -382,7 +416,12 @@ describe('SupplierDetailScreen', () => {
     expect(screen.queryByLabelText('Deactivate supplier')).toBeNull();
   });
 
-  it('deactivates through the delete route', async () => {
+  it('asks before deactivating, and says what survives', async () => {
+    /*
+     * The button no longer fires the mutation. It sits at the bottom of a
+     * scrolling detail screen — exactly where a thumb lands — and deactivating
+     * a supplier removes them from every picker in the app.
+     */
     signedIn(ADMIN);
     mockParams = { id: 'sup-1' };
     api.deactivateSupplier.mockResolvedValue(supplier({ isActive: false }));
@@ -392,9 +431,31 @@ describe('SupplierDetailScreen', () => {
 
     await fireEvent.press(screen.getByLabelText('Deactivate supplier'));
 
+    expect(await screen.findByText('Deactivate this supplier?')).toBeTruthy();
+    expect(screen.getByText(/stays on every past order/)).toBeTruthy();
+    expect(api.deactivateSupplier).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Deactivate'));
+
     await waitFor(() => {
       expect(api.deactivateSupplier).toHaveBeenCalledWith('sup-1');
     });
+  });
+
+  it('leaves the supplier alone when the confirmation is dismissed', async () => {
+    signedIn(ADMIN);
+    mockParams = { id: 'sup-1' };
+
+    await renderWithProviders(<SupplierDetailScreen />);
+    await screen.findByText('Ravi Menon');
+
+    await fireEvent.press(screen.getByLabelText('Deactivate supplier'));
+    await fireEvent.press(await screen.findByLabelText('Keep active'));
+
+    await waitFor(() => {
+      expect(screen.queryByText('Deactivate this supplier?')).toBeNull();
+    });
+    expect(api.deactivateSupplier).not.toHaveBeenCalled();
   });
 });
 
@@ -411,7 +472,7 @@ describe('PurchasesScreen', () => {
     expect(screen.getByText('ABC Footwear')).toBeTruthy();
     expect(screen.getByText(/2 items/)).toBeTruthy();
     // The status chip and the row badge share a label, so scope to the row.
-    expect(screen.getByLabelText('PO-2026-000124, Ordered')).toBeTruthy();
+    expect(screen.getByLabelText('PO-2026-000124, Pending')).toBeTruthy();
   });
 
   it('filters by status through the server', async () => {
@@ -419,11 +480,12 @@ describe('PurchasesScreen', () => {
     await renderWithProviders(<PurchasesScreen />);
     await screen.findByText('PO-2026-000124');
 
-    await fireEvent.press(screen.getByLabelText('Partially received'));
+    await fireEvent.press(screen.getByLabelText('Partial'));
 
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
-        expect.objectContaining({ status: 'PARTIALLY_RECEIVED' }),
+        expect.objectContaining({ status: 'PARTIAL' }),
+        expect.anything(),
       );
     });
   });
@@ -437,6 +499,7 @@ describe('PurchasesScreen', () => {
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenCalledWith(
         expect.objectContaining({ status: 'DRAFT' }),
+        expect.anything(),
       );
     });
 
@@ -444,6 +507,7 @@ describe('PurchasesScreen', () => {
     await waitFor(() => {
       expect(api.fetchPurchaseOrders).toHaveBeenLastCalledWith(
         expect.objectContaining({ status: null }),
+        expect.anything(),
       );
     });
   });
@@ -453,7 +517,17 @@ describe('PurchasesScreen', () => {
     await renderWithProviders(<PurchasesScreen />);
     await screen.findByText('PO-2026-000124');
 
-    expect(screen.queryByLabelText('New')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New order' })).toBeNull();
+  });
+
+  it('offers New order to a manager', async () => {
+    // The twin of the test above, which passes for any label that does not
+    // match: without this, renaming the button would leave it testing nothing.
+    signedIn(MANAGER);
+    await renderWithProviders(<PurchasesScreen />);
+    await screen.findByText('PO-2026-000124');
+
+    expect(await screen.findByRole('button', { name: 'New order' })).toBeTruthy();
   });
 });
 
@@ -463,7 +537,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
     api.fetchPurchaseOrder.mockResolvedValue(
       detail({
-        status: 'PARTIALLY_RECEIVED',
+        status: 'PARTIAL',
         totalReceivedQuantity: 60,
         items: [
           {
@@ -472,6 +546,8 @@ describe('PurchaseDetailScreen', () => {
             orderedQuantity: 100,
             receivedQuantity: 60,
             remainingQuantity: 40,
+            returnedQuantity: 0,
+            returnableQuantity: 60,
             unitPurchasePricePaise: 320000,
             lineTotalPaise: 32_000_000,
           },
@@ -481,18 +557,18 @@ describe('PurchaseDetailScreen', () => {
 
     await renderWithProviders(<PurchaseDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 / Black')).toBeTruthy();
+    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText('Ordered')).toBeTruthy();
     expect(screen.getByText('Remaining')).toBeTruthy();
     expect(screen.getByText('60 of 100 units')).toBeTruthy();
   });
 
-  it('offers Receive and Cancel on an ORDERED order', async () => {
+  it('offers Receive and Cancel on an PENDING order', async () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.getByLabelText('Cancel order')).toBeTruthy();
@@ -507,7 +583,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Edit order')).toBeTruthy();
     expect(screen.getByLabelText('Submit to supplier')).toBeTruthy();
@@ -519,16 +595,13 @@ describe('PurchaseDetailScreen', () => {
   it('will not offer Cancel once part of the order has arrived', async () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
-    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIALLY_RECEIVED' }));
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIAL' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
-    expect(
-      screen.getByText(/partly delivered order cannot be cancelled/),
-    ).toBeTruthy();
   });
 
   it('offers nothing but history on a RECEIVED order', async () => {
@@ -537,12 +610,11 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'RECEIVED' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
     expect(screen.queryByLabelText('Edit order')).toBeNull();
-    expect(screen.getByText(/This order is complete/)).toBeTruthy();
   });
 
   it('withholds every action from STAFF', async () => {
@@ -550,7 +622,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -571,10 +643,10 @@ describe('PurchaseDetailScreen', () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
-    api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'ORDERED' }));
+    api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 
@@ -596,7 +668,7 @@ describe('PurchaseDetailScreen', () => {
     );
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 / Black');
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 
@@ -643,6 +715,7 @@ describe('NewPurchaseScreen', () => {
       expect(api.fetchSuppliers).toHaveBeenCalledWith(
         // Only ACTIVE suppliers can take a new order.
         expect.objectContaining({ isActive: true }),
+        expect.anything(),
       );
     });
   });
@@ -670,7 +743,7 @@ describe('ReceiveScreen', () => {
     signedIn(MANAGER);
     api.fetchPurchaseOrder.mockResolvedValue(
       detail({
-        status: 'PARTIALLY_RECEIVED',
+        status: 'PARTIAL',
         items: [
           {
             id: 'line-1',
@@ -678,6 +751,8 @@ describe('ReceiveScreen', () => {
             orderedQuantity: 100,
             receivedQuantity: 60,
             remainingQuantity: 40,
+            returnedQuantity: 0,
+            returnableQuantity: 60,
             unitPurchasePricePaise: 320000,
             lineTotalPaise: 32_000_000,
           },
@@ -895,8 +970,253 @@ describe('ReceiveScreen', () => {
     await fireEvent.press(screen.getByLabelText('Confirm receipt'));
 
     await waitFor(() => {
-      expect(screen.getByText('No connection. Check your internet and try again.')).toBeTruthy();
+      // NOT "failed": a request that got no answer may still have been carried
+      // out, and the app is not allowed to guess which.
+      expect(screen.getByText("Couldn't confirm the receipt")).toBeTruthy();
     });
     expect(api.receivePurchaseOrder).toHaveBeenCalledTimes(1);
+  });
+});
+
+/* ========================================================================= */
+/* Returns to supplier                                                       */
+/* ========================================================================= */
+
+/** A fully received order with 10 already returned and 90 still returnable. */
+function returnableDetail(overrides: Partial<PurchaseOrderDetail> = {}): PurchaseOrderDetail {
+  return detail({
+    status: 'RECEIVED',
+    totalReceivedQuantity: 100,
+    totalReturnedQuantity: 10,
+    items: [
+      {
+        id: 'line-1',
+        variant: VARIANT,
+        orderedQuantity: 100,
+        receivedQuantity: 100,
+        remainingQuantity: 0,
+        returnedQuantity: 10,
+        returnableQuantity: 90,
+        unitPurchasePricePaise: 320000,
+        lineTotalPaise: 32_000_000,
+      },
+    ],
+    ...overrides,
+  });
+}
+
+function purchaseReturn(overrides: Partial<PurchaseReturn> = {}): PurchaseReturn {
+  return {
+    id: 'ret-1',
+    purchaseOrder: 'po-1',
+    purchaseOrderNumber: 'PO-2026-000124',
+    location: 'SHOP',
+    lines: [
+      {
+        id: 'retl-1',
+        purchaseOrderItem: 'line-1',
+        variant: VARIANT,
+        quantity: 10,
+        unitPurchasePricePaise: 320000,
+        lineTotalPaise: 3_200_000,
+        movementId: 'mv-9',
+      },
+    ],
+    returnedBy: { id: 'user-1', name: 'Dhruw' },
+    returnedAt: '2026-08-25T09:00:00.000Z',
+    reason: 'Damaged soles',
+    idempotencyKey: 'ret-key-1',
+    totalQuantity: 10,
+    totalValuePaise: 3_200_000,
+    createdAt: '2026-08-25T09:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function returnResult(overrides: Partial<PurchaseReturnResult> = {}): PurchaseReturnResult {
+  return {
+    purchaseReturn: purchaseReturn({ location: 'GODOWN' }),
+    order: returnableDetail(),
+    inventory: [{ id: 'inv-1', variantId: 'var-1', location: 'GODOWN', quantity: 20 }],
+    movementIds: ['mv-9'],
+    replayed: false,
+    ...overrides,
+  };
+}
+
+describe('PurchaseDetailScreen: returns to supplier', () => {
+  beforeEach(() => {
+    mockParams = { id: 'po-1' };
+  });
+
+  it('offers Return to supplier on a received order with something returnable', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Return to supplier'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/purchases/return',
+      params: { id: 'po-1' },
+    });
+  });
+
+  it('withholds the return from STAFF, who lack purchase:return', async () => {
+    signedIn(STAFF);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('does not offer a return before anything has arrived', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('does not offer a return once everything received has gone back', async () => {
+    signedIn(MANAGER);
+    const base = returnableDetail();
+    api.fetchPurchaseOrder.mockResolvedValue(
+      returnableDetail({
+        items: [{ ...base.items[0]!, returnedQuantity: 100, returnableQuantity: 0 }],
+      }),
+    );
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(screen.queryByLabelText('Return to supplier')).toBeNull();
+  });
+
+  it('shows the returned quantity and the returns history', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+    api.fetchPurchaseReturns.mockResolvedValue(page([purchaseReturn()]));
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    expect(await screen.findByText('RETURNS TO SUPPLIER')).toBeTruthy();
+    expect(screen.getByText('−10')).toBeTruthy();
+    expect(screen.getByText('Damaged soles')).toBeTruthy();
+    expect(screen.getByText('Returned to supplier')).toBeTruthy();
+    expect(api.fetchPurchaseReturns).toHaveBeenCalled();
+  });
+
+  it('does not fetch the returns history without purchase:history', async () => {
+    signedIn(['purchase:read']);
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+
+    expect(api.fetchPurchaseReturns).not.toHaveBeenCalled();
+  });
+});
+
+describe('ReturnScreen', () => {
+  beforeEach(() => {
+    mockParams = { id: 'po-1' };
+    api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
+  });
+
+  it('refuses to render when nothing can be returned', async () => {
+    signedIn(MANAGER);
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
+
+    await renderWithProviders(<ReturnScreen />);
+
+    expect(await screen.findByText('Nothing can be returned')).toBeTruthy();
+  });
+
+  it('caps each line at what can still be returned', async () => {
+    signedIn(MANAGER);
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '95');
+
+    expect(await screen.findByText(/Only 90 can be returned/)).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    expect(screen.queryByLabelText('Confirm return')).toBeNull();
+    expect(api.returnPurchaseOrder).not.toHaveBeenCalled();
+  });
+
+  it('reviews, then sends the location, the lines, the reason and an idempotency key', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockResolvedValue(returnResult());
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '4');
+    await fireEvent.changeText(screen.getByLabelText('Reason (optional)'), 'Damaged soles');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+
+    expect(await screen.findByLabelText('Confirm return')).toBeTruthy();
+    expect(screen.getByText('Leaving from')).toBeTruthy();
+    expect(api.returnPurchaseOrder).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    await waitFor(() => {
+      expect(api.returnPurchaseOrder).toHaveBeenCalledTimes(1);
+    });
+    const [orderId, body] = api.returnPurchaseOrder.mock.calls[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(orderId).toBe('po-1');
+    expect(body).toMatchObject({
+      location: 'GODOWN',
+      lines: [{ purchaseOrderItem: 'line-1', quantity: 4 }],
+      reason: 'Damaged soles',
+    });
+    expect(typeof body.idempotencyKey).toBe('string');
+    expect(await screen.findByText('Return recorded')).toBeTruthy();
+  });
+
+  it('shows a friendly message and says nothing changed when the server refuses', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockRejectedValue(
+      new ApiError('server wording', { code: 'PURCHASE_RETURN_EXCEEDS_RECEIVED', status: 409 }),
+    );
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '5');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    expect(
+      await screen.findByText("You can't return more than was received on this line."),
+    ).toBeTruthy();
+    expect(screen.getByText('No stock was changed. You can safely try again.')).toBeTruthy();
+  });
+
+  it('explains a shortage at the chosen location', async () => {
+    signedIn(MANAGER);
+    api.returnPurchaseOrder.mockRejectedValue(
+      new ApiError('Not enough stock.', { code: 'INSUFFICIENT_STOCK', status: 409 }),
+    );
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByText('Up to 90 can be returned');
+
+    await fireEvent.changeText(screen.getByLabelText(/Return quantity for/), '5');
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    await fireEvent.press(screen.getByLabelText('Confirm return'));
+
+    expect(await screen.findByText('No stock was changed. You can safely try again.')).toBeTruthy();
   });
 });

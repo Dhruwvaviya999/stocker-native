@@ -46,7 +46,7 @@ describe('movementDelta', () => {
   it.each([
     ['PURCHASE', 12, 12],
     ['TRANSFER_IN', 5, 5],
-    ['RETURN', 3, 3],
+    ['SALES_RETURN', 3, 3],
   ] as const)('treats %s as an increase of %i', (type, quantity, expected) => {
     expect(movementDelta({ type, quantity })).toBe(expected);
   });
@@ -54,6 +54,7 @@ describe('movementDelta', () => {
   it.each([
     ['SALE', 7, -7],
     ['TRANSFER_OUT', 10, -10],
+    ['PURCHASE_RETURN', 3, -3],
   ] as const)('treats %s as a decrease of %i', (type, quantity, expected) => {
     expect(movementDelta({ type, quantity })).toBe(expected);
   });
@@ -91,7 +92,7 @@ describe('movementDirection and movementTone', () => {
   it('colours an adjustment that removes stock like any other decrease', () => {
     expect(movementTone({ type: 'ADJUSTMENT', quantity: -5 })).toBe('destructive');
     expect(movementTone({ type: 'SALE', quantity: 5 })).toBe('destructive');
-    expect(movementTone({ type: 'RETURN', quantity: 5 })).toBe('success');
+    expect(movementTone({ type: 'SALES_RETURN', quantity: 5 })).toBe('success');
   });
 });
 
@@ -141,12 +142,13 @@ describe('productLabel', () => {
     articleName: 'Nike Air Max 90',
     variantId: 'v1',
     sku: 'AIR-1024-9-BLACK',
+    sizeType: 'BIG' as const,
     size: '9',
     color: 'Black',
   };
 
   it('combines the name with its attributes', () => {
-    expect(productLabel(product)).toBe('Nike Air Max 90 · 9 / Black');
+    expect(productLabel(product)).toBe('Nike Air Max 90 · 9 · Black · BIG');
     expect(productSubLabel(product)).toBe('AIR-1024 · AIR-1024-9-BLACK');
   });
 
@@ -299,7 +301,20 @@ describe('parseInsufficientStock', () => {
     const parsed = parseInsufficientStock(
       insufficientStockError(['requested 30', 'available 4', 'location SHOP']),
     );
-    expect(parsed).toEqual({ requested: 30, available: 4, location: 'SHOP' });
+    expect(parsed).toEqual({ requested: 30, available: 4, location: 'SHOP', line: null });
+  });
+
+  it('reads which line of a multi-item transfer was short', () => {
+    const parsed = parseInsufficientStock(
+      insufficientStockError([
+        'requested 5',
+        'available 2',
+        'location GODOWN',
+        'line 1',
+        'variant 68af1a2b3c4d5e6f70819101',
+      ]),
+    );
+    expect(parsed).toEqual({ requested: 5, available: 2, location: 'GODOWN', line: 1 });
   });
 
   it('returns null rather than a half-parsed result', () => {
@@ -317,7 +332,7 @@ describe('parseInsufficientStock', () => {
     const parsed = parseInsufficientStock(
       insufficientStockError(['requested 30', 'available 4', 'location WAREHOUSE']),
     );
-    expect(parsed).toEqual({ requested: 30, available: 4, location: null });
+    expect(parsed).toEqual({ requested: 30, available: 4, location: null, line: null });
   });
 
   it('returns null for any other code', () => {
@@ -419,8 +434,9 @@ describe('countActiveInventoryFilters', () => {
         location: 'SHOP',
         stockState: 'out',
         brandId: 'b1',
+        sizeType: 'SMALL',
       }),
-    ).toBe(3);
+    ).toBe(4);
   });
 });
 

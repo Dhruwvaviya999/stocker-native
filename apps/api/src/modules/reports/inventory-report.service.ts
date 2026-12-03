@@ -1,3 +1,4 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -15,6 +16,7 @@ import {
   InventoryMovement,
   type InventoryMovementDocument,
 } from '@/modules/inventory/schemas/inventory-movement.schema';
+import { StockState } from '@/modules/inventory/enums/stock-state.enum';
 import { Inventory, type InventoryDocument } from '@/modules/inventory/schemas/inventory.schema';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
@@ -101,7 +103,14 @@ export class InventoryReportService {
     const [faceted] = await this.inventoryModel
       .aggregate<{
         byLocation: { _id: InventoryLocation; positions: number; units: number }[];
-        totals: { positions: number; totalUnits: number; zeroStockPositions: number }[];
+        totals: {
+          positions: number;
+          totalUnits: number;
+          zeroStockPositions: number;
+          lowStockPositions: number;
+          outOfStockPositions: number;
+          reorderPolicyPositions: number;
+        }[];
         withStock: { variants: number }[];
       }>([
         { $match: company },
@@ -123,6 +132,22 @@ export class InventoryReportService {
                   positions: { $sum: 1 },
                   totalUnits: { $sum: '$quantity' },
                   zeroStockPositions: { $sum: { $cond: [{ $eq: ['$quantity', 0] }, 1, 0] } },
+                  // Counted from the STORED state (Phase 12), not recomputed
+                  // from quantity and threshold. The report and the alerting
+                  // have to agree about what is low, and they can only be
+                  // guaranteed to agree by reading the same field.
+                  lowStockPositions: {
+                    $sum: { $cond: [{ $eq: ['$stockState', StockState.LOW] }, 1, 0] },
+                  },
+                  outOfStockPositions: {
+                    $sum: { $cond: [{ $eq: ['$stockState', StockState.OUT_OF_STOCK] }, 1, 0] },
+                  },
+                  // How much of the shop is actually watched. A low-stock count
+                  // of zero means something very different when no position has
+                  // a threshold at all, and the dashboard says so.
+                  reorderPolicyPositions: {
+                    $sum: { $cond: [{ $ne: [{ $ifNull: ['$reorderPoint', null] }, null] }, 1, 0] },
+                  },
                 },
               },
             ],
@@ -144,6 +169,9 @@ export class InventoryReportService {
       positions: 0,
       totalUnits: 0,
       zeroStockPositions: 0,
+      lowStockPositions: 0,
+      outOfStockPositions: 0,
+      reorderPolicyPositions: 0,
     };
     const withStock = faceted?.withStock ?? [];
 
@@ -169,6 +197,9 @@ export class InventoryReportService {
       }),
       zeroStockPositions: overall.zeroStockPositions,
       variantsWithStock: withStock[0]?.variants ?? 0,
+      lowStockPositions: overall.lowStockPositions,
+      outOfStockPositions: overall.outOfStockPositions,
+      reorderPolicyPositions: overall.reorderPolicyPositions,
     };
   }
 
@@ -209,7 +240,7 @@ export class InventoryReportService {
 
     const variants = await this.variantModel
       .find({ ...company, _id: { $in: rows.map((row) => row._id) } })
-      .select({ sku: 1, size: 1, color: 1, product: 1 })
+      .select({ sku: 1, size: 1, color: 1, sizeType: 1, product: 1 })
       .lean()
       .exec();
 
@@ -234,6 +265,7 @@ export class InventoryReportService {
         articleNo: product?.articleNo ?? '',
         articleName: product?.articleName ?? '',
         sku: variant?.sku ?? '',
+        sizeType: variant?.sizeType ?? SizeType.BIG,
         units: row.units,
         byLocation: row.byLocation,
       };
@@ -310,7 +342,8 @@ export class InventoryReportService {
       rows: summaryRows,
       unitsReceived: unitsOf(MovementType.PURCHASE),
       unitsIssued: unitsOf(MovementType.SALE),
-      unitsReturned: unitsOf(MovementType.RETURN),
+      unitsReturned: unitsOf(MovementType.SALES_RETURN),
+      unitsReturnedToSupplier: unitsOf(MovementType.PURCHASE_RETURN),
       // ONE LEG ONLY. Counting both would double the goods; the outbound leg is
       // chosen because a transfer is initiated by sending, and every transfer
       // has exactly one of each.
@@ -342,6 +375,7 @@ export class InventoryReportService {
         received: number;
         issued: number;
         returned: number;
+        returnedToSupplier: number;
         adjusted: number;
       }>([
         {
@@ -352,7 +386,8 @@ export class InventoryReportService {
               $in: [
                 MovementType.PURCHASE,
                 MovementType.SALE,
-                MovementType.RETURN,
+                MovementType.SALES_RETURN,
+                MovementType.PURCHASE_RETURN,
                 MovementType.ADJUSTMENT,
               ],
             },
@@ -363,7 +398,8 @@ export class InventoryReportService {
             _id: bucketExpression('createdAt', bucket, period),
             received: { $sum: unitsWhenType(MovementType.PURCHASE) },
             issued: { $sum: unitsWhenType(MovementType.SALE) },
-            returned: { $sum: unitsWhenType(MovementType.RETURN) },
+            returned: { $sum: unitsWhenType(MovementType.SALES_RETURN) },
+            returnedToSupplier: { $sum: unitsWhenType(MovementType.PURCHASE_RETURN) },
             // Signed, because an adjustment's sign is its meaning.
             adjusted: {
               $sum: {
@@ -384,6 +420,7 @@ export class InventoryReportService {
         received: 0,
         issued: 0,
         returned: 0,
+        returnedToSupplier: 0,
         adjusted: 0,
       }),
       (bucketStart, row) => ({
@@ -391,6 +428,7 @@ export class InventoryReportService {
         received: row.received,
         issued: row.issued,
         returned: row.returned,
+        returnedToSupplier: row.returnedToSupplier,
         adjusted: row.adjusted,
       }),
       now,

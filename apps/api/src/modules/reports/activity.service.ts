@@ -1,3 +1,4 @@
+import { SizeType } from '@/modules/catalog/enums/size-type.enum';
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -5,7 +6,10 @@ import { Model, Types } from 'mongoose';
 import { paginate, type PaginatedResult } from '@/common/types/paginated';
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import { INVENTORY_LOCATION_LABEL } from '@/modules/inventory/enums/inventory-location.enum';
-import { MovementType } from '@/modules/inventory/enums/movement-type.enum';
+import {
+  MovementReferenceType,
+  MovementType,
+} from '@/modules/inventory/enums/movement-type.enum';
 import {
   InventoryMovement,
   type InventoryMovementDocument,
@@ -61,15 +65,17 @@ interface RawEntry {
  * The recent-activity feed. Read-only.
  *
  * FOUR SOURCES, NO DUPLICATES. Sales, purchase receipts and MANUAL inventory
- * movements — where "manual" means a ledger entry with no `referenceType`, which
- * is precisely how the engine marks a movement that no document raised.
+ * movements — where "manual" means a ledger entry no purchase or sale raised.
+ * The engine marks those with a PURCHASE_ORDER or SALE `referenceType`;
+ * hand-driven work carries none, except a transfer, whose legs carry TRANSFER
+ * (their transfer record).
  *
  * That exclusion is the whole design. Fulfilling a three-line sale writes three
  * SALE movements; including them would show one sale four times — once as itself
  * and once per line — which is how an activity feed becomes unreadable on the
  * busiest day of the month. A sale appears as a sale, a delivery as a delivery,
- * and the ledger contributes only the operations that have no document of their
- * own: adjustments, transfers, and hand-keyed stock in and out.
+ * and the ledger contributes only the operations that have no feed source of
+ * their own: adjustments, transfers, and hand-keyed stock in and out.
  *
  * EVERY SOURCE IS DATE-BOUNDED, SORTED BY ITS OWN INDEX AND LIMITED. No source
  * is scanned; each is a bounded index walk that stops early.
@@ -281,16 +287,19 @@ export class ActivityService {
   }
 
   /**
-   * Ledger entries that no document raised.
+   * Ledger entries that no purchase or sale raised.
    *
    * TWO CLAUSES, AND BOTH ARE LOAD-BEARING.
    *
-   * `referenceType: { $exists: false }` is the first: the engine sets that field
-   * when and only when a purchase or a sale caused the movement. What is left is
-   * the hand-driven work — adjustments, transfers, and stock keyed in or out
-   * directly — which has no document of its own and would otherwise never appear
-   * in the feed at all. Without it, fulfilling a three-line sale would show that
-   * sale four times: once as itself and once per line.
+   * `referenceType` absent or TRANSFER is the first: the engine sets a
+   * PURCHASE_ORDER or SALE reference when a purchase or a sale caused the
+   * movement, and those appear in the feed as themselves. What is left is the
+   * hand-driven work — adjustments, transfers, and stock keyed in or out
+   * directly — which would otherwise never appear in the feed at all. A
+   * transfer has a record of its own, but no feed source of its own, so its
+   * legs stay here. (`null` in `$in` also matches an absent field.) Without
+   * it, fulfilling a three-line sale would show that sale four times: once as
+   * itself and once per line.
    *
    * `type: { $ne: TRANSFER_IN }` is the second, and it is easy to miss. ONE
    * transfer writes TWO ledger entries — an OUT leg at the source and an IN leg
@@ -304,7 +313,7 @@ export class ActivityService {
     return {
       ...companyFilter(context.id),
       createdAt: dateRange(period),
-      referenceType: { $exists: false },
+      referenceType: { $in: [null, MovementReferenceType.TRANSFER] },
       type: { $ne: MovementType.TRANSFER_IN },
     };
   }
@@ -372,7 +381,7 @@ export class ActivityService {
 
     const variants = await this.variantModel
       .find({ ...company, _id: { $in: [...new Set(variantIds.map(String))] } })
-      .select({ sku: 1, size: 1, color: 1, product: 1 })
+      .select({ sku: 1, size: 1, color: 1, sizeType: 1, product: 1 })
       .lean()
       .exec();
 
@@ -387,7 +396,7 @@ export class ActivityService {
     return new Map(
       variants.map((variant) => {
         const name = byProduct.get(variant.product.toString())?.articleName ?? variant.sku;
-        const attributes = [variant.size, variant.color].filter(
+        const attributes = [variant.size, variant.color, variant.sizeType ?? SizeType.BIG].filter(
           (part): part is string => part !== undefined && part !== '',
         );
 
@@ -450,7 +459,8 @@ function unitWord(count: number): string {
 const MOVEMENT_ACTIVITY_TYPE: Readonly<Record<MovementType, ActivityType>> = {
   [MovementType.PURCHASE]: 'STOCK_IN',
   [MovementType.SALE]: 'STOCK_OUT',
-  [MovementType.RETURN]: 'STOCK_IN',
+  [MovementType.SALES_RETURN]: 'STOCK_IN',
+  [MovementType.PURCHASE_RETURN]: 'STOCK_OUT',
   [MovementType.TRANSFER_IN]: 'STOCK_TRANSFERRED',
   [MovementType.TRANSFER_OUT]: 'STOCK_TRANSFERRED',
   [MovementType.ADJUSTMENT]: 'STOCK_ADJUSTED',
@@ -459,7 +469,8 @@ const MOVEMENT_ACTIVITY_TYPE: Readonly<Record<MovementType, ActivityType>> = {
 const MOVEMENT_TITLE: Readonly<Record<MovementType, string>> = {
   [MovementType.PURCHASE]: 'Stock booked in',
   [MovementType.SALE]: 'Stock issued',
-  [MovementType.RETURN]: 'Stock returned',
+  [MovementType.SALES_RETURN]: 'Customer return',
+  [MovementType.PURCHASE_RETURN]: 'Stock returned to supplier',
   [MovementType.TRANSFER_IN]: 'Stock transferred in',
   [MovementType.TRANSFER_OUT]: 'Stock transferred',
   [MovementType.ADJUSTMENT]: 'Stock adjusted',
@@ -468,7 +479,8 @@ const MOVEMENT_TITLE: Readonly<Record<MovementType, string>> = {
 /** Direction as a multiplier. ADJUSTMENT is 1 because its quantity is already signed. */
 const MOVEMENT_SIGN: Readonly<Record<MovementType, 1 | -1>> = {
   [MovementType.PURCHASE]: 1,
-  [MovementType.RETURN]: 1,
+  [MovementType.SALES_RETURN]: 1,
+  [MovementType.PURCHASE_RETURN]: -1,
   [MovementType.TRANSFER_IN]: 1,
   [MovementType.SALE]: -1,
   [MovementType.TRANSFER_OUT]: -1,

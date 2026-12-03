@@ -112,7 +112,7 @@ with the two it derives from.
 ### Status is a state machine
 
 ```
-DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED ──receive──▶ RECEIVED
+DRAFT ──submit──▶ PENDING ──receive──▶ PARTIAL ──receive──▶ RECEIVED
   │                  │                         │
   └──cancel──▶ CANCELLED ◀──cancel─────────────┘  ✗ not allowed
 ```
@@ -120,8 +120,8 @@ DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED �
 | State | Meaning |
 |---|---|
 | `DRAFT` | Being written. The **only** editable state. |
-| `ORDERED` | Placed with the supplier. Commercially locked. |
-| `PARTIALLY_RECEIVED` | Some arrived, some outstanding. **Derived.** |
+| `PENDING` | Placed with the supplier. Commercially locked. |
+| `PARTIAL` | Some arrived, some outstanding. **Derived.** |
 | `RECEIVED` | All arrived. Terminal. **Derived.** |
 | `CANCELLED` | Abandoned. Terminal. |
 
@@ -130,7 +130,7 @@ DRAFT ──submit──▶ ORDERED ──receive──▶ PARTIALLY_RECEIVED �
 `/submit`, `/cancel` or `/receive`. If a client could declare `RECEIVED`, the
 word would stop being evidence that anything arrived.
 
-`PARTIALLY_RECEIVED → CANCELLED` is **refused**. Some of those goods are on a
+`PARTIAL → CANCELLED` is **refused**. Some of those goods are on a
 shelf and their movements are in the ledger; marking the order cancelled would
 claim they never came. Short-closing the outstanding part is a real workflow, but
 a different one, and Phase 6 does not implement it rather than pretending this
@@ -416,7 +416,7 @@ pnpm --filter @stocker/api sync:indexes
 ## Development seed
 
 ```bash
-pnpm --filter @stocker/api seed:purchasing -- <company-slug>
+pnpm --filter @stocker/api seed:purchasing -- <company-code>
 ```
 
 Creates suppliers and a spread of orders across every status, receiving some of
@@ -427,8 +427,8 @@ Requires a transaction-capable MongoDB, like every receive.
 
 ## Known limitations
 
-- **No amendments.** An `ORDERED` order cannot be edited. Cancel and re-raise.
-- **No short-close.** A `PARTIALLY_RECEIVED` order cannot be cancelled, so an
+- **No amendments.** A `PENDING` order cannot be edited. Cancel and re-raise.
+- **No short-close.** A `PARTIAL` order cannot be cancelled, so an
   order the supplier never completes stays open.
 - **No over-receiving policy.** Strict by design; a tolerance would need an
   explicit per-company setting.
@@ -449,3 +449,27 @@ Requires a transaction-capable MongoDB, like every receive.
 - A receipt is immutable. Correct with an inventory adjustment.
 - Timestamps are server-assigned and UTC. A device clock is never authoritative.
 - New operations get their own permission, in the central matrix.
+
+## Purchase returns
+
+Received goods sent back to the supplier against a purchase order.
+
+```
+POST /api/v1/purchase-orders/:id/returns     purchase:return   (ADMIN, MANAGER)
+GET  /api/v1/purchase-orders/:id/returns     purchase:history
+```
+
+Body: `{ location, lines: [{ purchaseOrderItem, quantity }], idempotencyKey, reason? }`.
+
+- Only on a `PARTIAL` or `RECEIVED` order (`PURCHASE_RETURN_NOT_ALLOWED` otherwise).
+- Per line, at most `receivedQuantity - returnedQuantity`
+  (`PURCHASE_RETURN_EXCEEDS_RECEIVED`). The limit is in the update's filter, so two
+  concurrent returns cannot both use the same headroom.
+- The chosen location must hold the stock (`INSUFFICIENT_STOCK`, the inventory engine's guard).
+- One transaction writes the `purchase_returns` document, a `PURCHASE_RETURN` movement per
+  line (`referenceType: PURCHASE_ORDER`), the stock decrease and each line's
+  `returnedQuantity`. Idempotent per key, like receiving.
+- The order's status does not change, and neither does the pending quantity
+  (`ordered - received`). `returnedQuantity` is a separate counter; the returnable quantity
+  (`received - returned`) is computed on read.
+- Audited as `PURCHASE_RETURNED` after commit.

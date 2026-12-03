@@ -8,15 +8,28 @@
 
 export type { AuthTokens } from '@/lib/auth';
 
-export { loginSchema, registerSchema, type LoginValues, type RegisterValues } from './schemas';
-export { installAuthInterceptors, selectCompany, syncCompanyContext } from './session';
+export {
+  loginSchema,
+  passwordSchema,
+  platformLoginSchema,
+  type LoginValues,
+  type PlatformLoginValues,
+} from './schemas';
+export {
+  installAuthInterceptors,
+  revalidateSession,
+  selectCompany,
+  syncCompanyContext,
+} from './session';
 export {
   authResponseSchema,
   authUserSchema,
+  companyLoginResponseSchema,
   currentUserSchema,
   globalRoleSchema,
   type AuthResponse,
   type AuthUser,
+  type CompanyLoginResponse,
   type CurrentUser,
   type GlobalRole,
 } from './types';
@@ -24,6 +37,7 @@ export {
   useAuthBootstrap,
   useLogin,
   useLogout,
-  useRegister,
+  usePlatformLogin,
+  useSessionRevalidation,
   type AuthMutationResult,
 } from './use-auth';

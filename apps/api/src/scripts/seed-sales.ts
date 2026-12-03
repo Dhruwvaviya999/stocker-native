@@ -1,7 +1,7 @@
 /**
  * Fills one company's sales data with realistic sample records.
  *
- *   pnpm --filter @stocker/api seed:sales -- stocker-dev
+ *   pnpm --filter @stocker/api seed:sales -- STEP
  *
  * Runs through the real services, so everything obeys the same validation, state
  * machine and tenant rules a request would — and the sales it fulfils move stock
@@ -41,6 +41,7 @@ import { Customer, type CustomerDocument } from '@/modules/sales/schemas/custome
 import { Sale, type SaleDocument } from '@/modules/sales/schemas/sale.schema';
 import { toAuthUser } from '@/modules/users/dto/auth-user.dto';
 import { User, type UserDocument } from '@/modules/users/schemas/user.schema';
+import { assertSafeScriptEnvironment } from './script-safety';
 
 const CUSTOMERS = [
   {
@@ -90,14 +91,20 @@ function parseArgs(argv: readonly string[]): string | null {
 
 async function main(): Promise<void> {
   const logger = new Logger('SeedSales');
-  const slug = parseArgs(process.argv);
 
-  if (slug === null) {
+  // BEFORE anything connects. A script that is going to refuse should not
+  // first open a connection to the database it is refusing to touch.
+  if (!assertSafeScriptEnvironment(logger, 'Seeding sales data')) {
+    process.exit(1);
+  }
+  const code = parseArgs(process.argv);
+
+  if (code === null) {
     logger.error(
-      'Usage: pnpm --filter @stocker/api seed:sales -- <company-slug>\n' +
+      'Usage: pnpm --filter @stocker/api seed:sales -- <company-code>\n' +
         'Seed the catalog and inventory first:\n' +
-        '  pnpm --filter @stocker/api seed:catalog -- <company-slug>\n' +
-        '  pnpm --filter @stocker/api seed:inventory -- <company-slug>',
+        '  pnpm --filter @stocker/api seed:catalog -- <company-code>\n' +
+        '  pnpm --filter @stocker/api seed:inventory -- <company-code>',
     );
     process.exit(1);
   }
@@ -137,9 +144,9 @@ async function main(): Promise<void> {
       process.exit(1);
     }
 
-    const company = await companyModel.findOne({ slug: slug.toLowerCase() }).exec();
+    const company = await companyModel.findOne({ code: code.trim().toUpperCase() }).exec();
     if (company === null) {
-      logger.error(`No company with slug "${slug}".`);
+      logger.error(`No company with code "${code}".`);
       process.exit(1);
     }
 
@@ -198,23 +205,23 @@ async function main(): Promise<void> {
       logger.error(
         `"${company.name}" has ${String(variants.length)} active variant(s) with at least 5 units ` +
           `at the Shop; 5 are needed.\n` +
-          `Run: pnpm --filter @stocker/api seed:inventory -- ${company.slug}`,
+          `Run: pnpm --filter @stocker/api seed:inventory -- ${company.code}`,
       );
       process.exit(1);
     }
 
     const context: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
     const actor = toAuthUser(actorDoc);
 
-    logger.log(`Seeding sales for "${company.name}" (${company.slug}) as ${actor.email}`);
+    logger.log(`Seeding sales for "${company.name}" (${company.code}) as ${adminMembership.username}`);
 
     const customerIds: string[] = [];
     for (const seed of CUSTOMERS) {
-      const created = await customers.create(context, {
+      const created = await customers.create(context, actor, {
         name: seed.name,
         phone: seed.phone,
         ...('email' in seed && seed.email !== undefined ? { email: seed.email } : {}),

@@ -23,7 +23,9 @@ import {
   CreateSupplierDto,
   PurchaseOrderQueryDto,
   ReceiptQueryDto,
+  PurchaseReturnQueryDto,
   ReceivePurchaseOrderDto,
+  ReturnPurchaseOrderDto,
   SetStatusDto,
   SupplierQueryDto,
   UpdatePurchaseOrderDto,
@@ -34,11 +36,14 @@ import {
   type PurchaseOrderDetailView,
   type PurchaseOrderListItemView,
   type PurchaseReceiptView,
+  type PurchaseReturnResultView,
+  type PurchaseReturnView,
   type ReceivingResultView,
   type SupplierView,
 } from './dto/purchasing-response.dto';
 import { PurchaseOrdersService } from './purchase-orders.service';
 import { PurchaseReceivingService } from './purchase-receiving.service';
+import { PurchaseReturnsService } from './purchase-returns.service';
 import { PurchasingViewService } from './purchasing-view.service';
 import { SuppliersService } from './suppliers.service';
 
@@ -61,9 +66,10 @@ export class SuppliersController {
   @HttpCode(HttpStatus.CREATED)
   async create(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Body() dto: CreateSupplierDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.create(company, dto));
+    return toSupplierView(await this.suppliers.create(company, user, dto));
   }
 
   @RequirePermissions('supplier:read')
@@ -89,20 +95,22 @@ export class SuppliersController {
   @Patch(':id')
   async update(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: UpdateSupplierDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.update(company, id, dto));
+    return toSupplierView(await this.suppliers.update(company, user, id, dto));
   }
 
   @RequirePermissions('supplier:update')
   @Patch(':id/status')
   async setStatus(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: SetStatusDto,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.setStatus(company, id, dto.isActive));
+    return toSupplierView(await this.suppliers.setStatus(company, user, id, dto.isActive));
   }
 
   /** Deactivates. Nothing is removed — see the class comment. */
@@ -111,9 +119,10 @@ export class SuppliersController {
   @HttpCode(HttpStatus.OK)
   async deactivate(
     @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
     @Param('id') id: string,
   ): Promise<SupplierView> {
-    return toSupplierView(await this.suppliers.setStatus(company, id, false));
+    return toSupplierView(await this.suppliers.setStatus(company, user, id, false));
   }
 }
 
@@ -135,6 +144,7 @@ export class PurchaseOrdersController {
   constructor(
     private readonly orders: PurchaseOrdersService,
     private readonly receiving: PurchaseReceivingService,
+    private readonly returns: PurchaseReturnsService,
     private readonly views: PurchasingViewService,
   ) {}
 
@@ -180,6 +190,23 @@ export class PurchaseOrdersController {
     };
   }
 
+  /** Goods sent back to the supplier against one order. Same permission as receipts. */
+  @RequirePermissions('purchase:history')
+  @Get(':id/returns')
+  async listReturns(
+    @CurrentCompany() company: CompanyContext,
+    @Param('id') id: string,
+    @Query() query: PurchaseReturnQueryDto,
+  ): Promise<PaginatedResult<PurchaseReturnView>> {
+    await this.orders.findByIdOrThrow(company, id);
+
+    const page = await this.returns.listReturns(company, id, query);
+    return {
+      items: await this.views.projectReturns(company, page.items),
+      meta: page.meta,
+    };
+  }
+
   @RequirePermissions('purchase:create')
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -205,7 +232,7 @@ export class PurchaseOrdersController {
   }
 
   /**
-   * DRAFT → ORDERED.
+   * DRAFT → PENDING.
    *
    * 200, not 201: nothing is created, an existing document changes state.
    */
@@ -258,6 +285,43 @@ export class PurchaseOrdersController {
 
     return {
       receipt: receipts[0]!,
+      order,
+      inventory: outcome.inventory.map((position) => ({
+        id: position._id.toString(),
+        variantId: position.variant.toString(),
+        location: position.location,
+        quantity: position.quantity,
+      })),
+      movementIds: outcome.movements.map((movement) => movement._id.toString()),
+      replayed: outcome.replayed,
+    };
+  }
+
+  /**
+   * Sends received goods back to the supplier and takes the stock out.
+   *
+   * ADMIN and MANAGER (`purchase:return`). 200 rather than 201 for the same
+   * reason as receiving: a repeat of the same request is a replay that creates
+   * nothing.
+   */
+  @RequirePermissions('purchase:return')
+  @Post(':id/returns')
+  @HttpCode(HttpStatus.OK)
+  async returnToSupplier(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ReturnPurchaseOrderDto,
+  ): Promise<PurchaseReturnResultView> {
+    const outcome = await this.returns.returnToSupplier(company, user, id, dto);
+
+    const [purchaseReturns, order] = await Promise.all([
+      this.views.projectReturns(company, [outcome.purchaseReturn]),
+      this.views.projectOrderDetail(company, outcome.order),
+    ]);
+
+    return {
+      purchaseReturn: purchaseReturns[0]!,
       order,
       inventory: outcome.inventory.map((position) => ({
         id: position._id.toString(),

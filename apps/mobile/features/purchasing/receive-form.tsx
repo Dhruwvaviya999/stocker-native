@@ -2,10 +2,15 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 
+import { RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
 import { LOCATION_LABEL, useIdempotencyKey, type InventoryLocation } from '@/features/inventory';
 import { LocationChips } from '@/features/inventory';
+import { unknownResultAdvice } from '@/lib/api';
+import { formatQuantity } from '@/lib/format';
+import { useMutationGate } from '@/lib/network';
+import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
 
 import { getPurchasingErrorMessage, isDefinitelyUnapplied } from './purchasing-errors';
@@ -84,6 +89,20 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
   const [entries, setEntries] = useState<LineEntry[]>(outstanding);
 
   const mutation = useReceivePurchaseOrder();
+
+  /*
+   * Stock is server-authoritative and is NEVER queued on the device. When the
+   * app already knows a request cannot arrive, the button says so instead of
+   * accepting a tap it would have to disown later — see `useMutationGate`.
+   */
+  const gate = useMutationGate();
+
+  /*
+   * Two taps inside one React batch both see `isPending === false`, so the
+   * disabled button and the pending guard cannot stop the second on their own.
+   * This ref flips synchronously, before React is asked anything.
+   */
+  const single = useSingleSubmit();
   const idempotency = useIdempotencyKey('receive');
 
   function setQuantity(itemId: string, value: string): void {
@@ -116,10 +135,15 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
           : null;
 
   const canContinue =
-    location !== null && invalid === undefined && selected.length > 0 && !mutation.isPending;
+    location !== null &&
+    invalid === undefined &&
+    selected.length > 0 &&
+    gate.canSubmit &&
+    !mutation.isPending;
 
   function submit(): void {
     if (!canContinue || location === null) return;
+    if (!single.begin()) return;
 
     mutation.mutate(
       {
@@ -139,6 +163,9 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
           // receipt from the same screen is a genuinely new one rather than a
           // replay of the one just recorded.
           idempotency.renew();
+        },
+        onSettled: () => {
+          single.end();
         },
       },
     );
@@ -167,7 +194,7 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
           <Text variant="bodySm" tone="muted" className="text-center">
             {result.replayed
               ? 'This delivery had already been submitted, so nothing changed. The original receipt is shown below.'
-              : `${String(result.receipt.totalQuantity)} unit${result.receipt.totalQuantity === 1 ? '' : 's'} added to ${LOCATION_LABEL[result.receipt.location]}.`}
+              : `${formatQuantity(result.receipt.totalQuantity)} added to ${LOCATION_LABEL[result.receipt.location]}.`}
           </Text>
           <Text
             variant="bodySm"
@@ -259,36 +286,42 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
             <Text variant="bodySm" tone="muted">
               Going to
             </Text>
-            <Badge label={LOCATION_LABEL[location]} tone="primary" size="md" />
+            <Badge label={LOCATION_LABEL[location]} tone="info" size="md" />
           </View>
         </Card>
 
         {mutation.isError ? (
-          <Card padding="md" className="gap-1">
-            <Text variant="bodySm" tone="destructive" weight="semibold">
-              {getPurchasingErrorMessage(mutation.error)}
-            </Text>
-            {isDefinitelyUnapplied(mutation.error) ? (
+          isDefinitelyUnapplied(mutation.error) ? (
+            <Card padding="md" className="gap-1">
+              <Text variant="bodySm" tone="destructive" weight="semibold">
+                {getPurchasingErrorMessage(mutation.error)}
+              </Text>
               <Text variant="caption" tone="muted">
                 No stock was changed. You can safely try again.
               </Text>
-            ) : (
-              // The honest version for anything we cannot be sure about — a
-              // network failure may or may not have reached the server.
-              // Retrying is still safe, because the key is unchanged.
-              <Text variant="caption" tone="muted">
-                Trying again is safe — this delivery will not be recorded twice.
-              </Text>
-            )}
-          </Card>
+            </Card>
+          ) : (
+            // NOT "failed". The server may have booked this delivery in and
+            // only the answer was lost — and a receipt recorded twice, or not
+            // at all, is a discrepancy nobody can explain a week later.
+            //
+            // Retrying IS safe, because the idempotency key is held across
+            // attempts.
+            <UnknownResultNotice operation="receipt" advice={unknownResultAdvice(true)} />
+          )
         ) : null}
+
+        {gate.blockedReason === null ? null : (
+          <RefreshNotice message={gate.blockedReason} tone="warning" />
+        )}
 
         <Button
           label="Confirm receipt"
           onPress={submit}
           // Disabled while in flight, so a second tap cannot submit a second
-          // delivery while the first is still travelling.
-          disabled={mutation.isPending}
+          // delivery while the first is still travelling — and disabled with no
+          // connection, because a delivery is never recorded on the device.
+          disabled={mutation.isPending || !gate.canSubmit}
           loading={mutation.isPending}
           fullWidth
         />
@@ -324,7 +357,7 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
         </Text>
         <LocationChips value={location} onChange={setLocation} includeAll={false} />
         <Text variant="caption" tone="subtle" className="px-gutter">
-          Every unit on this receipt goes to one location. Split deliveries are two receipts.
+          One location per receipt.
         </Text>
       </View>
 
@@ -391,6 +424,10 @@ export function ReceiveForm({ order, onDone }: ReceiveFormProps) {
       )}
 
       <View className="gap-2 px-gutter">
+        {gate.blockedReason === null ? null : (
+          <RefreshNotice message={gate.blockedReason} tone="warning" />
+        )}
+
         <Button
           label="Review receipt"
           onPress={() => setConfirming(true)}

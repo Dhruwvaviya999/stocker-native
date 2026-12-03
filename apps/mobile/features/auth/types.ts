@@ -22,18 +22,34 @@ export const authUserSchema = z.object({
   id: z.string().min(1),
   name: z.string(),
   // Validated as a plain string, not as an email: this is a server-controlled
-  // value being read, not user input being checked.
-  email: z.string(),
+  // value being read, not user input being checked. Null for company users
+  // created without one — company users sign in with a username, not an email.
+  email: z.string().nullable(),
   globalRole: globalRoleSchema,
   isActive: z.boolean(),
 });
 
+/**
+ * Refresh and platform sign-in. Company sign-in returns the same plus the
+ * company signed into — see `companyLoginResponseSchema`.
+ */
 export const authResponseSchema = z.object({
   user: authUserSchema,
   accessToken: z.string().min(1),
   refreshToken: z.string().min(1),
   /** Access-token lifetime in SECONDS. */
   expiresIn: z.number().int().positive(),
+  /**
+   * Present on company sign-in only: the membership the user signed in
+   * through, which becomes the active company. Absent on refresh and on
+   * platform sign-in.
+   */
+  company: companyMembershipSchema.optional(),
+});
+
+/** `POST /auth/login` — always carries the company signed into. */
+export const companyLoginResponseSchema = authResponseSchema.extend({
+  company: companyMembershipSchema,
 });
 
 /**
@@ -55,4 +71,5 @@ export const currentUserSchema = z.object({
 export type GlobalRole = z.infer<typeof globalRoleSchema>;
 export type AuthUser = z.infer<typeof authUserSchema>;
 export type AuthResponse = z.infer<typeof authResponseSchema>;
+export type CompanyLoginResponse = z.infer<typeof companyLoginResponseSchema>;
 export type CurrentUser = z.infer<typeof currentUserSchema>;

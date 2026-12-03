@@ -1,5 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 
+import { RateLimit } from '@/common';
+
 import type { CompanyContext } from '@/modules/authz/authz.types';
 import {
   CurrentCompanyOptional,
@@ -12,10 +14,9 @@ import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 import { AuthService } from './auth.service';
 import { CurrentUser } from './decorators/current-user.decorator';
 import { Public } from './decorators/public.decorator';
-import type { AuthResponse } from './dto/auth-response.dto';
-import { LoginDto } from './dto/login.dto';
+import type { AuthResponse, CompanyLoginResponse } from './dto/auth-response.dto';
+import { LoginDto, PlatformLoginDto } from './dto/login.dto';
 import { RefreshDto } from './dto/refresh.dto';
-import { RegisterDto } from './dto/register.dto';
 
 /**
  * Served under the `api/v1` global prefix, so these are `/api/v1/auth/*`.
@@ -28,20 +29,33 @@ import { RegisterDto } from './dto/register.dto';
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
 
-  @Public()
-  @Post('register')
-  @HttpCode(HttpStatus.CREATED)
-  register(@Body() dto: RegisterDto): Promise<AuthResponse> {
-    return this.authService.register(dto);
-  }
-
+  /*
+   * There is NO registration endpoint. Company users are created by their
+   * company's ADMIN, companies (with their first admin) by a SUPER_ADMIN, and
+   * the first SUPER_ADMIN by the `grant:super-admin` script.
+   *
+   * Ten FAILURES per five minutes per address; successes are refunded. Keyed by
+   * address rather than by username on purpose — a username-keyed limit would
+   * let anybody lock any user out by guessing at their name.
+   */
+  @RateLimit('login')
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto): Promise<AuthResponse> {
+  login(@Body() dto: LoginDto): Promise<CompanyLoginResponse> {
     return this.authService.login(dto);
   }
 
+  /** SUPER_ADMIN login. Shares the login rate-limit bucket with company login. */
+  @RateLimit('login')
+  @Public()
+  @Post('platform/login')
+  @HttpCode(HttpStatus.OK)
+  platformLogin(@Body() dto: PlatformLoginDto): Promise<AuthResponse> {
+    return this.authService.platformLogin(dto);
+  }
+
+  @RateLimit('refresh')
   @Public()
   @Post('refresh')
   @HttpCode(HttpStatus.OK)

@@ -60,7 +60,7 @@ export default function ReceivePurchaseOrderScreen() {
         <Header title="Receive goods" onBack={goBack} />
         <ErrorState
           title="Goods cannot be received"
-          description="Only a placed order that is not yet complete can take a delivery."
+          description="Only a placed, incomplete order can be received."
         />
       </Screen>
     );

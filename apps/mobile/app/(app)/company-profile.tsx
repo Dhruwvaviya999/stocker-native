@@ -50,8 +50,8 @@ function InfoRow({ label, value, divided }: InfoRowProps) {
 /**
  * Company settings.
  *
- * Only the name is editable. The slug is the company's stable identifier —
- * changing it would break every reference held elsewhere for no real benefit —
+ * Only the name is editable. The company code is what every member types to
+ * sign in — changing it would lock them all out at once —
  * and activation is a platform decision rather than one a company's own
  * administrator should be able to take by accident. Both are shown read-only so
  * the screen still answers "what is this company?".
@@ -77,11 +77,7 @@ export default function CompanyProfileScreen() {
     return (
       <Screen padded edges={['top', 'bottom']}>
         <Header title="Company" onBack={() => router.back()} />
-        <EmptyState
-          icon="business-outline"
-          title="No company selected"
-          description="Choose a company first."
-        />
+        <EmptyState icon="business-outline" title="No company selected" />
       </Screen>
     );
   }
@@ -92,7 +88,8 @@ export default function CompanyProfileScreen() {
 
       <View className="gap-6 pb-6">
         <Card variant="outlined" padding="none" className="overflow-hidden">
-          <InfoRow label="Identifier" value={activeCompany.company.slug} divided={false} />
+          <InfoRow label="Company code" value={activeCompany.company.code} divided={false} />
+          <InfoRow label="Your username" value={activeCompany.username} divided />
           <InfoRow label="Your role" value={COMPANY_ROLE_LABEL[activeCompany.role]} divided />
           <InfoRow
             label="Status"
@@ -112,7 +109,7 @@ export default function CompanyProfileScreen() {
                 accessible
                 accessibilityRole="alert"
                 accessibilityLiveRegion="polite"
-                className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+                className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
               >
                 <View className="pt-0.5">
                   <Ionicons
@@ -131,7 +128,7 @@ export default function CompanyProfileScreen() {
               <View
                 accessible
                 accessibilityLiveRegion="polite"
-                className="flex-row items-center gap-2 rounded-lg bg-success-subtle px-4 py-3"
+                className="flex-row items-center gap-2 rounded-md bg-success-subtle px-4 py-3"
               >
                 <Ionicons name="checkmark-circle-outline" size={ICON_SIZE} color={colors.success} />
                 <Text variant="bodySm" tone="success" className="flex-1">
@@ -164,11 +161,7 @@ export default function CompanyProfileScreen() {
               accessibilityHint="Saves the company name"
             />
           </View>
-        ) : (
-          <Text variant="bodySm" tone="subtle">
-            Only company administrators can change these details.
-          </Text>
-        )}
+        ) : null}
       </View>
     </Screen>
   );

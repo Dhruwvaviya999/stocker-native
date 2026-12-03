@@ -1,18 +1,22 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { Controller, useForm } from 'react-hook-form';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { FormField } from '@/components/form';
-import { Button, Card, Text } from '@/components/ui';
+import { Button, Card, Chip, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
 
 import { EntityPicker } from './entity-picker';
-import { inputToPaise, paiseToInput } from './money';
+import { PricingFields } from './pricing-fields';
+import { ProductPhotosField } from './product-photos-field';
+import { inputToPaise, paiseToInput } from '@/lib/format';
+import { formatVariantLabel } from './variant-label';
 import { productFormSchema, type ProductFormValues } from './schemas';
-import type { ProductInput, VariantInput } from './api';
+import type { ProductInput } from './api';
+import { toVariantBody, type VariantInput } from './variant-body';
 import {
   PRODUCT_UNIT_LABEL,
   PRODUCT_UNIT_OPTIONS,
@@ -22,7 +26,6 @@ import {
 import { VariantEditor, type VariantDraft } from './variant-editor';
 
 const ERROR_ICON_SIZE = 18;
-const CHECK_ICON_SIZE = 18;
 
 /** A variant being assembled before the product exists. */
 export interface PendingVariant extends VariantDraft {
@@ -46,7 +49,7 @@ function InlineError({ message }: { message: string }) {
       accessible
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+      className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
     >
       <View className="pt-0.5">
         <Ionicons name="alert-circle-outline" size={ERROR_ICON_SIZE} color={colors.destructive} />
@@ -81,8 +84,6 @@ interface UnitPickerProps {
 }
 
 function UnitPicker({ value, onChange }: UnitPickerProps) {
-  const colors = useThemeColors();
-
   return (
     <View className="gap-1.5">
       <Text variant="label" tone="muted" weight="medium">
@@ -92,30 +93,15 @@ function UnitPicker({ value, onChange }: UnitPickerProps) {
         </Text>
       </Text>
       <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
-        {PRODUCT_UNIT_OPTIONS.map((unit) => {
-          const selected = unit === value;
-          return (
-            <Pressable
-              key={unit}
-              onPress={() => onChange(unit)}
-              accessibilityRole="radio"
-              accessibilityLabel={PRODUCT_UNIT_LABEL[unit]}
-              accessibilityState={{ selected, checked: selected }}
-              className={cn(
-                'min-h-touch-min flex-row items-center gap-1.5 rounded-md border px-3 py-2',
-                selected ? 'border-primary bg-primary/5' : 'border-border-strong',
-                'active:opacity-70',
-              )}
-            >
-              {selected ? (
-                <Ionicons name="checkmark" size={CHECK_ICON_SIZE} color={colors.primary} />
-              ) : null}
-              <Text variant="bodySm" weight={selected ? 'semibold' : 'regular'}>
-                {PRODUCT_UNIT_LABEL[unit]}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {PRODUCT_UNIT_OPTIONS.map((unit) => (
+          <Chip
+            key={unit}
+            role="radio"
+            label={PRODUCT_UNIT_LABEL[unit]}
+            selected={unit === value}
+            onPress={() => onChange(unit)}
+          />
+        ))}
       </View>
     </View>
   );
@@ -129,7 +115,9 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
       description: '',
       categoryId: '',
       brandId: '',
-      unit: 'PIECE',
+      // Footwear is sold by the pair; the other units are a tap away.
+      unit: 'PAIR',
+      images: [],
       purchasePrice: '',
       sellingPrice: '',
     };
@@ -142,6 +130,7 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
     categoryId: product.category?.id ?? '',
     brandId: product.brand?.id ?? '',
     unit: product.unit,
+    images: product.images.map((image) => ({ ...image })),
     purchasePrice: paiseToInput(product.basePurchasePricePaise),
     sellingPrice: paiseToInput(product.baseSellingPricePaise),
   };
@@ -156,6 +145,7 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
  * whole set from a form would destroy the stable ids stock records point at.
  */
 export function ProductForm({ product, submitting, errorMessage, onSubmit }: ProductFormProps) {
+  const colors = useThemeColors();
   const isEditing = product !== undefined;
 
   const [pendingVariants, setPendingVariants] = useState<PendingVariant[]>([]);
@@ -165,8 +155,9 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
     product?.category?.name ?? null,
   );
   const [brandName, setBrandName] = useState<string | null>(product?.brand?.name ?? null);
+  const [photosBusy, setPhotosBusy] = useState(false);
 
-  const { control, handleSubmit, formState } = useForm<ProductFormValues>({
+  const { control, handleSubmit, formState, getValues, setValue } = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     mode: 'onTouched',
     defaultValues: toFormValues(product),
@@ -204,7 +195,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
     // The schema already proved both parse; this satisfies the type.
     if (purchase === null || selling === null) return;
 
-    const variants: VariantInput[] = pendingVariants.map(({ key: _key, id: _id, ...rest }) => rest);
+    const variants: VariantInput[] = pendingVariants.map((variant) => toVariantBody(variant));
 
     onSubmit({
       articleNo: values.articleNo,
@@ -215,6 +206,9 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
       basePurchasePricePaise: purchase,
       baseSellingPricePaise: selling,
       unit: values.unit,
+      // Sent on every edit: the list replaces the stored one, and the server
+      // keeps the storage key of each image it already holds.
+      ...(isEditing || values.images.length > 0 ? { images: values.images } : {}),
       ...(isEditing || variants.length === 0 ? {} : { variants }),
     });
   });
@@ -229,7 +223,6 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
           name="articleNo"
           label="Article number"
           required
-          hint="Unique within your company. Stored in uppercase."
           placeholder="AIR-1024"
           autoCapitalize="characters"
           autoCorrect={false}
@@ -252,6 +245,20 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
           multiline
           numberOfLines={3}
           returnKeyType="default"
+        />
+      </Section>
+
+      <Section title="Photos">
+        <Controller
+          control={control}
+          name="images"
+          render={({ field }) => (
+            <ProductPhotosField
+              value={field.value}
+              onChange={field.onChange}
+              onBusyChange={setPhotosBusy}
+            />
+          )}
         />
       </Section>
 
@@ -306,54 +313,25 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
       </Section>
 
       <Section title="Pricing">
-        <View className="flex-row gap-3">
-          <View className="flex-1">
-            <FormField
-              control={control}
-              name="purchasePrice"
-              label="Purchase"
-              required
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              returnKeyType="next"
-            />
-          </View>
-          <View className="flex-1">
-            <FormField
-              control={control}
-              name="sellingPrice"
-              label="Selling"
-              required
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-            />
-          </View>
-        </View>
-        <Text variant="caption" tone="subtle">
-          In rupees. Variants can override either price.
-        </Text>
+        <PricingFields control={control} getValues={getValues} setValue={setValue} />
       </Section>
 
       {isEditing ? (
         <Section title="Variants">
           <Text variant="bodySm" tone="muted">
-            Variants are managed on the product page, one at a time — that keeps the identifiers
-            future stock records point at intact.
+            Edit variants on the product page.
           </Text>
         </Section>
       ) : (
         <Section title="Variants">
           {pendingVariants.length === 0 ? (
             <Text variant="bodySm" tone="muted">
-              Optional. Add one for each size or colour you stock — you can also add them later.
+              Optional. You can add them later.
             </Text>
           ) : (
             <Card variant="outlined" padding="none" className="overflow-hidden">
               {pendingVariants.map((variant, index) => {
-                const attributes = [variant.size, variant.color]
-                  .filter((part): part is string => part !== undefined && part.length > 0)
-                  .join(' · ');
+                const attributes = formatVariantLabel(variant);
 
                 return (
                   <View
@@ -376,11 +354,6 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
                       <Text variant="body" weight="medium" numberOfLines={1}>
                         {attributes === '' ? 'Variant' : attributes}
                       </Text>
-                      {variant.sku === undefined ? null : (
-                        <Text variant="caption" tone="subtle" numberOfLines={1}>
-                          {variant.sku}
-                        </Text>
-                      )}
                     </Pressable>
 
                     <Pressable
@@ -390,7 +363,9 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
                       hitSlop={12}
                       className="active:opacity-60"
                     >
-                      <Ionicons name="close-circle-outline" size={22} color="#9AA3B0" />
+                      {/* Palette, not a literal: a fixed grey is a light-mode
+                          decision that dark mode never gets told about. */}
+                      <Ionicons name="close-circle-outline" size={22} color={colors.subtle} />
                     </Pressable>
                   </View>
                 );
@@ -416,7 +391,8 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
         size="lg"
         fullWidth
         loading={submitting}
-        disabled={isEditing && !formState.isDirty}
+        // Held while a photo uploads, or the save would leave it behind.
+        disabled={photosBusy || (isEditing && !formState.isDirty)}
         onPress={() => {
           void submit();
         }}

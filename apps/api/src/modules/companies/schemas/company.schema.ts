@@ -2,15 +2,21 @@ import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import type { HydratedDocument } from 'mongoose';
 
 export const COMPANY_NAME_MAX_LENGTH = 120;
-export const COMPANY_SLUG_MAX_LENGTH = 60;
-export const COMPANY_SLUG_MIN_LENGTH = 2;
+export const COMPANY_CODE_MIN_LENGTH = 2;
+export const COMPANY_CODE_MAX_LENGTH = 12;
 
 /**
- * Lowercase letters, digits and single inner hyphens. Anchored, so the whole
+ * Uppercase letters and digits only, starting with a letter. Short on purpose:
+ * people type it on a phone at the start of every shift. Anchored, so the whole
  * value must match — this is also what the DTO validates against, keeping one
- * definition of a legal slug.
+ * definition of a legal code.
  */
-export const COMPANY_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export const COMPANY_CODE_PATTERN = /^[A-Z][A-Z0-9]*$/;
+
+/** The single definition of "the same company code". */
+export function normalizeCompanyCode(code: string): string {
+  return code.trim().toUpperCase();
+}
 
 /** Drops the Mongoose version key and renames `_id` to the `id` clients use. */
 function toClientJson(_doc: unknown, ret: Record<string, unknown>): Record<string, unknown> {
@@ -22,10 +28,9 @@ function toClientJson(_doc: unknown, ret: Record<string, unknown>): Record<strin
  * A tenant. Every company-owned record in every future module carries this
  * document's `_id` in its own `company` field — see `docs/tenancy.md`.
  *
- * ONE human-readable identifier, not two. Phase 3's brief floated both a `slug`
- * and a `code`; they would have been the same thing under two names, and two
- * unique identifiers for one row is two chances for them to disagree. The slug
- * is it: unique, URL-safe, and stable.
+ * `code` is the ONE human-readable identifier (e.g. "STEP"): shown in the UI
+ * and typed at login. It is never a foreign key — every reference to a company
+ * is its `_id`, so a code could in principle change without breaking data.
  *
  * `name` is deliberately NOT unique. Two unrelated businesses may legitimately
  * both be called "Acme Trading", and rejecting the second one would be wrong.
@@ -40,22 +45,19 @@ export class Company {
   name: string;
 
   /**
-   * Stable, unique, human-readable identifier.
-   *
-   * `lowercase: true` normalises on write, which is what makes the unique index
-   * below behave case-insensitively without a collation. `CompaniesService`
-   * applies the same normalisation to reads so lookups line up with what was
-   * stored.
+   * `uppercase: true` normalises on write, which is what makes the unique index
+   * below behave case-insensitively without a collation. Reads go through
+   * `normalizeCompanyCode` so lookups line up with what was stored.
    */
   @Prop({
     type: String,
     required: true,
     trim: true,
-    lowercase: true,
-    minlength: COMPANY_SLUG_MIN_LENGTH,
-    maxlength: COMPANY_SLUG_MAX_LENGTH,
+    uppercase: true,
+    minlength: COMPANY_CODE_MIN_LENGTH,
+    maxlength: COMPANY_CODE_MAX_LENGTH,
   })
-  slug: string;
+  code: string;
 
   /**
    * A deactivated company is refused at the company-context guard, so every
@@ -83,4 +85,4 @@ export const CompanySchema = SchemaFactory.createForClass(Company);
  * built automatically in development only; a production database needs it
  * created out of band.
  */
-CompanySchema.index({ slug: 1 }, { unique: true });
+CompanySchema.index({ code: 1 }, { unique: true });

@@ -7,22 +7,26 @@
  * tenant's catalog by passing a different value.
  */
 
-import { apiDelete, apiGet, apiPatch, apiPost } from '@/lib/api';
+import { apiDelete, apiGet, apiPatch, apiPost, type RequestOptions } from '@/lib/api';
 
 import {
   brandSchema,
   categorySchema,
+  imageUploadTicketSchema,
   paginatedSchema,
   productDetailSchema,
   productListItemSchema,
   type Brand,
   type Category,
+  type ImageUploadTicket,
   type PaginationMeta,
   type ProductDetail,
   type ProductFilters,
+  type ProductImageInput,
   type ProductListItem,
   type ProductUnit,
 } from './types';
+import { toVariantBody, type VariantInput } from './variant-body';
 
 const CATEGORIES_BASE = '/api/v1/categories';
 const BRANDS_BASE = '/api/v1/brands';
@@ -61,8 +65,8 @@ export interface TaxonomyQuery {
   limit?: number;
 }
 
-export async function fetchCategories(query: TaxonomyQuery = {}): Promise<Page<Category>> {
-  const payload: unknown = await apiGet(`${CATEGORIES_BASE}${queryString({ ...query })}`);
+export async function fetchCategories(query: TaxonomyQuery = {}, options?: RequestOptions): Promise<Page<Category>> {
+  const payload: unknown = await apiGet(`${CATEGORIES_BASE}${queryString({ ...query })}`, options);
   return paginatedSchema(categorySchema).parse(payload);
 }
 
@@ -91,8 +95,8 @@ export async function setCategoryStatus(id: string, isActive: boolean): Promise<
 /* Brands                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export async function fetchBrands(query: TaxonomyQuery = {}): Promise<Page<Brand>> {
-  const payload: unknown = await apiGet(`${BRANDS_BASE}${queryString({ ...query })}`);
+export async function fetchBrands(query: TaxonomyQuery = {}, options?: RequestOptions): Promise<Page<Brand>> {
+  const payload: unknown = await apiGet(`${BRANDS_BASE}${queryString({ ...query })}`, options);
   return paginatedSchema(brandSchema).parse(payload);
 }
 
@@ -126,7 +130,7 @@ export interface ProductPageQuery extends ProductFilters {
   limit: number;
 }
 
-export async function fetchProducts(query: ProductPageQuery): Promise<Page<ProductListItem>> {
+export async function fetchProducts(query: ProductPageQuery, options?: RequestOptions): Promise<Page<ProductListItem>> {
   const payload: unknown = await apiGet(
     `${PRODUCTS_BASE}${queryString({
       page: query.page,
@@ -137,27 +141,20 @@ export async function fetchProducts(query: ProductPageQuery): Promise<Page<Produ
       isActive: query.isActive,
       minPricePaise: query.minPricePaise,
       maxPricePaise: query.maxPricePaise,
+      sizeType: query.sizeType,
       sort: query.sort,
     })}`,
+    options,
   );
   return paginatedSchema(productListItemSchema).parse(payload);
 }
 
-export async function fetchProduct(id: string): Promise<ProductDetail> {
-  const payload: unknown = await apiGet(`${PRODUCTS_BASE}/${id}`);
+export async function fetchProduct(id: string, options?: RequestOptions): Promise<ProductDetail> {
+  const payload: unknown = await apiGet(`${PRODUCTS_BASE}/${id}`, options);
   return productDetailSchema.parse(payload);
 }
 
-/** Prices are INTEGER PAISE. See `./money.ts`. */
-export interface VariantInput {
-  sku?: string;
-  barcode?: string;
-  size?: string;
-  color?: string;
-  sellingPriceOverridePaise?: number;
-  purchasePriceOverridePaise?: number;
-  isActive?: boolean;
-}
+export { toVariantBody, type VariantInput } from './variant-body';
 
 export interface ProductInput {
   articleNo: string;
@@ -168,6 +165,8 @@ export interface ProductInput {
   basePurchasePricePaise: number;
   baseSellingPricePaise: number;
   unit: ProductUnit;
+  /** Replaces the product's images, in order. The first is the thumbnail. */
+  images?: ProductImageInput[];
   variants?: VariantInput[];
   isActive?: boolean;
 }
@@ -200,7 +199,10 @@ export async function addProductVariant(
   productId: string,
   input: VariantInput,
 ): Promise<ProductDetail> {
-  const payload: unknown = await apiPost(`${PRODUCTS_BASE}/${productId}/variants`, input);
+  const payload: unknown = await apiPost(
+    `${PRODUCTS_BASE}/${productId}/variants`,
+    toVariantBody(input),
+  );
   return productDetailSchema.parse(payload);
 }
 
@@ -211,7 +213,7 @@ export async function updateProductVariant(
 ): Promise<ProductDetail> {
   const payload: unknown = await apiPatch(
     `${PRODUCTS_BASE}/${productId}/variants/${variantId}`,
-    input,
+    toVariantBody(input),
   );
   return productDetailSchema.parse(payload);
 }
@@ -225,4 +227,13 @@ export async function deactivateProductVariant(
     `${PRODUCTS_BASE}/${productId}/variants/${variantId}`,
   );
   return productDetailSchema.parse(payload);
+}
+
+/**
+ * A signed ticket for uploading ONE product photo. Asked for per photo: each
+ * carries its own storage key, and storage refuses a ticket after an hour.
+ */
+export async function requestImageUpload(): Promise<ImageUploadTicket> {
+  const payload: unknown = await apiPost(`${PRODUCTS_BASE}/image-uploads`, {});
+  return imageUploadTicketSchema.parse(payload);
 }

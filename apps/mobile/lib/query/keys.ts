@@ -39,6 +39,8 @@ const companyRoot = ['companies'] as const;
 export const companyKeys = {
   all: companyRoot,
   members: (companyId: string) => [...companyRoot, companyId, 'members'] as const,
+  /** Every company on the platform (SUPER_ADMIN). Not scoped to one company. */
+  platform: () => [...companyRoot, 'platform'] as const,
 } as const;
 
 const catalogRoot = ['catalog'] as const;
@@ -98,6 +100,37 @@ export const inventoryKeys = {
   movements: (companyId: string) => [...inventoryRoot, companyId, 'movements'] as const,
   movementList: (companyId: string, filters: unknown) =>
     [...inventoryRoot, companyId, 'movements', filters] as const,
+  /**
+   * The low-stock screen (Phase 12).
+   *
+   * UNDER `lists` rather than beside it, so `invalidateQueries(lists(company))`
+   * — which every stock operation already calls — refreshes it too. A movement
+   * that empties a shelf must not leave the low-stock screen showing the shelf
+   * as healthy, and remembering to invalidate a second key is exactly the kind
+   * of thing that gets forgotten.
+   */
+  lowStock: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'list', 'low-stock', filters] as const,
+  /**
+   * One position's own ledger (Phase 13).
+   *
+   * UNDER `movements` rather than under `detail`, so a stock operation — which
+   * already invalidates the movement subtree — refreshes it without a third
+   * key having to be remembered. A history that did not update after the
+   * operation that just appended to it would be the most obviously broken
+   * screen in the app.
+   */
+  positionMovements: (companyId: string, inventoryId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'movements', 'position', inventoryId, filters] as const,
+  /**
+   * Transfer records. UNDER `movements` for the same reason as the position
+   * history: every stock operation already invalidates that subtree, and it
+   * stays out of the offline cache like the rest of the ledger.
+   */
+  transfers: (companyId: string, filters: unknown) =>
+    [...inventoryRoot, companyId, 'movements', 'transfers', filters] as const,
+  transfer: (companyId: string, transferId: string) =>
+    [...inventoryRoot, companyId, 'movements', 'transfer', transferId] as const,
 } as const;
 
 const purchasingRoot = ['purchasing'] as const;
@@ -128,6 +161,8 @@ export const purchasingKeys = {
     [...purchasingRoot, companyId, 'orders', 'detail', orderId] as const,
   receipts: (companyId: string, orderId: string) =>
     [...purchasingRoot, companyId, 'orders', 'receipts', orderId] as const,
+  returns: (companyId: string, orderId: string) =>
+    [...purchasingRoot, companyId, 'orders', 'returns', orderId] as const,
 } as const;
 
 const salesRoot = ['sales'] as const;
@@ -213,6 +248,30 @@ export const scannerKeys = {
     [...scannerRoot, companyId, 'barcode', barcode] as const,
 } as const;
 
+const notificationRoot = ['notifications'] as const;
+
+/**
+ * Notification-centre keys.
+ *
+ * SCOPED BY COMPANY, like everything else, because the server scopes the
+ * notifications themselves by company: an alert raised in one shop must not
+ * appear — or be counted in a badge — while somebody is working in another.
+ *
+ * `preferences` is the exception and carries NO company: push preferences
+ * belong to the person, not to a membership, which is how the server stores
+ * them. Keying them by company would make one user look like several and would
+ * re-fetch the same row on every switch.
+ */
+export const notificationKeys = {
+  all: notificationRoot,
+  company: (companyId: string) => [...notificationRoot, companyId] as const,
+  lists: (companyId: string) => [...notificationRoot, companyId, 'list'] as const,
+  list: (companyId: string, filters: unknown) =>
+    [...notificationRoot, companyId, 'list', filters] as const,
+  unreadCount: (companyId: string) => [...notificationRoot, companyId, 'unread-count'] as const,
+  preferences: () => [...notificationRoot, 'preferences'] as const,
+} as const;
+
 const healthRoot = ['health'] as const;
 
 export const healthKeys = {
@@ -220,11 +279,43 @@ export const healthKeys = {
   status: () => [...healthRoot, 'status'] as const,
 } as const;
 
+const auditRoot = ['audit'] as const;
+
+/**
+ * Audit keys, scoped by company id like every other company-owned domain.
+ *
+ * ============ AND DELIBERATELY NOT PERSISTED ============
+ * `audit` is absent from `PERSISTED_ROOTS` in `lib/query/persist.ts`, which is
+ * an allow-list — so this root never reaches disk without somebody adding it
+ * on purpose. That is the intended outcome, not an oversight.
+ *
+ * The reason is what the data IS. An audit feed names people and what they did:
+ * who corrected a count, whose access was revoked, who cancelled an order. A
+ * device left on a counter, or lost, should not carry a copy of that in
+ * AsyncStorage days after the app was last opened. Section 49.
+ *
+ * The cost is that the screen is empty without a network, and that is the right
+ * trade: an audit trail is a thing you consult deliberately, not a thing you
+ * need to read in a stockroom with no signal.
+ * =======================================================
+ */
+export const auditKeys = {
+  all: auditRoot,
+  company: (companyId: string) => [...auditRoot, companyId] as const,
+  lists: (companyId: string) => [...auditRoot, companyId, 'list'] as const,
+  list: (companyId: string, filters: unknown) =>
+    [...auditRoot, companyId, 'list', filters] as const,
+  detail: (companyId: string, auditId: string) =>
+    [...auditRoot, companyId, 'detail', auditId] as const,
+} as const;
+
 export const queryKeys = {
   auth: authKeys,
+  audit: auditKeys,
   companies: companyKeys,
   catalog: catalogKeys,
   inventory: inventoryKeys,
+  notifications: notificationKeys,
   purchasing: purchasingKeys,
   reports: reportKeys,
   sales: salesKeys,
@@ -232,12 +323,16 @@ export const queryKeys = {
   health: healthKeys,
 } as const;
 
+export type AuditKeys = typeof auditKeys;
+
 export type AuthKeys = typeof authKeys;
 export type AuthMeKey = ReturnType<typeof authKeys.me>;
 
 export type CatalogKeys = typeof catalogKeys;
 
 export type InventoryKeys = typeof inventoryKeys;
+
+export type NotificationKeys = typeof notificationKeys;
 
 export type PurchasingKeys = typeof purchasingKeys;
 

@@ -13,7 +13,6 @@ export default function NotFoundScreen() {
           <EmptyState
             icon="compass-outline"
             title="Screen not found"
-            description="That link does not point anywhere in this build."
             actionLabel="Back to Overview"
             // `replace` rather than `push`: a dead route should not stay in history.
             onAction={() => router.replace('/')}

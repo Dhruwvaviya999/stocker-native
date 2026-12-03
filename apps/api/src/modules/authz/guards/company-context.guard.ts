@@ -193,7 +193,7 @@ export class CompanyContextGuard implements CanActivate {
 
     const resolved: CompanyContext = {
       id: company._id.toString(),
-      slug: company.slug,
+      code: company.code,
       name: company.name,
     };
 

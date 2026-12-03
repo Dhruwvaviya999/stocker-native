@@ -3,40 +3,45 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { AppException, ErrorCode } from '@/common';
+import { AuditService, auditText } from '@/modules/audit/audit.service';
+import { AuditAction } from '@/modules/audit/enums/audit-action.enum';
+import { AuditTargetType } from '@/modules/audit/enums/audit-target.enum';
 import type { CompanyContext } from '@/modules/authz/authz.types';
+import { PasswordService } from '@/modules/auth/password.service';
+import { RefreshToken, type RefreshTokenDocument } from '@/modules/auth/schemas/refresh-token.schema';
+import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
+import { GlobalRole } from '@/modules/users/enums/global-role.enum';
 import { UsersService } from '@/modules/users/users.service';
+
+import { CompanyUsersService } from './company-users.service';
 
 import {
   type CompanyMemberView,
   toCompanyMemberView,
 } from './dto/company-response.dto';
-import type { AddMemberDto, UpdateMemberDto } from './dto/company-request.dto';
+import type {
+  CreateMemberDto,
+  ResetMemberPasswordDto,
+  UpdateMemberDto,
+} from './dto/company-request.dto';
 import { canGrantRole, CompanyRole } from './enums/company-role.enum';
 import {
   CompanyMembership,
   type CompanyMembershipDocument,
 } from './schemas/company-membership.schema';
+import { Company, type CompanyDocument } from './schemas/company.schema';
 
-const DUPLICATE_KEY_ERROR_CODE = 11000;
 
 const MEMBER_NOT_FOUND_MESSAGE = 'Member not found in this company.';
-const USER_NOT_FOUND_MESSAGE =
-  'No account exists with that email. Ask them to register first, then add them.';
-const ALREADY_MEMBER_MESSAGE = 'That person is already a member of this company.';
+const SHARED_ACCOUNT_MESSAGE =
+  "This person's account is also used in another company, so only a platform administrator can reset its password.";
+const PLATFORM_ACCOUNT_MESSAGE = 'A platform administrator account cannot be reset from here.';
 const CANNOT_GRANT_ROLE_MESSAGE = 'You cannot grant a role higher than your own.';
 const SELF_MANAGEMENT_MESSAGE =
   'You cannot change your own membership. Ask another administrator.';
 const LAST_ADMIN_MESSAGE =
   'This is the last active administrator. Appoint another one first.';
 const NO_CHANGES_MESSAGE = 'Provide a role or an active state to change.';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null;
-}
-
-function isDuplicateKeyError(value: unknown): boolean {
-  return isRecord(value) && value['code'] === DUPLICATE_KEY_ERROR_CODE;
-}
 
 function memberNotFound(): AppException {
   return new AppException(
@@ -72,7 +77,14 @@ export class MembershipsService {
   constructor(
     @InjectModel(CompanyMembership.name)
     private readonly membershipModel: Model<CompanyMembershipDocument>,
+    @InjectModel(RefreshToken.name)
+    private readonly refreshTokenModel: Model<RefreshTokenDocument>,
+    @InjectModel(Company.name)
+    private readonly companyModel: Model<CompanyDocument>,
     private readonly usersService: UsersService,
+    private readonly companyUsers: CompanyUsersService,
+    private readonly passwordService: PasswordService,
+    private readonly audit: AuditService,
   ) {}
 
   /** Every member of the company in context, active or not. */
@@ -101,64 +113,214 @@ export class MembershipsService {
           : toCompanyMemberView(membership, {
               id: user._id.toString(),
               name: user.name,
-              email: user.email,
+              email: user.email ?? null,
             });
       })
       .filter((view): view is CompanyMemberView => view !== null);
   }
 
-  /** Adds an existing account to the company in context. */
-  async add(context: CompanyContext, dto: AddMemberDto): Promise<CompanyMemberView> {
+  /**
+   * Creates a user directly inside the company in context.
+   *
+   * The username is generated from the role (`staff03`) and returned, so the
+   * administrator can hand it over together with the company code and the
+   * password they chose.
+   */
+  async create(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: CreateMemberDto,
+  ): Promise<CompanyMemberView> {
     this.assertCanGrant(context, dto.role);
 
-    const user = await this.usersService.findByEmail(dto.email);
+    const { user, membership } = await this.companyUsers.create(new Types.ObjectId(context.id), {
+      name: dto.name,
+      password: dto.password,
+      email: dto.email,
+      role: dto.role,
+    });
+
+    // The email is deliberately absent from both the summary and the
+    // metadata — the username and the name identify the person.
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_ADDED,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: `Created ${auditText(user.name)} (${membership.username}) as ${dto.role}`,
+      metadata: { role: dto.role, userId: user._id.toString(), username: membership.username },
+    });
+
+    return toCompanyMemberView(membership, {
+      id: user._id.toString(),
+      name: user.name,
+      email: user.email ?? null,
+    });
+  }
+
+  /**
+   * Sets a new password for a member and signs them out everywhere.
+   *
+   * The password belongs to the ACCOUNT, not the membership, so resetting it
+   * here would also change how that person signs into any other company. An
+   * administrator of one tenant must not hold that power over another, so a
+   * company administrator is refused for an account with memberships
+   * elsewhere. The PLATFORM is not — a SUPER_ADMIN acting with no membership
+   * in this company: its authority already covers the whole account, and
+   * without it a shared account (or a company whose only ADMIN forgot their
+   * password) would have no way back in. A SUPER_ADMIN who IS a member here
+   * acts as that member, under the company's rules. A platform account is
+   * refused to everyone. Same actor-versus-target rules as a role change: not
+   * yourself, and not anyone above your own role.
+   *
+   * A platform reset is marked as the platform's in the audit record, and for
+   * a shared account it is recorded in every company the account belongs to —
+   * see the notes above those calls.
+   */
+  async resetPassword(
+    context: CompanyContext,
+    actor: AuthUser,
+    membershipId: string,
+    dto: ResetMemberPasswordDto,
+  ): Promise<void> {
+    const membership = await this.findMemberOrThrow(context, membershipId);
+    this.assertNotSelf(context, membership);
+    this.assertCanGrant(context, membership.role);
+
+    const user = await this.usersService.findById(membership.user.toString());
     if (user === null) {
-      // Distinguishable from "already a member" on purpose: an administrator
-      // needs to know which of the two happened to act on it. Both require
-      // `company:manage_users`, so this is not an open enumeration surface.
-      throw new AppException(
-        ErrorCode.MEMBERSHIP_NOT_FOUND,
-        USER_NOT_FOUND_MESSAGE,
-        HttpStatus.NOT_FOUND,
-      );
+      throw memberNotFound();
+    }
+    if (user.globalRole === GlobalRole.SUPER_ADMIN) {
+      throw forbidden(ErrorCode.PERMISSION_DENIED, PLATFORM_ACCOUNT_MESSAGE);
     }
 
-    try {
-      const membership = await this.membershipModel.create({
-        user: user._id,
-        company: new Types.ObjectId(context.id),
-        role: dto.role,
-        isActive: true,
-      });
+    /*
+     * ONE condition for both platform rules below — the shared-account bypass
+     * and the audit marker — so they cannot disagree: the platform is a
+     * SUPER_ADMIN acting here with no membership. (The guard only ever leaves
+     * the membership out for a SUPER_ADMIN; both halves are stated anyway.)
+     */
+    const actingAsPlatform =
+      actor.globalRole === GlobalRole.SUPER_ADMIN && context.membership === undefined;
 
-      return toCompanyMemberView(membership, {
-        id: user._id.toString(),
-        name: user.name,
-        email: user.email,
-      });
-    } catch (error: unknown) {
-      // The unique { user, company } index is the authority, including for a
-      // member who was previously deactivated — their row still exists.
-      if (isDuplicateKeyError(error)) {
-        throw new AppException(
-          ErrorCode.MEMBERSHIP_ALREADY_EXISTS,
-          ALREADY_MEMBER_MESSAGE,
-          HttpStatus.CONFLICT,
-        );
-      }
-      throw error;
+    /*
+     * The account's memberships in OTHER companies, read before anything is
+     * written. They decide the company-administrator refusal below, and for a
+     * platform reset they are where the extra audit records go. Reading them
+     * after the password changed would let a failed read turn a completed
+     * reset into an error — with those records missing.
+     */
+    const elsewhere = await this.membershipModel
+      .find({ user: user._id, company: { $ne: new Types.ObjectId(context.id) } })
+      .exec();
+
+    // Company administrators only: a tenant's authority stops at its own
+    // boundary, while the platform's already spans the account's other
+    // companies — and is the only authority that can reset a shared account.
+    if (!actingAsPlatform && elsewhere.length > 0) {
+      throw forbidden(ErrorCode.PERMISSION_DENIED, SHARED_ACCOUNT_MESSAGE);
+    }
+
+    const otherCompanies =
+      actingAsPlatform && elsewhere.length > 0
+        ? await this.companyModel
+            .find({ _id: { $in: elsewhere.map((other) => other.company) } })
+            .exec()
+        : [];
+
+    const passwordHash = await this.passwordService.hash(dto.password);
+    await this.usersService.setPasswordHash(user._id.toString(), passwordHash);
+
+    // Every refresh token goes: a reset usually means the old password (or a
+    // device holding a session) is no longer trusted. Same effect as
+    // TokenService.revokeAllForUser, which this module cannot import without
+    // a cycle (AuthModule imports CompaniesModule).
+    await this.refreshTokenModel
+      .updateMany({ user: user._id, revokedAt: null }, { $set: { revokedAt: new Date() } })
+      .exec();
+
+    /*
+     * A SUPER_ADMIN with no membership here appears in no member list, so the
+     * company's administrators must be able to tell from the record alone that
+     * the platform reset this login, not one of them. `byPlatform` is absent
+     * rather than false on an ordinary reset, as `actorRole` is absent the
+     * other way round.
+     */
+    const target = `${auditText(user.name)} (${membership.username})`;
+
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_PASSWORD_RESET,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: actingAsPlatform
+        ? `Platform administrator reset the password of ${target}`
+        : `Reset the password of ${target}`,
+      metadata: {
+        userId: user._id.toString(),
+        username: membership.username,
+        ...(actingAsPlatform ? { byPlatform: true } : {}),
+      },
+    });
+
+    if (actingAsPlatform) {
+      await this.recordPlatformResetElsewhere(actor, user._id, user.name, elsewhere, otherCompanies);
+    }
+  }
+
+  /**
+   * A platform reset of a SHARED account changes its login, and ends its
+   * sessions, in every company it belongs to, not only the one the reset went
+   * through. Each of those companies' administrators would otherwise see a
+   * member's password stop working with nothing in their own trail — and the
+   * operator, by choosing the company to go through, would be choosing which
+   * tenant gets the record.
+   *
+   * So each other company gets the same record in its OWN terms: its
+   * membership as the target, its username, the platform marker. It never
+   * names the company the reset was done through, so one tenant does not learn
+   * where else the person works.
+   *
+   * Takes what `resetPassword` read BEFORE the password changed, so nothing
+   * here can fail after the fact: it only calls `AuditService.record`, which
+   * does not throw.
+   */
+  private async recordPlatformResetElsewhere(
+    actor: AuthUser,
+    userId: Types.ObjectId,
+    userName: string,
+    elsewhere: readonly CompanyMembershipDocument[],
+    companies: readonly CompanyDocument[],
+  ): Promise<void> {
+    const byId = new Map(companies.map((company) => [company._id.toString(), company]));
+
+    for (const other of elsewhere) {
+      const company = byId.get(other.company.toString());
+      if (company === undefined) continue;
+
+      // No membership: the platform acted, so the record has no actor role.
+      await this.audit.record(
+        { id: company._id.toString(), code: company.code, name: company.name },
+        actor,
+        {
+          action: AuditAction.MEMBER_PASSWORD_RESET,
+          targetType: AuditTargetType.MEMBERSHIP,
+          targetId: other._id,
+          summary: `Platform administrator reset the password of ${auditText(userName)} (${other.username})`,
+          metadata: { userId: userId.toString(), username: other.username, byPlatform: true },
+        },
+      );
     }
   }
 
   /**
    * Changes a member's role, their access, or both.
    *
-   * Reactivating a previously removed member is this same call with
-   * `isActive: true` — which is why `add` refusing a duplicate is not a dead
-   * end.
+   * Reactivating a deactivated member is this same call with
+   * `isActive: true`.
    */
   async update(
     context: CompanyContext,
+    actor: AuthUser,
     membershipId: string,
     dto: UpdateMemberDto,
   ): Promise<CompanyMemberView> {
@@ -168,6 +330,16 @@ export class MembershipsService {
 
     const membership = await this.findMemberOrThrow(context, membershipId);
     this.assertNotSelf(context, membership);
+
+    /*
+     * The PREVIOUS role, read from the stored membership before anything is
+     * changed. Section 22 is explicit that a client may not supply it, and the
+     * reason is not hypothetical: a caller who could name the old role could
+     * write "STAFF -> MANAGER" over what was really "ADMIN -> MANAGER" and make
+     * a demotion of themselves look like a promotion of someone else.
+     */
+    const previousRole = membership.role;
+    const previousActive = membership.isActive;
 
     if (dto.role !== undefined) {
       this.assertCanGrant(context, dto.role);
@@ -197,10 +369,52 @@ export class MembershipsService {
       throw memberNotFound();
     }
 
+    /*
+     * ============ WHY THIS CAN RECORD TWO EVENTS ============
+     * One request, but potentially two distinct things happened: a role change
+     * and a deactivation are separate facts with separate consequences, and
+     * folding them into one record would mean an investigator filtering for
+     * MEMBER_DEACTIVATED misses the ones that also carried a demotion.
+     *
+     * Section 53 asks for one event per business event — not one per request.
+     * Where the request changed one thing, exactly one record is written; the
+     * `!==` guards below are what make that true, since a PATCH that resends
+     * the current value changed nothing and must record nothing.
+     * ========================================================
+     */
+    const name = auditText(user.name);
+
+    if (dto.role !== undefined && dto.role !== previousRole) {
+      await this.audit.record(context, actor, {
+        action: AuditAction.MEMBER_ROLE_CHANGED,
+        targetType: AuditTargetType.MEMBERSHIP,
+        targetId: membership._id,
+        summary: `Changed ${name}'s role from ${previousRole} to ${dto.role}`,
+        metadata: {
+          previousRole,
+          newRole: dto.role,
+          membershipId: membership._id.toString(),
+          userId: user._id.toString(),
+        },
+      });
+    }
+
+    if (dto.isActive !== undefined && dto.isActive !== previousActive) {
+      await this.audit.record(context, actor, {
+        action: dto.isActive
+          ? AuditAction.MEMBER_REACTIVATED
+          : AuditAction.MEMBER_DEACTIVATED,
+        targetType: AuditTargetType.MEMBERSHIP,
+        targetId: membership._id,
+        summary: `${dto.isActive ? 'Reactivated' : 'Deactivated'} ${name}`,
+        metadata: { userId: user._id.toString() },
+      });
+    }
+
     return toCompanyMemberView(membership, {
       id: user._id.toString(),
       name: user.name,
-      email: user.email,
+      email: user.email ?? null,
     });
   }
 
@@ -212,7 +426,7 @@ export class MembershipsService {
    * added again later. Deactivation remains available through `update` for
    * anyone whose history should keep resolving.
    */
-  async remove(context: CompanyContext, membershipId: string): Promise<void> {
+  async remove(context: CompanyContext, actor: AuthUser, membershipId: string): Promise<void> {
     const membership = await this.findMemberOrThrow(context, membershipId);
     this.assertNotSelf(context, membership);
 
@@ -220,7 +434,27 @@ export class MembershipsService {
       await this.assertNotLastActiveAdmin(context, membership);
     }
 
+    // Read BEFORE the delete: afterwards there is nothing left to describe, and
+    // "a membership was removed" with no idea whose is not an audit record.
+    const removedRole = membership.role;
+    const removedUser = membership.user.toString();
+    const user = await this.usersService.findById(removedUser);
+
     await this.membershipModel.deleteOne({ _id: membership._id }).exec();
+
+    /*
+     * This is the one audited action whose target no longer exists by the time
+     * the record is written, and it is why `targetId` is a soft reference that
+     * nothing populates. The summary carries the identity instead — see
+     * `AuditLog.targetId`.
+     */
+    await this.audit.record(context, actor, {
+      action: AuditAction.MEMBER_REMOVED,
+      targetType: AuditTargetType.MEMBERSHIP,
+      targetId: membership._id,
+      summary: `Removed ${auditText(user?.name ?? 'a member')} from the company`,
+      metadata: { previousRole: removedRole, userId: removedUser },
+    });
   }
 
   /**

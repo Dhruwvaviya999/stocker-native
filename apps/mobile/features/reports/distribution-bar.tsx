@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { Card, Divider, Text } from '@/components/ui';
-import { LOCATION_LABEL } from '@/features/inventory';
+import { LOCATION_LABEL } from '@/features/inventory/types';
 import { useThemeColors } from '@/lib/theme';
 
 import { formatCount } from './format';
@@ -27,10 +27,10 @@ export interface DistributionBarProps {
 export function DistributionBar({ byLocation, totalUnits }: DistributionBarProps) {
   const colors = useThemeColors();
 
-  // Primary for the first location and a neutral for the rest: the shop floor is
+  // `info` for the first location and a neutral for the rest: the shop floor is
   // where the emphasis belongs, and a different hue per location would be a
-  // rainbow that carries no meaning.
-  const shade = (index: number): string => (index === 0 ? colors.primary : colors.borderStrong);
+  // rainbow that carries no meaning. Not `primary`: this is data, not an action.
+  const shade = (index: number): string => (index === 0 ? colors.info : colors.borderStrong);
 
   return (
     <Card padding="md" className="gap-3">

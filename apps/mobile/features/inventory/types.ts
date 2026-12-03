@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema, type SizeType } from '@/features/catalog/variant-label';
+
 import { paginationMetaSchema } from '@/features/catalog/types';
 
 /**
@@ -40,12 +42,19 @@ export const movementTypeSchema = z.enum([
   'TRANSFER_OUT',
   'TRANSFER_IN',
   'ADJUSTMENT',
-  'RETURN',
+  /** Goods sent back to a supplier. Decreases stock. */
+  'PURCHASE_RETURN',
+  /** Goods a customer brought back. Increases stock. */
+  'SALES_RETURN',
 ]);
 
 export type MovementType = z.infer<typeof movementTypeSchema>;
 
-export const movementReferenceTypeSchema = z.enum(['PURCHASE', 'SALE']);
+/**
+ * Which document raised a movement. Mirrors the API's `MovementReferenceType`:
+ * a purchase order receipt or return, a sale, or a transfer record.
+ */
+export const movementReferenceTypeSchema = z.enum(['PURCHASE_ORDER', 'SALE', 'TRANSFER']);
 
 export type MovementReferenceType = z.infer<typeof movementReferenceTypeSchema>;
 
@@ -66,8 +75,51 @@ export const inventoryProductSchema = z.object({
   barcode: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema,
   imageUrl: z.string().optional(),
 });
+
+/**
+ * The PERSISTED stock state — what a position IS, as the server decided it.
+ *
+ * Distinct from `StockStateFilter` below, which is what a caller ASKS FOR. They
+ * are easy to confuse and must not be merged: the filter has members the state
+ * does not (`in_stock`, `attention`) and the state is the value the server's
+ * alerting was based on.
+ *
+ * NEVER RECOMPUTED ON THE CLIENT. A `quantity <= reorderPoint` here would be a
+ * second implementation of a rule that already exists twice on the server, free
+ * to disagree with the one that decided whether to send a notification.
+ *
+ * ============ THE VALUES ARE THE SERVER'S, VERBATIM ============
+ * UPPERCASE, matching `StockState` on the server and every other domain enum
+ * that crosses this wire — `InventoryLocation` is `SHOP`, `MovementType` is
+ * `SALE`. There is no case conversion anywhere in this app, deliberately: a
+ * translation layer is a second vocabulary, and the moment one exists somebody
+ * writes a comparison against the wrong one.
+ *
+ * These shipped lowercase in Phase 12 and every real response failed to parse.
+ * Nothing caught it because the specs mock the transport, so the schema was
+ * never handed a real payload. `wire-contract.spec.ts` now parses the literal
+ * strings the server documents, which is the test that would have.
+ * ==============================================================
+ */
+export const persistedStockStateSchema = z.enum(['NORMAL', 'LOW', 'OUT_OF_STOCK']);
+
+export type PersistedStockState = z.infer<typeof persistedStockStateSchema>;
+
+export const PERSISTED_STOCK_STATE_LABEL: Readonly<Record<PersistedStockState, string>> = {
+  NORMAL: 'In stock',
+  LOW: 'Low stock',
+  OUT_OF_STOCK: 'Out of stock',
+};
+
+/** The two states that put a position on the low-stock screen. */
+export const ATTENTION_STOCK_STATES: readonly PersistedStockState[] = ['LOW', 'OUT_OF_STOCK'];
+
+export function needsAttention(state: PersistedStockState | undefined): boolean {
+  return state !== undefined && ATTENTION_STOCK_STATES.includes(state);
+}
 
 export const inventorySchema = z.object({
   id: z.string().min(1),
@@ -75,6 +127,26 @@ export const inventorySchema = z.object({
   quantity: z.number().int().nonnegative(),
   product: inventoryProductSchema.nullable(),
   updatedAt: z.string(),
+
+  /* --- Reorder policy and derived state (Phase 12) ---------------------- */
+
+  /*
+   * DEFAULTED, not required, and the defaults are the "nothing configured"
+   * answers. A position persisted in the query cache before this phase existed
+   * has none of these fields, and a hard failure there would blank a screen
+   * over data the server is about to re-send anyway.
+   */
+  stockState: persistedStockStateSchema.default('NORMAL'),
+  reorderPoint: z.number().int().nonnegative().nullable().default(null),
+  reorderTarget: z.number().int().nonnegative().nullable().default(null),
+  isReorderEnabled: z.boolean().default(true),
+  /**
+   * `reorderTarget - quantity`, floored at zero, computed by the SERVER.
+   *
+   * A suggestion and nothing else — this app creates no purchase order from it,
+   * and no screen may imply that it does.
+   */
+  suggestedReplenishment: z.number().int().nonnegative().nullable().default(null),
 });
 
 export const movementActorSchema = z.object({
@@ -117,10 +189,37 @@ export const inventoryDetailSchema = z.object({
  * applied — `movements` are the original entries. The confirmation screen says
  * so out loud rather than reporting a second success for one action.
  */
+export const stockTransferLineSchema = z.object({
+  quantity: z.number().int().positive(),
+  product: inventoryProductSchema.nullable(),
+});
+
+/**
+ * A transfer's record (`TR-2026-000012`): `GET /inventory/transfers` and the
+ * `transfer` on a transfer's mutation result. One line or many; every ledger
+ * leg carries `referenceType: 'TRANSFER'` and this `id`.
+ */
+export const stockTransferSchema = z.object({
+  id: z.string().min(1),
+  transferNumber: z.string().min(1),
+  fromLocation: inventoryLocationSchema,
+  toLocation: inventoryLocationSchema,
+  lines: z.array(stockTransferLineSchema).min(1),
+  totalQuantity: z.number().int().positive(),
+  reason: z.string().optional(),
+  transferredBy: movementActorSchema.nullable(),
+  createdAt: z.string(),
+});
+
 export const stockMutationResultSchema = z.object({
   inventory: z.array(inventorySchema),
   movements: z.array(movementSchema),
   replayed: z.boolean(),
+  /**
+   * Only on a transfer's result. Null when replaying a transfer made before
+   * transfer records existed.
+   */
+  transfer: stockTransferSchema.nullable().optional(),
 });
 
 export type InventoryProduct = z.infer<typeof inventoryProductSchema>;
@@ -129,6 +228,8 @@ export type MovementActor = z.infer<typeof movementActorSchema>;
 export type Movement = z.infer<typeof movementSchema>;
 export type InventoryDetail = z.infer<typeof inventoryDetailSchema>;
 export type StockMutationResult = z.infer<typeof stockMutationResultSchema>;
+export type StockTransfer = z.infer<typeof stockTransferSchema>;
+export type StockTransferLine = z.infer<typeof stockTransferLineSchema>;
 
 /* -------------------------------------------------------------------------- */
 /* List filters                                                               */
@@ -148,15 +249,19 @@ export const INVENTORY_SORT_LABEL: Readonly<Record<InventorySort, string>> = {
 export const DEFAULT_INVENTORY_SORT: InventorySort = 'recent';
 
 /**
- * Stock state as a NAMED set rather than a boolean, mirroring the server. Leaves
- * room for a `low` member when thresholds arrive, without changing any caller.
+ * Stock state as a QUERY FILTER, mirroring the server's `StockStateFilter`.
+ *
+ * `in_stock` and `out` keep the values they had before reorder points existed,
+ * so nothing that already used them changed meaning.
  */
-export const STOCK_STATES = ['in_stock', 'out'] as const;
+export const STOCK_STATES = ['in_stock', 'low', 'attention', 'out'] as const;
 
 export type StockState = (typeof STOCK_STATES)[number];
 
 export const STOCK_STATE_LABEL: Readonly<Record<StockState, string>> = {
   in_stock: 'In stock',
+  low: 'Low stock',
+  attention: 'Needs attention',
   out: 'Out of stock',
 };
 
@@ -171,6 +276,8 @@ export interface InventoryFilters {
   categoryId: string | null;
   brandId: string | null;
   stockState: StockState | null;
+  /** Variants of this size type only; `null` is any. */
+  sizeType: SizeType | null;
   sort: InventorySort;
 }
 
@@ -180,6 +287,7 @@ export const EMPTY_INVENTORY_FILTERS: InventoryFilters = {
   categoryId: null,
   brandId: null,
   stockState: null,
+  sizeType: null,
   sort: DEFAULT_INVENTORY_SORT,
 };
 
@@ -191,9 +299,13 @@ export const EMPTY_INVENTORY_FILTERS: InventoryFilters = {
  * it is a chip row, but "Shop only" is a real narrowing a person can forget.
  */
 export function countActiveInventoryFilters(filters: InventoryFilters): number {
-  return [filters.location, filters.categoryId, filters.brandId, filters.stockState].filter(
-    (value) => value !== null,
-  ).length;
+  return [
+    filters.location,
+    filters.categoryId,
+    filters.brandId,
+    filters.stockState,
+    filters.sizeType,
+  ].filter((value) => value !== null).length;
 }
 
 /** Filters for the movement history feed. Independent of the list filters. */

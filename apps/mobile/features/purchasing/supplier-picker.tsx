@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { EmptyState, LoadingState } from '@/components/feedback';
-import { SearchInput } from '@/components/form';
+import { Field, FIELD_ICON_SIZE, FieldFrame, SearchInput } from '@/components/form';
 import { BottomSheet } from '@/components/overlay';
-import { Text } from '@/components/ui';
+import { Pressable, Text } from '@/components/ui';
+import { typography } from '@/constants/theme';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -60,42 +61,41 @@ export function SupplierPicker({
     setSearch('');
   }
 
+  const hasError = typeof error === 'string' && error.length > 0;
+  const displayName =
+    valueName !== undefined && valueName !== null && valueName !== '' ? valueName : null;
+
   return (
-    <View className="gap-1.5">
-      <Text variant="label" weight="medium" tone="muted">
-        Supplier <Text tone="destructive">*</Text>
-      </Text>
-
-      <Pressable
-        onPress={() => setOpen(true)}
-        disabled={disabled}
-        accessibilityRole="button"
-        accessibilityLabel="Choose supplier"
-        accessibilityState={{ disabled }}
-        className={cn(
-          'min-h-touch-min flex-row items-center justify-between rounded-md border px-3 py-2.5',
-          error === undefined ? 'border-border' : 'border-destructive',
-          disabled ? 'opacity-50' : 'active:bg-surface-secondary',
-        )}
-      >
-        <Text
-          variant="body"
-          tone={value === null ? 'subtle' : 'default'}
-          numberOfLines={1}
-          className="flex-1"
+    <View>
+      <Field error={error}>
+        <Pressable
+          onPress={() => setOpen(true)}
+          disabled={disabled}
+          accessibilityRole="button"
+          accessibilityLabel="Choose supplier"
+          accessibilityState={{ disabled }}
+          className="active:opacity-80"
         >
-          {valueName !== undefined && valueName !== null && valueName !== ''
-            ? valueName
-            : 'Select a supplier'}
-        </Text>
-        <Ionicons name="chevron-down" size={18} color={colors.subtle} />
-      </Pressable>
-
-      {error === undefined ? null : (
-        <Text variant="caption" tone="destructive">
-          {error}
-        </Text>
-      )}
+          {/* M3 outlined dropdown field: the resting label is the prompt. */}
+          <FieldFrame
+            label="Supplier"
+            required
+            floated={displayName !== null}
+            error={hasError}
+            disabled={disabled}
+            trailing={<Ionicons name="chevron-down" size={FIELD_ICON_SIZE} color={colors.muted} />}
+          >
+            {/* One body line tall even while empty, so the field stays 56px. */}
+            <View style={{ minHeight: typography.body.lineHeight }} className="justify-center">
+              {displayName === null ? null : (
+                <Text variant="body" numberOfLines={1}>
+                  {displayName}
+                </Text>
+              )}
+            </View>
+          </FieldFrame>
+        </Pressable>
+      </Field>
 
       <BottomSheet visible={open} onClose={() => setOpen(false)} title="Select supplier">
         <View className="gap-3 pb-2">
@@ -103,51 +103,44 @@ export function SupplierPicker({
 
           {query.isPending ? <LoadingState label="Loading suppliers" size="sm" /> : null}
 
+          {/* Plain rows, not a list: the sheet itself scrolls. */}
           {query.isSuccess ? (
-            <FlatList
-              data={suppliers}
-              keyExtractor={(item) => item.id}
-              keyboardShouldPersistTaps="handled"
-              // Bounded so the sheet cannot grow past the screen on a long list.
-              style={{ maxHeight: 360 }}
-              renderItem={({ item }) => (
-                <Pressable
-                  onPress={() => select(item)}
-                  accessibilityRole="button"
-                  accessibilityLabel={item.name}
-                  accessibilityState={{ selected: item.id === value }}
-                  className={cn(
-                    'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
-                    'active:bg-surface-secondary',
-                  )}
-                >
-                  <View className="flex-1 gap-0.5">
-                    <Text variant="body" numberOfLines={1}>
-                      {item.name}
-                    </Text>
-                    {item.contactPerson === undefined ? null : (
-                      <Text variant="caption" tone="subtle" numberOfLines={1}>
-                        {item.contactPerson}
-                      </Text>
+            suppliers.length === 0 ? (
+              <EmptyState
+                icon="people-outline"
+                title={debouncedSearch === '' ? 'No suppliers yet' : 'No matching suppliers'}
+              />
+            ) : (
+              <View>
+                {suppliers.map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => select(item)}
+                    accessibilityRole="button"
+                    accessibilityLabel={item.name}
+                    accessibilityState={{ selected: item.id === value }}
+                    className={cn(
+                      'min-h-touch-min flex-row items-center justify-between rounded-md px-3 py-3',
+                      'active:bg-surface-secondary',
                     )}
-                  </View>
-                  {item.id === value ? (
-                    <Ionicons name="checkmark" size={18} color={colors.primary} />
-                  ) : null}
-                </Pressable>
-              )}
-              ListEmptyComponent={
-                <EmptyState
-                  icon="people-outline"
-                  title={debouncedSearch === '' ? 'No suppliers yet' : 'No matching suppliers'}
-                  description={
-                    debouncedSearch === ''
-                      ? 'Add a supplier before raising a purchase order.'
-                      : 'Try a different search.'
-                  }
-                />
-              }
-            />
+                  >
+                    <View className="flex-1 gap-0.5">
+                      <Text variant="body" numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      {item.contactPerson === undefined ? null : (
+                        <Text variant="caption" tone="subtle" numberOfLines={1}>
+                          {item.contactPerson}
+                        </Text>
+                      )}
+                    </View>
+                    {item.id === value ? (
+                      <Ionicons name="checkmark" size={18} color={colors.primary} />
+                    ) : null}
+                  </Pressable>
+                ))}
+              </View>
+            )
           ) : null}
         </View>
       </BottomSheet>

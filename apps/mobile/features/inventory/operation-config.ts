@@ -37,8 +37,10 @@ export interface OperationConfig {
   icon: IoniconName;
   direction: OperationDirection;
   /**
-   * Button tone. Semantic, not decorative: green adds, red removes, blue moves,
-   * amber overwrites a recorded figure with a human's word.
+   * Confirm-button variant. `primary`, the app's action colour, for the
+   * operations that add, move or return stock; `destructive` for the one that
+   * removes it; `secondary` for the adjustment, which overwrites a recorded
+   * figure with a human's word.
    */
   tone: NonNullable<ButtonProps['variant']>;
   /** Which permission the server will check. Shown in the "not allowed" copy. */
@@ -47,8 +49,9 @@ export interface OperationConfig {
   reasonRequired: boolean;
   /** Label above the quantity field. */
   quantityLabel: string;
-  quantityHint: string;
-  /** Sentence under the title explaining what this does to stock. */
+  /** Under the quantity field. Only where it changes what the person types. */
+  quantityHint?: string;
+  /** What this does to stock. The accessibility hint on the operation's buttons. */
   description: string;
 }
 
@@ -63,7 +66,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:stock_in',
     reasonRequired: false,
     quantityLabel: 'Quantity received',
-    quantityHint: 'How many units arrived',
     description: 'Books goods in and records a purchase movement.',
   },
   'stock-out': {
@@ -76,7 +78,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:stock_out',
     reasonRequired: false,
     quantityLabel: 'Quantity issued',
-    quantityHint: 'How many units left this location',
     description: 'Takes goods out and records a sale movement.',
   },
   transfer: {
@@ -89,7 +90,6 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
     permission: 'inventory:transfer',
     reasonRequired: false,
     quantityLabel: 'Quantity to move',
-    quantityHint: 'Both locations change together, or neither does',
     description: 'Moves stock between locations. The total on hand does not change.',
   },
   adjustment: {
@@ -109,16 +109,16 @@ export const OPERATION_CONFIG: Readonly<Record<OperationKind, OperationConfig>> 
   },
   return: {
     kind: 'return',
-    title: 'Return',
-    action: 'Record return',
+    // Recorded as a SALES_RETURN movement: goods a customer brought back.
+    title: 'Customer return',
+    action: 'Record customer return',
     icon: 'return-down-back',
     direction: 'increase',
     tone: 'primary',
     permission: 'inventory:return',
     reasonRequired: false,
     quantityLabel: 'Quantity returned',
-    quantityHint: 'How many units came back',
-    description: 'Puts returned goods back into stock.',
+    description: 'Puts goods a customer brought back into stock.',
   },
 };
 

@@ -10,13 +10,18 @@ export type TextTone =
   | 'muted'
   | 'subtle'
   | 'primary'
+  | 'info'
   | 'success'
   | 'warning'
   | 'destructive'
   /** Ink for text sitting on a solid `primary` fill. */
   | 'inverse'
+  /** Ink for text sitting on the tonal `primary-subtle` fill (FAB, selected chips and segments). */
+  | 'onPrimarySubtle'
   /** Ink for text sitting on a solid `destructive` fill. */
-  | 'onDestructive';
+  | 'onDestructive'
+  /** Ink for text sitting on the `inverse-surface` (the snackbar). */
+  | 'onInverseSurface';
 
 export type TextWeight = 'regular' | 'medium' | 'semibold' | 'bold';
 
@@ -24,8 +29,7 @@ const VARIANT_SIZE: Record<TextVariant, string> = {
   display: 'text-display',
   title: 'text-title',
   heading: 'text-heading',
-  // The ramp has no separate subheading step — it is body size carried by weight.
-  subheading: 'text-body',
+  subheading: 'text-subheading',
   body: 'text-body',
   bodySm: 'text-body-sm',
   label: 'text-label',
@@ -33,10 +37,12 @@ const VARIANT_SIZE: Record<TextVariant, string> = {
 };
 
 const VARIANT_WEIGHT: Record<TextVariant, TextWeight> = {
-  display: 'bold',
-  title: 'bold',
-  heading: 'semibold',
-  subheading: 'semibold',
+  // Material 3 weights: regular for headlines and titles, medium for the
+  // smaller titles and labels. Emphasis beyond that is a deliberate `weight`.
+  display: 'regular',
+  title: 'regular',
+  heading: 'medium',
+  subheading: 'medium',
   body: 'regular',
   bodySm: 'regular',
   label: 'medium',
@@ -55,11 +61,14 @@ const TONE: Record<TextTone, string> = {
   muted: 'text-muted',
   subtle: 'text-subtle',
   primary: 'text-primary',
+  info: 'text-info',
   success: 'text-success',
   warning: 'text-warning',
   destructive: 'text-destructive',
   inverse: 'text-primary-foreground',
+  onPrimarySubtle: 'text-primary-subtle-foreground',
   onDestructive: 'text-destructive-foreground',
+  onInverseSurface: 'text-inverse-foreground',
 };
 
 export interface TextProps extends Omit<RNTextProps, 'style'> {

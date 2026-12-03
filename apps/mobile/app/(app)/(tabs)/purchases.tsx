@@ -1,13 +1,12 @@
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, FlatList, ScrollView, View, RefreshControl } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, OfflineEmptyState, RefreshNotice, StaleNotice } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Button, Chip, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_PURCHASE_FILTERS,
   getPurchasingErrorMessage,
@@ -18,8 +17,8 @@ import {
   type PurchaseOrderFilters,
   type PurchaseOrderListItem,
 } from '@/features/purchasing';
-import { cn } from '@/lib/cn';
-import { useThemeColors } from '@/lib/theme';
+import { useReliableQuery } from '@/lib/query';
+import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
@@ -39,7 +38,6 @@ const READ_SUPPLIERS = 'supplier:read';
 export default function PurchasesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const colors = useThemeColors();
 
   const canCreate = useHasPermission(CREATE_PURCHASE);
   const canReadSuppliers = useHasPermission(READ_SUPPLIERS);
@@ -58,16 +56,34 @@ export default function PurchasesScreen() {
 
   const { orders, total, query } = usePurchaseOrderList(appliedFilters);
 
+  // Says whether these rows are live or saved, and answers a pull-to-refresh
+  // that has nowhere to go. See `useReliableQuery`.
+  const reliability = useReliableQuery({
+    refetch: query.refetch,
+    dataUpdatedAt: query.dataUpdatedAt,
+    hasData: orders.length > 0,
+  });
+
   const openOrder = useCallback(
     (orderId: string) => router.push({ pathname: '/purchases/[id]', params: { id: orderId } }),
     [router],
   );
 
+  /*
+   * One cached press handler per row id.
+   *
+   * Every card here is wrapped in `React.memo`, and an inline
+   * `onPress={() => open(item.id)}` defeats it completely — a new function on
+   * every call means the memo comparison fails and all ten visible rows
+   * re-render on every keystroke in the search box. See `usePerItemHandler`.
+   */
+  const pressHandler = usePerItemHandler(openOrder);
+
   const renderItem = useCallback(
     ({ item }: { item: PurchaseOrderListItem }) => (
-      <PurchaseCard order={item} onPress={() => openOrder(item.id)} />
+      <PurchaseCard order={item} onPress={pressHandler(item.id)} />
     ),
-    [openOrder],
+    [pressHandler],
   );
 
   const keyExtractor = useCallback((item: PurchaseOrderListItem) => item.id, []);
@@ -79,6 +95,8 @@ export default function PurchasesScreen() {
   }, [query]);
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.status !== null;
+  // Lets the last row scroll clear of the New order button.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
@@ -87,33 +105,19 @@ export default function PurchasesScreen() {
           large
           title="Purchases"
           subtitle={query.isSuccess ? `${String(total)} purchase orders` : undefined}
-          right={
-            <View className="flex-row items-center gap-2">
-              {canReadSuppliers ? (
-                <Pressable
-                  onPress={() => router.push('/suppliers')}
-                  accessibilityRole="button"
-                  accessibilityLabel="Suppliers"
-                  accessibilityHint="Opens the supplier list"
-                  className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                >
-                  <Ionicons name="people-outline" size={22} color={colors.foreground} />
-                </Pressable>
-              ) : null}
-              {canCreate ? (
-                <Button
-                  label="New"
-                  size="sm"
-                  leftIcon="add"
-                  onPress={() => router.push('/purchases/new')}
-                  accessibilityHint="Opens the new purchase order form"
-                />
-              ) : null}
-            </View>
-          }
         />
 
         <View className="gap-3 pb-3">
+          {canReadSuppliers ? (
+            <Button
+              label="Suppliers"
+              variant="secondary"
+              size="sm"
+              leftIcon="people-outline"
+              onPress={() => router.push('/suppliers')}
+              accessibilityHint="Opens the supplier list"
+            />
+          ) : null}
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}
@@ -136,29 +140,15 @@ export default function PurchasesScreen() {
           {PURCHASE_STATUSES.map((status) => {
             const selected = filters.status === status;
             return (
-              <Pressable
+              <Chip
                 key={status}
+                label={PURCHASE_STATUS_LABEL[status]}
+                selected={selected}
                 onPress={() => {
                   // Tapping the active chip clears it.
                   setFilters((current) => ({ ...current, status: selected ? null : status }));
                 }}
-                accessibilityRole="button"
-                accessibilityState={{ selected }}
-                accessibilityLabel={PURCHASE_STATUS_LABEL[status]}
-                className={cn(
-                  'min-h-touch-min justify-center rounded-full border px-4 py-2',
-                  selected ? 'border-primary bg-primary-subtle' : 'border-border bg-surface',
-                  !selected && 'active:bg-surface-secondary',
-                )}
-              >
-                <Text
-                  variant="label"
-                  weight={selected ? 'semibold' : 'medium'}
-                  tone={selected ? 'primary' : 'muted'}
-                >
-                  {PURCHASE_STATUS_LABEL[status]}
-                </Text>
-              </Pressable>
+              />
             );
           })}
         </ScrollView>
@@ -180,9 +170,28 @@ export default function PurchasesScreen() {
         ) : null}
       </View>
 
-      {query.isPending ? <LoadingState label="Loading purchase orders" /> : null}
+      {reliability.showingSavedData ? (
+        <StaleNotice updatedAt={reliability.updatedAt} className="px-gutter" />
+      ) : null}
 
-      {query.isError ? (
+      {reliability.notice === null ? null : (
+        <RefreshNotice message={reliability.notice} className="mx-gutter mb-2" />
+      )}
+
+      {query.isPending && !reliability.isOffline ? (
+        <ListSkeleton label="Loading purchase orders" variant="card" rows={5} />
+      ) : null}
+
+      {/*
+        Offline with nothing saved is neither an error nor an empty result. It
+        gets its own state, because an empty list here would be a claim about
+        the business rather than a fact about the network.
+      */}
+      {query.isPending && reliability.isOffline ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
+      {query.isError && !reliability.offlineWithoutData ? (
         <ErrorState
           title="Couldn't load purchase orders"
           description={getPurchasingErrorMessage(query.error)}
@@ -192,6 +201,10 @@ export default function PurchasesScreen() {
         />
       ) : null}
 
+      {query.isError && reliability.offlineWithoutData ? (
+        <OfflineEmptyState onRetry={reliability.onRefresh} />
+      ) : null}
+
       {query.isSuccess ? (
         <FlatList
           data={orders}
@@ -199,21 +212,22 @@ export default function PurchasesScreen() {
           keyExtractor={keyExtractor}
           onEndReached={loadMore}
           onEndReachedThreshold={0.5}
+          refreshControl={
+            <RefreshControl
+              refreshing={reliability.refreshing}
+              onRefresh={reliability.onRefresh}
+            />
+          }
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            orders.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            orders.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'receipt-outline'}
               title={hasFiltersOrSearch ? 'No matching orders' : 'No purchase orders yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Raise your first purchase order to start bringing stock in.'
-                    : 'Ask a manager to raise a purchase order.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',
@@ -222,9 +236,7 @@ export default function PurchasesScreen() {
                       setSearchInput('');
                     },
                   }
-                : canCreate
-                  ? { actionLabel: 'New purchase order', onAction: () => router.push('/purchases/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -234,6 +246,16 @@ export default function PurchasesScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New order"
+          icon="add"
+          aboveTabBar
+          accessibilityHint="Opens the new purchase order form"
+          onPress={() => router.push('/purchases/new')}
         />
       ) : null}
     </View>

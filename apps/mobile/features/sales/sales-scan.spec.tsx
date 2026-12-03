@@ -38,7 +38,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 
 import NewSaleScreen from '@/app/(app)/sales/new';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import type { BarcodeLookup } from '@/features/scanner';
 import { getMockCamera, scanBarcode } from '@/jest.setup';
 import { useAuthStore } from '@/store/auth-store';
@@ -184,9 +184,9 @@ const BARCODE_INACTIVE = '5012345678900';
 const PRICE_A = 450000;
 const PRICE_B = 129900;
 
-const LABEL_A = 'Nike Air Max · 9 / Black';
-const LABEL_B = 'Puma Classic · 8 / White';
-const LABEL_INACTIVE = 'Reebok Retro · 7 / Grey';
+const LABEL_A = 'Nike Air Max · 9 · Black · BIG';
+const LABEL_B = 'Puma Classic · 8 · White · BIG';
+const LABEL_INACTIVE = 'Reebok Retro · 7 · Grey · BIG';
 
 const SKU_A = 'AIR-1024-9-BLK';
 const SKU_B = 'CLS-2048-8-WHT';
@@ -214,6 +214,7 @@ function lookupOf(spec: LookupSpec): BarcodeLookup {
     variant: {
       id: spec.variantId,
       sku: spec.sku,
+      sizeType: 'BIG',
       barcode: spec.barcode,
       size: spec.size,
       color: spec.color,
@@ -306,6 +307,7 @@ const PRODUCT_DETAIL = {
       id: 'var-a',
       sku: SKU_A,
       barcode: BARCODE_A,
+      sizeType: 'BIG' as const,
       size: '9',
       color: 'Black',
       effectiveSellingPricePaise: PRICE_A,
@@ -346,7 +348,8 @@ function signedIn(): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Alpha', slug: 'alpha', isActive: true },
+        company: { id: 'company-a', name: 'Alpha', code: 'ALPHA', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,
@@ -440,7 +443,9 @@ function quantityOf(label: string): unknown {
 
 /** How many item lines the sale currently has. */
 function lineCount(): number {
-  return screen.queryAllByLabelText(/^Quantity for /).length;
+  // Hidden included: while a sheet is open, the sale behind it is out of a
+  // screen reader's reach, and its lines are still the ones being counted.
+  return screen.queryAllByLabelText(/^Quantity for /, { includeHiddenElements: true }).length;
 }
 
 /* ========================================================================= */
@@ -569,7 +574,7 @@ describe('scanning items onto a new sale', () => {
     }
     // The one sales call that would move goods.
     expect(salesApi.fulfilSale).not.toHaveBeenCalled();
-    expect(screen.getByText(/No stock moves until it is fulfilled/)).toBeOnTheScreen();
+    expect(screen.getByText(/No stock moves until the sale is fulfilled/)).toBeOnTheScreen();
   });
 });
 
@@ -753,7 +758,7 @@ describe('the picker path alongside the scanner', () => {
   async function pickVariantA(): Promise<void> {
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
-    await fireEvent.press(await screen.findByLabelText(`${SKU_A}, 9 / Black`));
+    await fireEvent.press(await screen.findByLabelText(`${SKU_A}, 9 · Black · BIG`));
   }
 
   it('adds a line through search, exactly as before Phase 9', async () => {
@@ -776,7 +781,7 @@ describe('the picker path alongside the scanner', () => {
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
 
-    const row = await screen.findByLabelText(`${SKU_A}, 9 / Black`);
+    const row = await screen.findByLabelText(`${SKU_A}, 9 · Black · BIG`);
     expect(row).toBeDisabled();
     expect(screen.getByText('On sale')).toBeOnTheScreen();
     expect(lineCount()).toBe(1);

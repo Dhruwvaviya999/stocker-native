@@ -23,6 +23,8 @@ coverage/
 web-build/
 android/
 ios/
+# ...except a local Expo module's own native source, which is not generated.
+!apps/mobile/modules/*/android/
 *.jks
 *.p8
 *.p12

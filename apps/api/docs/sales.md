@@ -418,7 +418,7 @@ insert and update.
 ## Development seed
 
 ```bash
-pnpm --filter @stocker/api seed:sales -- <company-slug>
+pnpm --filter @stocker/api seed:sales -- <company-code>
 ```
 
 Creates customers and one sale in every status, fulfilling and returning some

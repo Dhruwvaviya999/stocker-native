@@ -1,7 +1,7 @@
 import { memo } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { Card, Divider, Text } from '@/components/ui';
+import { Card, Divider, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 
 export interface RankingRow {

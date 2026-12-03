@@ -44,18 +44,19 @@ export function Field({ label, required = false, error, hint, children, classNam
 
       {children}
 
+      {/* M3 supporting text: 4px under the field, aligned with its content. */}
       {error ? (
         <Text
           variant="caption"
           tone="destructive"
-          className="mt-1.5"
+          className="px-[16px] pt-[4px]"
           accessibilityRole="alert"
           accessibilityLiveRegion="polite"
         >
           {error}
         </Text>
       ) : hint ? (
-        <Text variant="caption" tone="subtle" className="mt-1.5">
+        <Text variant="caption" tone="subtle" className="px-[16px] pt-[4px]">
           {hint}
         </Text>
       ) : null}

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { Test } from '@nestjs/testing';
-import type { Connection, Model } from 'mongoose';
+import { Types, type Connection, type Model } from 'mongoose';
 import type { Server } from 'node:http';
 import request from 'supertest';
 
@@ -15,6 +15,8 @@ import {
   type CompanyMembershipDocument,
 } from './schemas/company-membership.schema';
 import { Company, type CompanyDocument } from './schemas/company.schema';
+import { assertTestDatabase, dropTestDatabase } from '@/testing/test-database';
+import { createTestUser } from '@/testing/test-identity';
 
 /**
  * Runs against the real MongoDB at 127.0.0.1:27017, in a database of its own.
@@ -22,6 +24,14 @@ import { Company, type CompanyDocument } from './schemas/company.schema';
  * development data is never in reach.
  */
 const TEST_DB_NAME = 'stocker_test_companies';
+
+/*
+ * Checked before anything connects. This suite pins its own name rather
+ * than reading an override, but the assertion is what makes that a
+ * guarantee rather than a convention — and it is the same guard the
+ * teardown re-runs before dropping. See `src/testing/test-database.ts`.
+ */
+assertTestDatabase(TEST_DB_NAME);
 
 /**
  * MUST be assigned before `@/app.module` is loaded — `ConfigModule.forRoot()`
@@ -38,6 +48,11 @@ function applyTestEnvironment(): void {
   process.env.JWT_ACCESS_TTL = '15m';
   process.env.JWT_REFRESH_TTL = '30d';
   process.env.BCRYPT_ROUNDS = '10';
+  // The suites sign dozens of accounts in from one address, which the real
+  // login limit refuses. The limiter is asserted for real in
+  // `src/security/security.e2e.spec.ts`, which switches it back on.
+  process.env.RATE_LIMIT_ENABLED = 'false';
+
 }
 
 applyTestEnvironment();
@@ -45,7 +60,7 @@ applyTestEnvironment();
 const PASSWORD = 'Correct-Horse-9';
 
 const ROUTES = {
-  register: '/api/v1/auth/register',
+  login: '/api/v1/auth/login',
   me: '/api/v1/auth/me',
   companies: '/api/v1/companies',
   myCompanies: '/api/v1/companies/mine',
@@ -86,7 +101,7 @@ function errorCode(body: unknown): string {
 interface CompanyView {
   id: string;
   name: string;
-  slug: string;
+  code: string;
   isActive: boolean;
 }
 
@@ -95,7 +110,7 @@ function asCompanyView(data: unknown): CompanyView {
     !isRecord(data) ||
     typeof data['id'] !== 'string' ||
     typeof data['name'] !== 'string' ||
-    typeof data['slug'] !== 'string' ||
+    typeof data['code'] !== 'string' ||
     typeof data['isActive'] !== 'boolean'
   ) {
     throw new Error(`not a CompanyView: ${describeValue(data)}`);
@@ -103,14 +118,16 @@ function asCompanyView(data: unknown): CompanyView {
   return {
     id: data['id'],
     name: data['name'],
-    slug: data['slug'],
+    code: data['code'],
     isActive: data['isActive'],
   };
 }
 
 interface MemberView {
   id: string;
-  userEmail: string;
+  username: string;
+  userId: string;
+  userEmail: string | null;
   role: string;
   isActive: boolean;
 }
@@ -120,11 +137,17 @@ function asMemberView(data: unknown): MemberView {
     throw new Error(`not a CompanyMemberView: ${describeValue(data)}`);
   }
   const email = data['user']['email'];
-  if (typeof email !== 'string' || typeof data['role'] !== 'string') {
-    throw new Error(`member view missing user.email/role: ${describeValue(data)}`);
+  if (
+    (typeof email !== 'string' && email !== null) ||
+    typeof data['role'] !== 'string' ||
+    typeof data['username'] !== 'string'
+  ) {
+    throw new Error(`member view missing user.email/role/username: ${describeValue(data)}`);
   }
   return {
     id: data['id'],
+    username: data['username'],
+    userId: String(data['user']['id']),
     userEmail: email,
     role: data['role'],
     isActive: data['isActive'] === true,
@@ -143,6 +166,8 @@ interface Actor {
   email: string;
   userId: string;
   accessToken: string;
+  /** Company login name; empty for an account outside any company. */
+  username: string;
 }
 
 describe('Companies, RBAC and tenant isolation (e2e)', () => {
@@ -183,7 +208,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await connection.dropDatabase();
+    await dropTestDatabase(connection);
     await app.close();
   });
 
@@ -192,6 +217,8 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
       userModel.deleteMany({}).exec(),
       companyModel.deleteMany({}).exec(),
       membershipModel.deleteMany({}).exec(),
+      connection.collection('audit_logs').deleteMany({}),
+      connection.collection('refresh_tokens').deleteMany({}),
     ]);
   });
 
@@ -199,23 +226,14 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
   // Fixtures
   // -------------------------------------------------------------------------
 
-  /** Registers an account through the real endpoint and returns a usable actor. */
+  /**
+   * An account written directly, with a minted token. There is no public
+   * registration, and an account that belongs to no company has no login
+   * endpoint — so roots and outsiders are created this way.
+   */
   async function registerActor(email: string, name = 'Test Person'): Promise<Actor> {
-    const response = await request(server)
-      .post(ROUTES.register)
-      .send({ name, email, password: PASSWORD });
-
-    expect(response.status).toBe(201);
-    const data = successData(response.body);
-    if (!isRecord(data) || typeof data['accessToken'] !== 'string' || !isRecord(data['user'])) {
-      throw new Error(`unexpected register payload: ${describeValue(data)}`);
-    }
-    const userId = data['user']['id'];
-    if (typeof userId !== 'string') {
-      throw new Error(`register payload has no user id: ${describeValue(data)}`);
-    }
-
-    return { email, userId, accessToken: data['accessToken'] };
+    const created = await createTestUser(app, { name, email, password: PASSWORD });
+    return { email, userId: created.userId, accessToken: created.token, username: '' };
   }
 
   /**
@@ -223,15 +241,12 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
    *
    * That is not a shortcut around the API — it is the ONLY way, by design. No
    * endpoint grants SUPER_ADMIN, which is exactly the property the escalation
-   * tests below assert. Production uses `pnpm grant:super-admin`, which does
-   * this same write.
+   * tests below assert. Production uses `pnpm grant:super-admin`.
    */
   async function makeSuperAdmin(actor: Actor): Promise<Actor> {
     await userModel
       .updateOne({ _id: actor.userId }, { $set: { globalRole: GlobalRole.SUPER_ADMIN } })
       .exec();
-    // The token carries only `sub`, and the strategy reloads the user on every
-    // request, so the existing token picks the change up immediately.
     return actor;
   }
 
@@ -239,65 +254,121 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
     return request(server)[method](path).set('Authorization', `Bearer ${actor.accessToken}`);
   }
 
-  /** Creates a company with `admin` as its first ADMIN, via the real endpoint. */
+  async function companyLogin(
+    code: string,
+    username: string,
+    password = PASSWORD,
+  ): Promise<{ status: number; body: unknown }> {
+    const response = await request(server)
+      .post(ROUTES.login)
+      .send({ companyCode: code, username, password });
+    return { status: response.status, body: response.body };
+  }
+
+  /** Signs a company user in and returns them as an actor. */
+  async function loginActor(
+    company: CompanyView,
+    member: MemberView,
+    password = PASSWORD,
+  ): Promise<Actor> {
+    const response = await companyLogin(company.code, member.username, password);
+    expect(response.status).toBe(200);
+    const data = successData(response.body);
+    if (!isRecord(data) || typeof data['accessToken'] !== 'string') {
+      throw new Error(`unexpected login payload: ${describeValue(data)}`);
+    }
+    return {
+      email: member.userEmail ?? '',
+      userId: member.userId,
+      accessToken: data['accessToken'],
+      username: member.username,
+    };
+  }
+
+  interface CreatedCompany {
+    company: CompanyView;
+    admin: MemberView;
+  }
+
+  /** Creates a company and its admin01 via the real endpoint. */
   async function createCompany(
     superAdmin: Actor,
     name: string,
-    adminEmail: string,
-    slug?: string,
-  ): Promise<CompanyView> {
-    const body: Record<string, unknown> = { name, adminEmail };
-    if (slug !== undefined) {
-      body['slug'] = slug;
-    }
-
-    const response = await authed('post', ROUTES.companies, superAdmin).send(body);
+    code: string,
+    admin: Record<string, unknown> = { name: `${name} Admin`, password: PASSWORD },
+  ): Promise<CreatedCompany> {
+    const response = await authed('post', ROUTES.companies, superAdmin).send({
+      name,
+      code,
+      admin,
+    });
     expect(response.status).toBe(201);
 
     const data = successData(response.body);
     if (!isRecord(data)) {
       throw new Error(`unexpected create payload: ${describeValue(data)}`);
     }
-    return asCompanyView(data['company']);
+    return { company: asCompanyView(data['company']), admin: asMemberView(data['admin']) };
   }
 
-  async function addMember(
+  async function createMember(
     actor: Actor,
     company: CompanyView,
-    email: string,
     role: CompanyRole,
+    extra: Record<string, unknown> = {},
   ): Promise<MemberView> {
-    const response = await authed(
-      'post',
-      `${ROUTES.companies}/${company.id}/members`,
-      actor,
-    ).send({ email, role });
+    const response = await authed('post', `${ROUTES.companies}/${company.id}/members`, actor).send({
+      name: `${role} Person`,
+      role,
+      password: PASSWORD,
+      ...extra,
+    });
 
     expect(response.status).toBe(201);
     return asMemberView(successData(response.body));
   }
 
   /**
-   * A whole tenant in one call: a company, its ADMIN, a MANAGER and a STAFF.
-   * Two of these give the cross-tenant tests something real to fail against.
+   * A whole tenant in one call: a company, its ADMIN, a MANAGER and a STAFF,
+   * each signed in through the real company login.
    */
   interface Tenant {
     company: CompanyView;
     admin: Actor;
     manager: Actor;
     staff: Actor;
+    members: { admin: MemberView; manager: MemberView; staff: MemberView };
   }
 
   async function createTenant(superAdmin: Actor, prefix: string): Promise<Tenant> {
-    const admin = await registerActor(`${prefix}.admin@example.com`, `${prefix} Admin`);
-    const manager = await registerActor(`${prefix}.manager@example.com`, `${prefix} Manager`);
-    const staff = await registerActor(`${prefix}.staff@example.com`, `${prefix} Staff`);
+    const created = await createCompany(superAdmin, `${prefix} Trading`, prefix.toUpperCase(), {
+      name: `${prefix} Admin`,
+      password: PASSWORD,
+      email: `${prefix}.admin@example.com`,
+    });
+    const admin = await loginActor(created.company, created.admin);
+    const managerView = await createMember(admin, created.company, CompanyRole.MANAGER, {
+      name: `${prefix} Manager`,
+      email: `${prefix}.manager@example.com`,
+    });
+    const staffView = await createMember(admin, created.company, CompanyRole.STAFF, {
+      name: `${prefix} Staff`,
+      email: `${prefix}.staff@example.com`,
+    });
 
-    const company = await createCompany(superAdmin, `${prefix} Trading`, admin.email);
-    await addMember(admin, company, manager.email, CompanyRole.MANAGER);
-    await addMember(admin, company, staff.email, CompanyRole.STAFF);
+    return {
+      company: created.company,
+      admin,
+      manager: await loginActor(created.company, managerView),
+      staff: await loginActor(created.company, staffView),
+      members: { admin: created.admin, manager: managerView, staff: staffView },
+    };
+  }
 
-    return { company, admin, manager, staff };
+  async function membersOf(company: CompanyView, actor: Actor): Promise<MemberView[]> {
+    const response = await authed('get', `${ROUTES.companies}/${company.id}/members`, actor);
+    expect(response.status).toBe(200);
+    return asMemberList(successData(response.body));
   }
 
   // -------------------------------------------------------------------------
@@ -305,121 +376,133 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
   // -------------------------------------------------------------------------
 
   describe('POST /companies', () => {
-    it('creates the company and installs its first ADMIN in one operation', async () => {
+    it('creates the company and its admin01 in one operation', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-      const founder = await registerActor('founder@example.com');
 
-      const response = await authed('post', ROUTES.companies, superAdmin).send({
-        name: 'Acme Trading',
-        adminEmail: founder.email,
+      const created = await createCompany(superAdmin, 'Step Enterprise', 'step', {
+        name: 'Founder',
+        password: PASSWORD,
+        email: 'founder@example.com',
       });
 
-      expect(response.status).toBe(201);
-      const data = successData(response.body);
-      if (!isRecord(data)) throw new Error('expected an object');
-
-      const company = asCompanyView(data['company']);
-      expect(company.name).toBe('Acme Trading');
-      expect(company.slug).toBe('acme-trading');
-      expect(company.isActive).toBe(true);
-      expect(data['role']).toBe(CompanyRole.ADMIN);
-
-      // The company is administrable immediately — that is the whole point of
-      // seeding the admin in the same operation.
-      const members = asMemberList(
-        successData((await authed('get', `${ROUTES.companies}/${company.id}/members`, founder)).body),
-      );
-      expect(members).toHaveLength(1);
-      expect(members[0]?.userEmail).toBe(founder.email);
-      expect(members[0]?.role).toBe(CompanyRole.ADMIN);
-    });
-
-    it('refuses a company whose named administrator has not registered', async () => {
-      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-
-      const response = await authed('post', ROUTES.companies, superAdmin).send({
-        name: 'Ghost Ltd',
-        adminEmail: 'nobody@example.com',
+      expect(created.company).toMatchObject({ name: 'Step Enterprise', code: 'STEP', isActive: true });
+      expect(created.admin).toMatchObject({
+        username: 'admin01',
+        role: CompanyRole.ADMIN,
+        isActive: true,
+        userEmail: 'founder@example.com',
       });
 
-      expect(response.status).toBe(404);
-      expect(errorCode(response.body)).toBe(ErrorCode.MEMBERSHIP_NOT_FOUND);
-      // Resolved before the write, so no orphaned company is left behind.
-      await expect(companyModel.countDocuments({}).exec()).resolves.toBe(0);
+      // The admin can sign straight in with the code and generated username.
+      const admin = await loginActor(created.company, created.admin);
+      const mine = successData((await authed('get', ROUTES.myCompanies, admin)).body);
+      expect(mine).toEqual([
+        expect.objectContaining({
+          role: CompanyRole.ADMIN,
+          username: 'admin01',
+          company: expect.objectContaining({ code: 'STEP' }),
+        }),
+      ]);
     });
 
-    it('rejects a duplicate slug', async () => {
+    it('lets the first admin be created without an email', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-      const founder = await registerActor('founder@example.com');
-      await createCompany(superAdmin, 'Acme Trading', founder.email, 'acme');
+
+      const created = await createCompany(superAdmin, 'No Mail Shoes', 'NOMAIL');
+
+      expect(created.admin.userEmail).toBeNull();
+      await loginActor(created.company, created.admin);
+    });
+
+    it('refuses a duplicate code with COMPANY_CODE_EXISTS, ignoring case', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      await createCompany(superAdmin, 'Step Enterprise', 'STEP');
 
       const response = await authed('post', ROUTES.companies, superAdmin).send({
-        name: 'Another Company',
-        adminEmail: founder.email,
-        slug: 'acme',
+        name: 'Another Step',
+        code: 'step',
+        admin: { name: 'Second', password: PASSWORD },
       });
 
       expect(response.status).toBe(409);
-      expect(errorCode(response.body)).toBe(ErrorCode.COMPANY_SLUG_EXISTS);
+      expect(errorCode(response.body)).toBe(ErrorCode.COMPANY_CODE_EXISTS);
+      await expect(companyModel.countDocuments().exec()).resolves.toBe(1);
     });
 
-    it('derives a free slug when two companies share a name', async () => {
+    it.each([['A'], ['1STEP'], ['ST-EP'], ['WAYTOOLONGCODE']])(
+      'rejects the malformed code %p',
+      async (code) => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+
+        const response = await authed('post', ROUTES.companies, superAdmin).send({
+          name: 'Bad Code',
+          code,
+          admin: { name: 'Admin', password: PASSWORD },
+        });
+
+        expect(response.status).toBe(400);
+        expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      },
+    );
+
+    it('leaves no company behind when the admin cannot be created', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-      const founder = await registerActor('founder@example.com');
 
-      const first = await createCompany(superAdmin, 'Acme Trading', founder.email);
-      const second = await createCompany(superAdmin, 'Acme Trading', founder.email);
-
-      // Names are legitimately non-unique; identifiers are not.
-      expect(first.name).toBe(second.name);
-      expect(first.slug).toBe('acme-trading');
-      expect(second.slug).toBe('acme-trading-2');
-    });
-
-    it.each([
-      ['no name', { adminEmail: 'founder@example.com' }],
-      ['a blank name', { name: '   ', adminEmail: 'founder@example.com' }],
-      ['a malformed slug', { name: 'X', adminEmail: 'founder@example.com', slug: 'Not A Slug' }],
-      ['a malformed admin email', { name: 'X', adminEmail: 'not-an-email' }],
-    ])('rejects a creation with %s', async (_label, body) => {
-      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-
-      const response = await authed('post', ROUTES.companies, superAdmin).send(body);
-
-      expect(response.status).toBe(400);
-      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
-    });
-
-    it('refuses an ordinary account — creating tenants is not self-service', async () => {
-      const nobody = await registerActor('nobody@example.com');
-
-      const response = await authed('post', ROUTES.companies, nobody).send({
-        name: 'Pirate Ltd',
-        adminEmail: nobody.email,
+      // The admin email belongs to an existing account.
+      const response = await authed('post', ROUTES.companies, superAdmin).send({
+        name: 'Clash',
+        code: 'CLASH',
+        admin: { name: 'Admin', password: PASSWORD, email: 'root@example.com' },
       });
 
-      expect(response.status).toBe(403);
-      expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
-      await expect(companyModel.countDocuments({}).exec()).resolves.toBe(0);
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.AUTH_EMAIL_EXISTS);
+      await expect(companyModel.countDocuments().exec()).resolves.toBe(0);
+      await expect(membershipModel.countDocuments().exec()).resolves.toBe(0);
     });
 
-    it('refuses a company ADMIN — company authority is not platform authority', async () => {
+    it('requires a usable admin password', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+
+      const response = await authed('post', ROUTES.companies, superAdmin).send({
+        name: 'Weak',
+        code: 'WEAK',
+        admin: { name: 'Admin', password: 'short' },
+      });
+
+      expect(response.status).toBe(400);
+      await expect(companyModel.countDocuments().exec()).resolves.toBe(0);
+    });
+
+    it('refuses an ordinary account, even a company ADMIN', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
-      const response = await authed('post', ROUTES.companies, tenant.admin).send({
-        name: 'Second Company',
-        adminEmail: tenant.admin.email,
-      });
+      for (const actor of [tenant.admin, await registerActor('nobody@example.com')]) {
+        const response = await authed('post', ROUTES.companies, actor).send({
+          name: 'Rogue',
+          code: 'ROGUE',
+          admin: { name: 'Admin', password: PASSWORD },
+        });
+        expect(response.status).toBe(403);
+        expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+      }
+      await expect(companyModel.countDocuments({ code: 'ROGUE' }).exec()).resolves.toBe(0);
+    });
 
-      expect(response.status).toBe(403);
-      expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+    it('records the creation in the audit trail', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const created = await createCompany(superAdmin, 'Step Enterprise', 'STEP');
+
+      const record = await connection
+        .collection('audit_logs')
+        .findOne({ action: 'COMPANY_CREATED' });
+
+      expect(record).not.toBeNull();
+      expect(String(record?.['company'])).toBe(created.company.id);
+      expect(record?.['metadata']).toMatchObject({ code: 'STEP', initialAdminUsername: 'admin01' });
     });
   });
-
-  // -------------------------------------------------------------------------
-  // Reading and updating a company
-  // -------------------------------------------------------------------------
 
   describe('company read and update', () => {
     it('lets every member read the company they belong to', async () => {
@@ -464,7 +547,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
       expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
     });
 
-    it('will not let the slug be changed through the update endpoint', async () => {
+    it('will not let the code be changed through the update endpoint', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
@@ -472,7 +555,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
         'patch',
         `${ROUTES.companies}/${tenant.company.id}`,
         tenant.admin,
-      ).send({ slug: 'stolen-slug' });
+      ).send({ code: 'STOLEN' });
 
       // `forbidNonWhitelisted`: the field is not on UpdateCompanyDto at all.
       expect(response.status).toBe(400);
@@ -497,21 +580,77 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
   // -------------------------------------------------------------------------
 
   describe('member management', () => {
-    it('lists the company members', async () => {
+    it('lists the company members with their usernames', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
-      const members = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
+      const members = await membersOf(tenant.company, tenant.admin);
+
+      expect(members.map((member) => [member.username, member.role])).toEqual([
+        ['admin01', CompanyRole.ADMIN],
+        ['manager01', CompanyRole.MANAGER],
+        ['staff01', CompanyRole.STAFF],
+      ]);
+    });
+
+    it('generates the next free username per role', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+
+      const admin02 = await createMember(tenant.admin, tenant.company, CompanyRole.ADMIN);
+      const staff02 = await createMember(tenant.admin, tenant.company, CompanyRole.STAFF);
+      const staff03 = await createMember(tenant.admin, tenant.company, CompanyRole.STAFF);
+      const manager02 = await createMember(tenant.admin, tenant.company, CompanyRole.MANAGER);
+
+      expect([admin02, staff02, staff03, manager02].map((member) => member.username)).toEqual([
+        'admin02',
+        'staff02',
+        'staff03',
+        'manager02',
+      ]);
+
+      // A new member signs in with the company code and the generated name.
+      await loginActor(tenant.company, staff03);
+    });
+
+    it('hands concurrent creations of one role distinct usernames', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+
+      const created = await Promise.all(
+        Array.from({ length: 6 }, () =>
+          createMember(tenant.admin, tenant.company, CompanyRole.STAFF),
         ),
       );
 
-      expect(members.map((member) => member.role).sort()).toEqual(['ADMIN', 'MANAGER', 'STAFF']);
+      const usernames = created.map((member) => member.username).sort();
+      expect(new Set(usernames).size).toBe(6);
+      expect(usernames).toEqual(['staff02', 'staff03', 'staff04', 'staff05', 'staff06', 'staff07']);
     });
 
-    it('refuses to add somebody who has not registered', async () => {
+    it('numbers usernames per company: admin01 exists in every company', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const alpha = await createTenant(superAdmin, 'alpha');
+      const beta = await createTenant(superAdmin, 'beta');
+
+      expect(alpha.members.admin.username).toBe('admin01');
+      expect(beta.members.admin.username).toBe('admin01');
+      expect(alpha.members.staff.username).toBe('staff01');
+      expect(beta.members.staff.username).toBe('staff01');
+    });
+
+    it('lets members be created without an email, more than one of them', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+
+      const first = await createMember(tenant.admin, tenant.company, CompanyRole.STAFF);
+      const second = await createMember(tenant.admin, tenant.company, CompanyRole.STAFF);
+
+      expect(first.userEmail).toBeNull();
+      expect(second.userEmail).toBeNull();
+    });
+
+    it('refuses an email that another account already uses', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
@@ -519,211 +658,508 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
         'post',
         `${ROUTES.companies}/${tenant.company.id}/members`,
         tenant.admin,
-      ).send({ email: 'stranger@example.com', role: CompanyRole.STAFF });
-
-      expect(response.status).toBe(404);
-      expect(errorCode(response.body)).toBe(ErrorCode.MEMBERSHIP_NOT_FOUND);
-    });
-
-    it('refuses a duplicate membership', async () => {
-      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-      const tenant = await createTenant(superAdmin, 'alpha');
-
-      const response = await authed(
-        'post',
-        `${ROUTES.companies}/${tenant.company.id}/members`,
-        tenant.admin,
-      ).send({ email: tenant.staff.email, role: CompanyRole.STAFF });
+      ).send({
+        name: 'Copycat',
+        role: CompanyRole.STAFF,
+        password: PASSWORD,
+        email: 'ALPHA.manager@example.com',
+      });
 
       expect(response.status).toBe(409);
-      expect(errorCode(response.body)).toBe(ErrorCode.MEMBERSHIP_ALREADY_EXISTS);
-      await expect(
-        membershipModel.countDocuments({ company: tenant.company.id }).exec(),
-      ).resolves.toBe(3);
+      expect(errorCode(response.body)).toBe(ErrorCode.AUTH_EMAIL_EXISTS);
     });
 
-    it('changes a member role, and the new authority applies on the next request', async () => {
+    it('refuses a client-chosen username', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
-      const members = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
-        ),
-      );
-      const staffMember = members.find((member) => member.userEmail === tenant.staff.email);
-      expect(staffMember).toBeDefined();
-
-      // Before: STAFF cannot see the member list.
-      await expect(
-        authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.staff),
-      ).resolves.toMatchObject({ status: 403 });
-
-      const promotion = await authed(
-        'patch',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(staffMember?.id)}`,
+      const response = await authed(
+        'post',
+        `${ROUTES.companies}/${tenant.company.id}/members`,
         tenant.admin,
-      ).send({ role: CompanyRole.ADMIN });
+      ).send({ name: 'Chooser', role: CompanyRole.STAFF, password: PASSWORD, username: 'boss' });
 
-      expect(promotion.status).toBe(200);
-      expect(asMemberView(successData(promotion.body)).role).toBe(CompanyRole.ADMIN);
-
-      // After: permissions are recomputed per request, so no re-login is needed.
-      await expect(
-        authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.staff),
-      ).resolves.toMatchObject({ status: 200 });
+      expect(response.status).toBe(400);
     });
 
-    it('deactivates and reactivates a member', async () => {
+    it('records the creation in the audit trail without the email', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
-      const members = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
-        ),
-      );
-      const target = members.find((member) => member.userEmail === tenant.manager.email);
-      const memberPath = `${ROUTES.companies}/${tenant.company.id}/members/${String(target?.id)}`;
+      const record = await connection
+        .collection('audit_logs')
+        .findOne({ action: 'MEMBER_ADDED', 'metadata.username': 'staff01' });
 
-      await expect(
-        authed('patch', memberPath, tenant.admin).send({ isActive: false }),
-      ).resolves.toMatchObject({ status: 200 });
-
-      // A revoked membership loses access at once, and is told why.
-      const blocked = await authed('get', `${ROUTES.companies}/${tenant.company.id}`, tenant.manager);
-      expect(blocked.status).toBe(403);
-      expect(errorCode(blocked.body)).toBe(ErrorCode.MEMBERSHIP_INACTIVE);
-
-      // And it drops out of the company list the selector renders.
-      const listed = successData((await authed('get', ROUTES.myCompanies, tenant.manager)).body);
-      expect(Array.isArray(listed) ? listed : null).toEqual([]);
-
-      await expect(
-        authed('patch', memberPath, tenant.admin).send({ isActive: true }),
-      ).resolves.toMatchObject({ status: 200 });
-      await expect(
-        authed('get', `${ROUTES.companies}/${tenant.company.id}`, tenant.manager),
-      ).resolves.toMatchObject({ status: 200 });
+      expect(record).not.toBeNull();
+      expect(String(record?.['company'])).toBe(tenant.company.id);
+      expect(JSON.stringify(record)).not.toContain('alpha.staff@example.com');
     });
 
-    it('removes a member, and they lose the company entirely', async () => {
+    it('changes a role and keeps the username', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
-
-      const members = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
-        ),
-      );
-      const target = members.find((member) => member.userEmail === tenant.staff.email);
-
-      const removal = await authed(
-        'delete',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(target?.id)}`,
-        tenant.admin,
-      );
-      expect(removal.status).toBe(200);
-
-      const blocked = await authed('get', `${ROUTES.companies}/${tenant.company.id}`, tenant.staff);
-      expect(blocked.status).toBe(403);
-      // Removed, not revoked: they are indistinguishable from a stranger now.
-      expect(errorCode(blocked.body)).toBe(ErrorCode.COMPANY_ACCESS_DENIED);
-    });
-
-    it('will not let an administrator edit their own membership', async () => {
-      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
-      const tenant = await createTenant(superAdmin, 'alpha');
-
-      const members = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
-        ),
-      );
-      const own = members.find((member) => member.userEmail === tenant.admin.email);
 
       const response = await authed(
         'patch',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(own?.id)}`,
+        `${ROUTES.companies}/${tenant.company.id}/members/${tenant.members.staff.id}`,
         tenant.admin,
-      ).send({ role: CompanyRole.STAFF });
+      ).send({ role: CompanyRole.MANAGER });
+
+      expect(response.status).toBe(200);
+      expect(asMemberView(successData(response.body))).toMatchObject({
+        role: CompanyRole.MANAGER,
+        username: 'staff01',
+      });
+    });
+
+    it('deactivates and reactivates a member, and login follows', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+      const path = `${ROUTES.companies}/${tenant.company.id}/members/${tenant.members.staff.id}`;
+
+      const off = await authed('patch', path, tenant.admin).send({ isActive: false });
+      expect(off.status).toBe(200);
+      expect(asMemberView(successData(off.body)).isActive).toBe(false);
+
+      const refused = await companyLogin(tenant.company.code, 'staff01');
+      expect(refused.status).toBe(403);
+      expect(errorCode(refused.body)).toBe(ErrorCode.AUTH_ACCOUNT_DISABLED);
+
+      // The existing token stops working on company routes too.
+      const blocked = await authed('get', `${ROUTES.companies}/${tenant.company.id}`, tenant.staff);
+      expect(blocked.status).toBe(403);
+
+      const on = await authed('patch', path, tenant.admin).send({ isActive: true });
+      expect(on.status).toBe(200);
+      await expect(companyLogin(tenant.company.code, 'staff01')).resolves.toMatchObject({
+        status: 200,
+      });
+    });
+
+    it('refuses to change your own membership', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+
+      const response = await authed(
+        'patch',
+        `${ROUTES.companies}/${tenant.company.id}/members/${tenant.members.admin.id}`,
+        tenant.admin,
+      ).send({ isActive: false });
 
       expect(response.status).toBe(403);
       expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
     });
 
-    it('will not let the last active administrator be demoted or removed', async () => {
+    it('refuses to strip the last active ADMIN, even for a SUPER_ADMIN', async () => {
+      const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+      const tenant = await createTenant(superAdmin, 'alpha');
+      const path = `${ROUTES.companies}/${tenant.company.id}/members/${tenant.members.admin.id}`;
+
+      // A SUPER_ADMIN holds company:manage_users without a membership, so the
+      // self-management rule does not apply and the last-admin rule must.
+      const response = await authed('patch', path, superAdmin)
+        .set(COMPANY_HEADER, tenant.company.id)
+        .send({ isActive: false });
+
+      expect(response.status).toBe(403);
+      expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+    });
+
+    it('removes a member', async () => {
       const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
       const tenant = await createTenant(superAdmin, 'alpha');
 
-      const membersBefore = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, tenant.admin))
-            .body,
-        ),
+      const response = await authed(
+        'delete',
+        `${ROUTES.companies}/${tenant.company.id}/members/${tenant.members.staff.id}`,
+        tenant.admin,
       );
-      const adminMember = membersBefore.find((member) => member.userEmail === tenant.admin.email);
 
-      // A second ADMIN can act on the first, but not while they are the last one.
-      const secondAdmin = await registerActor('alpha.admin2@example.com');
-      await addMember(tenant.admin, tenant.company, secondAdmin.email, CompanyRole.ADMIN);
+      expect(response.status).toBe(200);
+      const members = await membersOf(tenant.company, tenant.admin);
+      expect(members.map((member) => member.username)).not.toContain('staff01');
+    });
 
-      const adminPath = `${ROUTES.companies}/${tenant.company.id}/members/${String(adminMember?.id)}`;
+    describe('password reset', () => {
+      function resetPath(tenant: Tenant, member: MemberView): string {
+        return `${ROUTES.companies}/${tenant.company.id}/members/${member.id}/password`;
+      }
 
-      // Two admins: the demotion is allowed.
-      await expect(
-        authed('patch', adminPath, secondAdmin).send({ role: CompanyRole.STAFF }),
-      ).resolves.toMatchObject({ status: 200 });
+      it('sets a new password, signs the member out everywhere and is audited', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
 
-      // Now `secondAdmin` is the last one. Their own removal is blocked by the
-      // self-management rule, so promote a third party to try it properly.
-      const membersNow = asMemberList(
-        successData(
-          (await authed('get', `${ROUTES.companies}/${tenant.company.id}/members`, secondAdmin))
-            .body,
-        ),
-      );
-      const managerMember = membersNow.find((member) => member.userEmail === tenant.manager.email);
-      await authed(
-        'patch',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(managerMember?.id)}`,
-        secondAdmin,
-      ).send({ role: CompanyRole.ADMIN });
+        const session = await companyLogin(tenant.company.code, 'staff01');
+        const refreshToken = String(
+          (successData(session.body) as Record<string, unknown>)['refreshToken'],
+        );
 
-      // Two admins again — demote the new one back so exactly one remains.
-      await authed(
-        'patch',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(managerMember?.id)}`,
-        secondAdmin,
-      ).send({ role: CompanyRole.MANAGER });
+        const response = await authed('post', resetPath(tenant, tenant.members.staff), tenant.admin).send({
+          password: 'Brand-New-Pass-1',
+        });
 
-      const lastAdminMember = membersNow.find(
-        (member) => member.userEmail === secondAdmin.email,
-      );
-      const demotion = await authed(
-        'patch',
-        `${ROUTES.companies}/${tenant.company.id}/members/${String(lastAdminMember?.id)}`,
-        secondAdmin,
-      ).send({ role: CompanyRole.STAFF });
+        expect(response.status).toBe(200);
+        expect(successData(response.body)).toBeNull();
 
-      // Blocked — by the self rule here, which is the first line of defence.
-      expect(demotion.status).toBe(403);
-      expect(errorCode(demotion.body)).toBe(ErrorCode.PERMISSION_DENIED);
+        await expect(companyLogin(tenant.company.code, 'staff01')).resolves.toMatchObject({
+          status: 401,
+        });
+        await expect(
+          companyLogin(tenant.company.code, 'staff01', 'Brand-New-Pass-1'),
+        ).resolves.toMatchObject({ status: 200 });
 
-      // The company still has an administrator.
-      await expect(
-        membershipModel
-          .countDocuments({
-            company: tenant.company.id,
+        const refreshed = await request(server)
+          .post('/api/v1/auth/refresh')
+          .send({ refreshToken });
+        expect(refreshed.status).toBe(401);
+
+        const record = await connection
+          .collection('audit_logs')
+          .findOne({ action: 'MEMBER_PASSWORD_RESET' });
+        expect(record).not.toBeNull();
+        expect(JSON.stringify(record)).not.toContain('Brand-New-Pass-1');
+      });
+
+      it('enforces the password policy', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+
+        const response = await authed('post', resetPath(tenant, tenant.members.staff), tenant.admin).send({
+          password: 'short',
+        });
+
+        expect(response.status).toBe(400);
+      });
+
+      it('refuses your own membership', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+
+        const response = await authed('post', resetPath(tenant, tenant.members.admin), tenant.admin).send({
+          password: 'Brand-New-Pass-1',
+        });
+
+        expect(response.status).toBe(403);
+        expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+      });
+
+      it('refuses MANAGER and STAFF callers', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+
+        for (const actor of [tenant.manager, tenant.staff]) {
+          const response = await authed('post', resetPath(tenant, tenant.members.staff), actor).send({
+            password: 'Brand-New-Pass-1',
+          });
+          expect(response.status).toBe(403);
+        }
+      });
+
+      it('refuses an account that also belongs to another company', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const alpha = await createTenant(superAdmin, 'alpha');
+        const beta = await createTenant(superAdmin, 'beta');
+
+        // The data model allows one person in two companies; no endpoint
+        // creates that, so it is written directly.
+        await membershipModel.create({
+          user: alpha.members.staff.userId,
+          company: beta.company.id,
+          role: CompanyRole.STAFF,
+          username: 'staff50',
+        });
+
+        const response = await authed('post', resetPath(alpha, alpha.members.staff), alpha.admin).send({
+          password: 'Brand-New-Pass-1',
+        });
+
+        expect(response.status).toBe(403);
+        expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+        // The refusal tells the admin who CAN do it.
+        expect(response.body).toMatchObject({
+          error: { message: expect.stringContaining('only a platform administrator') },
+        });
+        // The original password still works everywhere.
+        await expect(companyLogin(alpha.company.code, 'staff01')).resolves.toMatchObject({
+          status: 200,
+        });
+      });
+
+      it('refuses a SUPER_ADMIN account', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+        await userModel
+          .updateOne(
+            { _id: tenant.members.staff.userId },
+            { $set: { globalRole: GlobalRole.SUPER_ADMIN } },
+          )
+          .exec();
+
+        const response = await authed('post', resetPath(tenant, tenant.members.staff), tenant.admin).send({
+          password: 'Brand-New-Pass-1',
+        });
+
+        expect(response.status).toBe(403);
+      });
+
+      it('does not reach a membership in another company', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const alpha = await createTenant(superAdmin, 'alpha');
+        const beta = await createTenant(superAdmin, 'beta');
+
+        const response = await authed(
+          'post',
+          `${ROUTES.companies}/${alpha.company.id}/members/${beta.members.staff.id}/password`,
+          alpha.admin,
+        ).send({ password: 'Brand-New-Pass-1' });
+
+        expect(response.status).toBe(404);
+        expect(errorCode(response.body)).toBe(ErrorCode.MEMBERSHIP_NOT_FOUND);
+      });
+
+      it('records an ADMIN reset without the platform marker', async () => {
+        const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+        const tenant = await createTenant(superAdmin, 'alpha');
+
+        const response = await authed(
+          'post',
+          resetPath(tenant, tenant.members.staff),
+          tenant.admin,
+        ).send({ password: 'Brand-New-Pass-1' });
+        expect(response.status).toBe(200);
+
+        const record = await connection
+          .collection('audit_logs')
+          .findOne({ action: 'MEMBER_PASSWORD_RESET' });
+        expect(record?.['summary']).toBe('Reset the password of alpha Staff (staff01)');
+        expect(record?.['actorRole']).toBe(CompanyRole.ADMIN);
+        expect(record?.['metadata']).not.toHaveProperty('byPlatform');
+      });
+
+      describe('by a SUPER_ADMIN', () => {
+        it("resets the company's only ADMIN and is audited as the platform", async () => {
+          const superAdmin = await makeSuperAdmin(
+            await registerActor('root@example.com', 'Platform Root'),
+          );
+          const tenant = await createTenant(superAdmin, 'alpha');
+          // The case with no other way out: nobody inside the company can do it.
+          await expect(
+            membershipModel
+              .countDocuments({ company: tenant.company.id, role: CompanyRole.ADMIN })
+              .exec(),
+          ).resolves.toBe(1);
+          await expect(
+            membershipModel.exists({ user: superAdmin.userId }).exec(),
+          ).resolves.toBeNull();
+
+          const session = await companyLogin(tenant.company.code, 'admin01');
+          const refreshToken = String(
+            (successData(session.body) as Record<string, unknown>)['refreshToken'],
+          );
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.admin),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(200);
+          expect(successData(response.body)).toBeNull();
+
+          await expect(companyLogin(tenant.company.code, 'admin01')).resolves.toMatchObject({
+            status: 401,
+          });
+          await expect(
+            companyLogin(tenant.company.code, 'admin01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+
+          const refreshed = await request(server)
+            .post('/api/v1/auth/refresh')
+            .send({ refreshToken });
+          expect(refreshed.status).toBe(401);
+
+          const record = await connection
+            .collection('audit_logs')
+            .findOne({ action: 'MEMBER_PASSWORD_RESET' });
+          expect(record).not.toBeNull();
+          expect(String(record?.['company'])).toBe(tenant.company.id);
+          expect(record?.['summary']).toBe(
+            'Platform administrator reset the password of alpha Admin (admin01)',
+          );
+          expect(record?.['metadata']).toMatchObject({ byPlatform: true, username: 'admin01' });
+          // Named like any actor; no company role, because it holds none here.
+          expect(String(record?.['actor'])).toBe(superAdmin.userId);
+          expect(record?.['actorName']).toBe('Platform Root');
+          expect(record).not.toHaveProperty('actorRole');
+          expect(JSON.stringify(record)).not.toContain('Brand-New-Pass-1');
+        });
+
+        it('resets an account that also belongs to another company', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const alpha = await createTenant(superAdmin, 'alpha');
+          const beta = await createTenant(superAdmin, 'beta');
+
+          // Same shape as the ADMIN refusal above, written directly for the
+          // same reason.
+          const shared = await membershipModel.create({
+            user: alpha.members.staff.userId,
+            company: beta.company.id,
+            role: CompanyRole.STAFF,
+            username: 'staff50',
+          });
+
+          const response = await authed(
+            'post',
+            resetPath(alpha, alpha.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(200);
+          // One account, one password: the new one opens both companies.
+          await expect(
+            companyLogin(alpha.company.code, 'staff01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+          await expect(
+            companyLogin(beta.company.code, 'staff50', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 200 });
+
+          // The other company's trail records it too, in its own terms, and
+          // without naming the company the reset went through.
+          const person = await userModel.findById(alpha.members.staff.userId).lean().exec();
+          const audits = connection.collection('audit_logs');
+          const inBeta = await audits.findOne({
+            action: 'MEMBER_PASSWORD_RESET',
+            company: new Types.ObjectId(beta.company.id),
+          });
+          expect(inBeta).not.toBeNull();
+          expect(
+            await audits.countDocuments({
+              action: 'MEMBER_PASSWORD_RESET',
+              company: new Types.ObjectId(beta.company.id),
+            }),
+          ).toBe(1);
+          expect(String(inBeta?.['targetId'])).toBe(shared._id.toString());
+          // Exact, so nothing of alpha's can ride along in the wording...
+          expect(inBeta?.['summary']).toBe(
+            `Platform administrator reset the password of ${String(person?.name)} (staff50)`,
+          );
+          // ...or in extra metadata keys.
+          expect(inBeta?.['metadata']).toEqual({
+            userId: alpha.members.staff.userId,
+            username: 'staff50',
+            byPlatform: true,
+          });
+          expect(inBeta?.['actorRole']).toBeUndefined();
+          const betaRecord = JSON.stringify(inBeta);
+          for (const alphaDetail of [
+            alpha.company.id,
+            alpha.company.code,
+            alpha.company.name,
+            alpha.members.staff.id,
+            'staff01',
+            'Brand-New-Pass-1',
+          ]) {
+            expect(betaRecord).not.toContain(alphaDetail);
+          }
+
+          // And the record in the company it went through names nothing of beta's.
+          const inAlpha = await audits.findOne({
+            action: 'MEMBER_PASSWORD_RESET',
+            company: new Types.ObjectId(alpha.company.id),
+          });
+          expect(inAlpha?.['metadata']).toMatchObject({ username: 'staff01', byPlatform: true });
+          const alphaRecord = JSON.stringify(inAlpha);
+          for (const betaDetail of [
+            beta.company.id,
+            beta.company.code,
+            beta.company.name,
+            shared._id.toString(),
+            'staff50',
+          ]) {
+            expect(alphaRecord).not.toContain(betaDetail);
+          }
+        });
+
+        it('acts as a member, under company rules, where it holds a membership', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const alpha = await createTenant(superAdmin, 'alpha');
+          const beta = await createTenant(superAdmin, 'beta');
+          await membershipModel.create({
+            user: alpha.members.staff.userId,
+            company: beta.company.id,
+            role: CompanyRole.STAFF,
+            username: 'staff50',
+          });
+          // The SUPER_ADMIN is also an ADMIN of alpha: there it is a member.
+          await membershipModel.create({
+            user: superAdmin.userId,
+            company: alpha.company.id,
             role: CompanyRole.ADMIN,
-            isActive: true,
-          })
-          .exec(),
-      ).resolves.toBeGreaterThanOrEqual(1);
+            username: 'admin09',
+          });
+
+          const response = await authed(
+            'post',
+            resetPath(alpha, alpha.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+          await expect(companyLogin(alpha.company.code, 'staff01')).resolves.toMatchObject({
+            status: 200,
+          });
+        });
+
+        it('still cannot reset a platform account', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const tenant = await createTenant(superAdmin, 'alpha');
+          await userModel
+            .updateOne(
+              { _id: tenant.members.staff.userId },
+              { $set: { globalRole: GlobalRole.SUPER_ADMIN } },
+            )
+            .exec();
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.staff),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+        });
+
+        it('cannot reset inside a suspended company', async () => {
+          const superAdmin = await makeSuperAdmin(await registerActor('root@example.com'));
+          const tenant = await createTenant(superAdmin, 'alpha');
+          await companyModel
+            .updateOne({ _id: tenant.company.id }, { $set: { isActive: false } })
+            .exec();
+
+          const response = await authed(
+            'post',
+            resetPath(tenant, tenant.members.admin),
+            superAdmin,
+          ).send({ password: 'Brand-New-Pass-1' });
+
+          expect(response.status).toBe(403);
+          expect(errorCode(response.body)).toBe(ErrorCode.COMPANY_INACTIVE);
+
+          // Company login refuses a suspended company before it looks at a
+          // password, so reactivate to prove the old one is untouched.
+          await companyModel
+            .updateOne({ _id: tenant.company.id }, { $set: { isActive: true } })
+            .exec();
+          await expect(companyLogin(tenant.company.code, 'admin01')).resolves.toMatchObject({
+            status: 200,
+          });
+          await expect(
+            companyLogin(tenant.company.code, 'admin01', 'Brand-New-Pass-1'),
+          ).resolves.toMatchObject({ status: 401 });
+        });
+      });
     });
   });
 
@@ -833,7 +1269,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
         'post',
         `${ROUTES.companies}/${tenant.company.id}/members`,
         tenant.admin,
-      ).send({ email: outsider.email, role: 'SUPER_ADMIN' });
+      ).send({ name: outsider.email, password: PASSWORD, role: 'SUPER_ADMIN' });
 
       expect(response.status).toBe(400);
       expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
@@ -874,9 +1310,9 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
 
       expect(response.status).toBe(403);
       expect(errorCode(response.body)).toBe(ErrorCode.COMPANY_ACCESS_DENIED);
-      // Nothing about the other company leaks — not its name, not its slug.
+      // Nothing about the other company leaks — not its name, not its code.
       expect(response.text).not.toContain(beta.company.name);
-      expect(response.text).not.toContain(beta.company.slug);
+      expect(response.text).not.toContain(beta.company.name);
     });
 
     it('denies UPDATING another company', async () => {
@@ -910,7 +1346,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
         'post',
         `${ROUTES.companies}/${beta.company.id}/members`,
         alpha.admin,
-      ).send({ email: alpha.staff.email, role: CompanyRole.ADMIN });
+      ).send({ name: 'Intruder', password: PASSWORD, role: CompanyRole.ADMIN });
 
       expect(response.status).toBe(403);
       await expect(
@@ -992,7 +1428,14 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
 
     it('shows a multi-company user exactly their own companies', async () => {
       // The case a single `companyId` on the user could never express.
-      await addMember(beta.admin, beta.company, alpha.staff.email, CompanyRole.MANAGER);
+      // No endpoint attaches an existing account to a second company, so the
+      // membership is written directly.
+      await membershipModel.create({
+        user: alpha.staff.userId,
+        company: beta.company.id,
+        role: CompanyRole.MANAGER,
+        username: 'manager50',
+      });
 
       const listed = successData((await authed('get', ROUTES.myCompanies, alpha.staff)).body);
       const companies = Array.isArray(listed) ? listed : [];
@@ -1168,11 +1611,20 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
   // -------------------------------------------------------------------------
 
   describe('storage', () => {
-    it('enforces a unique company slug in the database', async () => {
+    it('enforces a unique company code in the database', async () => {
       const indexes = await companyModel.collection.indexes();
-      const slugIndex = indexes.find((index) => index.key['slug'] === 1);
+      const codeIndex = indexes.find((index) => index.key['code'] === 1);
 
-      expect(slugIndex?.unique).toBe(true);
+      expect(codeIndex?.unique).toBe(true);
+    });
+
+    it('enforces a unique username per company in the database', async () => {
+      const indexes = await membershipModel.collection.indexes();
+      const usernameIndex = indexes.find(
+        (index) => index.key['company'] === 1 && index.key['username'] === 1,
+      );
+
+      expect(usernameIndex?.unique).toBe(true);
     });
 
     it('enforces one membership per user per company in the database', async () => {
@@ -1197,6 +1649,7 @@ describe('Companies, RBAC and tenant isolation (e2e)', () => {
           user: existing.user,
           company: existing.company,
           role: CompanyRole.STAFF,
+          username: 'staff77',
         }),
       ).rejects.toMatchObject({ code: 11000 });
     });

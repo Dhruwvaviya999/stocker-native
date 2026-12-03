@@ -32,7 +32,7 @@ jest.mock('expo-router', () => ({
 
 jest.mock('@/features/auth/api', () => ({
   login: jest.fn(),
-  register: jest.fn(),
+  platformLogin: jest.fn(),
   refreshSession: jest.fn(),
   logoutRequest: jest.fn(),
   fetchMe: jest.fn(),
@@ -43,7 +43,10 @@ jest.mock('@/features/companies/api', () => ({
   fetchCompany: jest.fn(),
   updateCompany: jest.fn(),
   fetchCompanyMembers: jest.fn(),
-  addCompanyMember: jest.fn(),
+  createCompanyMember: jest.fn(),
+  resetCompanyMemberPassword: jest.fn(),
+  fetchAllCompanies: jest.fn(),
+  createCompany: jest.fn(),
   updateCompanyMember: jest.fn(),
   removeCompanyMember: jest.fn(),
 }));
@@ -51,7 +54,8 @@ jest.mock('@/features/companies/api', () => ({
 const authApi = jest.requireMock('@/features/auth/api') as { fetchMe: jest.Mock };
 const companyApi = jest.requireMock('@/features/companies/api') as {
   fetchCompanyMembers: jest.Mock;
-  addCompanyMember: jest.Mock;
+  createCompanyMember: jest.Mock;
+  resetCompanyMemberPassword: jest.Mock;
   updateCompanyMember: jest.Mock;
   removeCompanyMember: jest.Mock;
 };
@@ -62,7 +66,8 @@ function membership(
   role: 'ADMIN' | 'MANAGER' | 'STAFF',
 ): CompanyMembership {
   return {
-    company: { id, name, slug: name.toLowerCase().replace(/\s+/g, '-'), isActive: true },
+    company: { id, name, code: name.toUpperCase().replace(/[^A-Z0-9]/g, ''), isActive: true },
+    username: 'user01',
     membershipId: `m-${id}`,
     role,
     isActive: true,
@@ -72,10 +77,16 @@ function membership(
 const ALPHA = membership('company-a', 'Alpha Trading', 'ADMIN');
 const BETA = membership('company-b', 'Beta Supplies', 'STAFF');
 
-function member(id: string, name: string, role: 'ADMIN' | 'MANAGER' | 'STAFF'): CompanyMember {
+function member(
+  id: string,
+  name: string,
+  role: 'ADMIN' | 'MANAGER' | 'STAFF',
+  username = `${role.toLowerCase()}01`,
+): CompanyMember {
   return {
     id,
-    user: { id: `u-${id}`, name, email: `${name.toLowerCase().replace(/\s+/g, '.')}@example.com` },
+    username,
+    user: { id: `u-${id}`, name, email: null },
     role,
     isActive: true,
     createdAt: '2026-01-01T00:00:00.000Z',
@@ -197,6 +208,7 @@ describe('CompanyMembersScreen', () => {
     await renderWithProviders(<CompanyMembersScreen />);
 
     expect(screen.getByText('Not available')).toBeOnTheScreen();
+    expect(screen.queryByRole('button', { name: 'Create user' })).toBeNull();
     // And it does not even ask the server for data it cannot have.
     expect(companyApi.fetchCompanyMembers).not.toHaveBeenCalled();
   });
@@ -212,28 +224,53 @@ describe('CompanyMembersScreen', () => {
 
     expect(await screen.findByText('Ada Lovelace')).toBeOnTheScreen();
     expect(screen.getByText('Grace Hopper')).toBeOnTheScreen();
-    expect(companyApi.fetchCompanyMembers).toHaveBeenCalledWith('company-a');
+    expect(companyApi.fetchCompanyMembers).toHaveBeenCalledWith('company-a', expect.anything());
   });
 
-  it('adds a member at a chosen role', async () => {
+  it('creates a user at a chosen role and shows the generated username', async () => {
     signedIn([ALPHA], 'company-a', MANAGE);
     companyApi.fetchCompanyMembers.mockResolvedValue([member('m1', 'Ada Lovelace', 'ADMIN')]);
-    companyApi.addCompanyMember.mockResolvedValueOnce(member('m2', 'Grace Hopper', 'MANAGER'));
+    companyApi.createCompanyMember.mockResolvedValueOnce(
+      member('m2', 'Grace Hopper', 'MANAGER', 'manager01'),
+    );
 
     await renderWithProviders(<CompanyMembersScreen />);
     await screen.findByText('Ada Lovelace');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Add member' }));
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'grace@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create user' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Grace Hopper');
     await fireEvent.press(screen.getByRole('radio', { name: 'Manager' }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => {
-      expect(companyApi.addCompanyMember).toHaveBeenCalledWith('company-a', {
-        email: 'grace@example.com',
+      expect(companyApi.createCompanyMember).toHaveBeenCalledWith('company-a', {
+        name: 'Grace Hopper',
         role: 'MANAGER',
+        password: 'Password123',
+        email: '',
       });
     });
+
+    // The server chose the username; the admin has to be told what it is.
+    expect(await screen.findByText('manager01')).toBeOnTheScreen();
+    expect(screen.getByText('ALPHATRADING')).toBeOnTheScreen();
+  });
+
+  it('applies the password policy before creating a user', async () => {
+    signedIn([ALPHA], 'company-a', MANAGE);
+    companyApi.fetchCompanyMembers.mockResolvedValue([member('m1', 'Ada Lovelace', 'ADMIN')]);
+
+    await renderWithProviders(<CompanyMembersScreen />);
+    await screen.findByText('Ada Lovelace');
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Create user' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Grace Hopper');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'short');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByText('Password must be at least 8 characters.')).toBeOnTheScreen();
+    expect(companyApi.createCompanyMember).not.toHaveBeenCalled();
   });
 
   it('never offers SUPER_ADMIN as a company role', async () => {
@@ -242,7 +279,7 @@ describe('CompanyMembersScreen', () => {
 
     await renderWithProviders(<CompanyMembersScreen />);
     await screen.findByText('Ada Lovelace');
-    await fireEvent.press(screen.getByRole('button', { name: 'Add member' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create user' }));
 
     expect(screen.getByRole('radio', { name: 'Admin' })).toBeOnTheScreen();
     expect(screen.getByRole('radio', { name: 'Manager' })).toBeOnTheScreen();
@@ -252,23 +289,84 @@ describe('CompanyMembersScreen', () => {
     expect(screen.queryByText('SUPER_ADMIN')).toBeNull();
   });
 
-  it('shows the server refusal when adding somebody fails', async () => {
+  it('shows the server refusal when creating a user fails', async () => {
     signedIn([ALPHA], 'company-a', MANAGE);
     companyApi.fetchCompanyMembers.mockResolvedValue([member('m1', 'Ada Lovelace', 'ADMIN')]);
-    companyApi.addCompanyMember.mockRejectedValueOnce(
-      new ApiError('That person is already a member.', { code: 'CONFLICT', status: 409 }),
+    companyApi.createCompanyMember.mockRejectedValueOnce(
+      new ApiError('An account with this email already exists.', {
+        code: 'AUTH_EMAIL_EXISTS',
+        status: 409,
+      }),
     );
 
     await renderWithProviders(<CompanyMembersScreen />);
     await screen.findByText('Ada Lovelace');
 
-    await fireEvent.press(screen.getByRole('button', { name: 'Add member' }));
-    await fireEvent.changeText(screen.getByLabelText('Email'), 'grace@example.com');
-    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Create user' }));
+    await fireEvent.changeText(screen.getByLabelText('Name'), 'Grace Hopper');
+    await fireEvent.changeText(screen.getByLabelText('Password'), 'Password123');
+    await fireEvent.changeText(screen.getByLabelText('Email (optional)'), 'grace@example.com');
+    await fireEvent.press(screen.getByRole('button', { name: 'Create' }));
 
     expect(
-      await screen.findByText('That change conflicts with existing data. Refresh and try again.'),
+      await screen.findByText('An account with that email already exists.'),
     ).toBeOnTheScreen();
+  });
+
+  it('shows each member with their username', async () => {
+    signedIn([ALPHA], 'company-a', MANAGE);
+    companyApi.fetchCompanyMembers.mockResolvedValueOnce([
+      member('m1', 'Ada Lovelace', 'ADMIN', 'admin01'),
+      member('m2', 'Grace Hopper', 'STAFF', 'staff07'),
+    ]);
+
+    await renderWithProviders(<CompanyMembersScreen />);
+
+    expect(await screen.findByText('admin01')).toBeOnTheScreen();
+    expect(screen.getByText('staff07')).toBeOnTheScreen();
+  });
+
+  it("resets a member's password", async () => {
+    signedIn([ALPHA], 'company-a', MANAGE);
+    companyApi.fetchCompanyMembers.mockResolvedValue([
+      member('m1', 'Ada Lovelace', 'ADMIN'),
+      member('m2', 'Grace Hopper', 'STAFF'),
+    ]);
+    companyApi.resetCompanyMemberPassword.mockResolvedValueOnce(undefined);
+
+    await renderWithProviders(<CompanyMembersScreen />);
+    await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Reset password' }));
+    await fireEvent.changeText(screen.getByLabelText('New password'), 'NewPassword1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Set password' }));
+
+    await waitFor(() => {
+      expect(companyApi.resetCompanyMemberPassword).toHaveBeenCalledWith(
+        'company-a',
+        'm2',
+        'NewPassword1',
+      );
+    });
+    expect(await screen.findByText(/Password updated/)).toBeOnTheScreen();
+  });
+
+  it('shows the server refusal when a password reset is not allowed', async () => {
+    signedIn([ALPHA], 'company-a', MANAGE);
+    companyApi.fetchCompanyMembers.mockResolvedValue([
+      member('m1', 'Ada Lovelace', 'ADMIN'),
+      member('m2', 'Grace Hopper', 'STAFF'),
+    ]);
+    companyApi.resetCompanyMemberPassword.mockRejectedValueOnce(
+      new ApiError('nope', { code: 'PERMISSION_DENIED', status: 403 }),
+    );
+
+    await renderWithProviders(<CompanyMembersScreen />);
+    await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
+    await fireEvent.press(screen.getByRole('button', { name: 'Reset password' }));
+    await fireEvent.changeText(screen.getByLabelText('New password'), 'NewPassword1');
+    await fireEvent.press(screen.getByRole('button', { name: 'Set password' }));
+
+    expect(await screen.findByText("You don't have permission to do that.")).toBeOnTheScreen();
   });
 
   it('changes a member role', async () => {
@@ -291,7 +389,7 @@ describe('CompanyMembersScreen', () => {
     });
   });
 
-  it('revokes and removes a member', async () => {
+  it('deactivates and removes a member', async () => {
     signedIn([ALPHA], 'company-a', MANAGE);
     companyApi.fetchCompanyMembers.mockResolvedValue([
       member('m1', 'Ada Lovelace', 'ADMIN'),
@@ -304,7 +402,7 @@ describe('CompanyMembersScreen', () => {
 
     await renderWithProviders(<CompanyMembersScreen />);
     await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
-    await fireEvent.press(screen.getByRole('button', { name: 'Revoke access' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Deactivate' }));
 
     await waitFor(() => {
       expect(companyApi.updateCompanyMember).toHaveBeenCalledWith('company-a', 'm2', {
@@ -312,9 +410,20 @@ describe('CompanyMembersScreen', () => {
       });
     });
 
+    /*
+     * Deactivating is reversible and goes straight through above. REMOVING
+     * takes access away immediately and cannot be undone by the same button, so
+     * it asks first — and the dialog offers the reversible alternative.
+     */
     companyApi.removeCompanyMember.mockResolvedValueOnce(undefined);
     await fireEvent.press(await screen.findByLabelText('Grace Hopper'));
     await fireEvent.press(screen.getByRole('button', { name: 'Remove from company' }));
+
+    expect(await screen.findByText('Remove from company?')).toBeTruthy();
+    expect(screen.getByText(/deactivate them instead/)).toBeTruthy();
+    expect(companyApi.removeCompanyMember).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByLabelText('Remove'));
 
     await waitFor(() => {
       expect(companyApi.removeCompanyMember).toHaveBeenCalledWith('company-a', 'm2');

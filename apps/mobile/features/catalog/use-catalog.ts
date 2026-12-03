@@ -99,7 +99,7 @@ export function useCategories(search = ''): UseQueryResult<Page<Category>, Error
 
   return useQuery({
     queryKey: catalogKeys.categoryList(companyId ?? 'none', search),
-    queryFn: () => fetchCategories({ search, limit: TAXONOMY_PAGE_SIZE }),
+    queryFn: ({ signal }) => fetchCategories({ search, limit: TAXONOMY_PAGE_SIZE }, { signal }),
     enabled: companyId !== null,
   });
 }
@@ -109,7 +109,7 @@ export function useBrands(search = ''): UseQueryResult<Page<Brand>, Error> {
 
   return useQuery({
     queryKey: catalogKeys.brandList(companyId ?? 'none', search),
-    queryFn: () => fetchBrands({ search, limit: TAXONOMY_PAGE_SIZE }),
+    queryFn: ({ signal }) => fetchBrands({ search, limit: TAXONOMY_PAGE_SIZE }, { signal }),
     enabled: companyId !== null,
   });
 }
@@ -248,8 +248,8 @@ export function useProductList(filters: ProductFilters): ProductListResult {
 
   const query = useInfiniteQuery({
     queryKey: catalogKeys.productList(companyId ?? 'none', filters),
-    queryFn: ({ pageParam }) =>
-      fetchProducts({ ...filters, page: pageParam, limit: PRODUCT_PAGE_SIZE }),
+    queryFn: ({ pageParam, signal }) =>
+      fetchProducts({ ...filters, page: pageParam, limit: PRODUCT_PAGE_SIZE }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (lastPage) =>
       lastPage.meta.hasMore ? lastPage.meta.page + 1 : undefined,
@@ -276,7 +276,7 @@ export function useProduct(productId: string | undefined): UseQueryResult<Produc
 
   return useQuery({
     queryKey: catalogKeys.productDetail(companyId ?? 'none', productId ?? 'none'),
-    queryFn: () => fetchProduct(productId ?? ''),
+    queryFn: ({ signal }) => fetchProduct(productId ?? '', { signal }),
     enabled: companyId !== null && productId !== undefined && productId !== '',
   });
 }

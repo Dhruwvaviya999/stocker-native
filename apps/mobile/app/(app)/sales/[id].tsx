@@ -1,10 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { ErrorState, LoadingState } from '@/components/feedback';
+import { ErrorState, LoadingState, useToast } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { formatPaise } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
@@ -106,12 +108,14 @@ function StockEventCard({ title, event, direction }: StockEventCardProps) {
  */
 export default function SaleDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const saleId = params.id;
 
   const saleQuery = useSale(saleId);
   const confirm = useConfirmSale();
   const cancel = useCancelSale();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
 
   // Permissions gate what is OFFERED. The server checks again on every request.
   const canUpdatePermission = useHasPermission('sale:update');
@@ -308,7 +312,11 @@ export default function SaleDetailScreen() {
             <Button
               label="Confirm sale"
               leftIcon="checkmark-circle-outline"
-              onPress={() => confirm.mutate(sale.id)}
+              onPress={() =>
+                confirm.mutate(sale.id, {
+                  onSuccess: () => { toast.success('Sale confirmed', sale.salesOrderNumber); },
+                })
+              }
               loading={confirm.isPending}
               disabled={busy}
               fullWidth
@@ -339,46 +347,35 @@ export default function SaleDetailScreen() {
             <Button
               label="Cancel sale"
               variant="destructive"
-              onPress={() => cancel.mutate(sale.id)}
+              onPress={() => { setConfirmingCancel(true); }}
               loading={cancel.isPending}
               disabled={busy}
               fullWidth
             />
           ) : null}
         </View>
-
-        {/*
-          Each of these explains an ABSENCE. A screen that simply omits the
-          button leaves somebody hunting for it; saying why is cheaper than the
-          support call.
-        */}
-        {sale.status === 'CONFIRMED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            Confirming committed to this sale. No stock has moved yet — that happens when it is
-            fulfilled.
-          </Text>
-        ) : null}
-
-        {sale.status === 'FULFILLED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            The goods have left. A fulfilled sale cannot be cancelled — taking the goods back is a
-            return, which is recorded in its own right.
-          </Text>
-        ) : null}
-
-        {sale.status === 'RETURNED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            The stock is back. Further corrections are made through an inventory adjustment, which
-            is itself recorded.
-          </Text>
-        ) : null}
-
-        {sale.status === 'CANCELLED' ? (
-          <Text variant="caption" tone="subtle" className="text-center">
-            This sale was cancelled before any goods left. Nothing was moved.
-          </Text>
-        ) : null}
       </View>
+
+      {/*
+        Cancelling voids something the business told a customer. The description
+        says what it does AND what it does not — people reach for "cancel" when
+        they mean "return", and the difference is whether goods have moved.
+      */}
+      <ConfirmDialog
+        visible={confirmingCancel}
+        title="Cancel this sale?"
+        description={`${sale.salesOrderNumber} will be marked cancelled. Nothing has been fulfilled, so no stock moves — but the sale can no longer be confirmed or fulfilled.`}
+        confirmLabel="Cancel sale"
+        cancelLabel="Keep the sale"
+        loading={cancel.isPending}
+        onCancel={() => { setConfirmingCancel(false); }}
+        onConfirm={() => {
+          cancel.mutate(sale.id, {
+            onSuccess: () => { toast.success('Sale cancelled', sale.salesOrderNumber); },
+            onSettled: () => { setConfirmingCancel(false); },
+          });
+        }}
+      />
     </Screen>
   );
 }

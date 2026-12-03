@@ -17,7 +17,8 @@ import type { CompanyDocument } from '../schemas/company.schema';
 export interface CompanyView {
   id: string;
   name: string;
-  slug: string;
+  /** Uppercase, e.g. "STEP". Display and login only; never a foreign key. */
+  code: string;
   isActive: boolean;
 }
 
@@ -26,6 +27,8 @@ export interface CompanyMembershipView {
   company: CompanyView;
   membershipId: string;
   role: CompanyRole;
+  /** The caller's login name in this company, e.g. `admin01`. */
+  username: string;
   isActive: boolean;
 }
 
@@ -38,10 +41,12 @@ export interface CompanyMembershipView {
  */
 export interface CompanyMemberView {
   id: string;
+  /** Generated at creation, e.g. `staff02`. What the member types at login. */
+  username: string;
   user: {
     id: string;
     name: string;
-    email: string;
+    email: string | null;
   };
   role: CompanyRole;
   isActive: boolean;
@@ -75,7 +80,7 @@ export function toCompanyView(company: CompanyDocument): CompanyView {
   return {
     id: company._id.toString(),
     name: company.name,
-    slug: company.slug,
+    code: company.code,
     isActive: company.isActive,
   };
 }
@@ -95,6 +100,7 @@ export function toCompanyMembershipView(
     company: toCompanyView(company),
     membershipId: membership._id.toString(),
     role: membership.role,
+    username: membership.username,
     isActive: membership.isActive,
   };
 }
@@ -102,7 +108,13 @@ export function toCompanyMembershipView(
 export interface MemberUserFields {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+}
+
+/** What `POST /companies` returns: the new company and its first administrator. */
+export interface CreatedCompanyView {
+  company: CompanyView;
+  admin: CompanyMemberView;
 }
 
 export function toCompanyMemberView(
@@ -111,6 +123,7 @@ export function toCompanyMemberView(
 ): CompanyMemberView {
   return {
     id: membership._id.toString(),
+    username: membership.username,
     user: { id: user.id, name: user.name, email: user.email },
     role: membership.role,
     isActive: membership.isActive,

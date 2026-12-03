@@ -1,11 +1,12 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, View } from 'react-native';
+import { Image, ScrollView, View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
 import {
   formatPaise,
   PRODUCT_UNIT_LABEL,
@@ -20,12 +21,15 @@ import {
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
+import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const IMAGE_SIZE = 120;
 const PLACEHOLDER_ICON_SIZE = 32;
 
 const UPDATE_PRODUCT = 'product:update';
 const DELETE_PRODUCT = 'product:delete';
+/** Opening stock records counts, so it takes the adjustment permission. */
+const ADJUST_STOCK = 'inventory:adjust';
 
 interface DetailRowProps {
   label: string;
@@ -61,9 +65,7 @@ interface VariantRowProps {
 function VariantRow({ variant, divided, canEdit, onPress }: VariantRowProps) {
   const colors = useThemeColors();
 
-  const attributes = [variant.size, variant.color]
-    .filter((part): part is string => part !== undefined && part.length > 0)
-    .join(' · ');
+  const attributes = formatVariantLabel(variant);
 
   return (
     <Pressable
@@ -111,11 +113,13 @@ function VariantRow({ variant, divided, canEdit, onPress }: VariantRowProps) {
  */
 export default function ProductDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useThemeColors();
 
   const canEdit = useHasPermission(UPDATE_PRODUCT);
   const canDelete = useHasPermission(DELETE_PRODUCT);
+  const canAdjustStock = useHasPermission(ADJUST_STOCK);
 
   const product = useProduct(id);
   const setStatus = useSetProductStatus();
@@ -123,6 +127,7 @@ export default function ProductDetailScreen() {
   const deactivateVariant = useDeactivateVariant();
 
   const [editorOpen, setEditorOpen] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
   const [editingVariant, setEditingVariant] = useState<ProductVariant | null>(null);
 
   const openVariant = (variant: ProductVariant | null): void => {
@@ -133,8 +138,13 @@ export default function ProductDetailScreen() {
   const handleSaveVariant = (draft: VariantDraft): void => {
     if (id === undefined) return;
     saveVariant.mutate(
-      { productId: id, ...(draft.id === undefined ? {} : { variantId: draft.id }), ...draft },
-      { onSuccess: () => setEditorOpen(false) },
+      { ...draft, productId: id, ...(draft.id === undefined ? {} : { variantId: draft.id }) },
+      {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(draft.id === undefined ? 'Variant added' : 'Variant updated');
+        },
+      },
     );
   };
 
@@ -185,10 +195,9 @@ export default function ProductDetailScreen() {
 
       <View className="gap-6 pb-6">
         {item.isActive ? null : (
-          <View className="rounded-lg bg-surface-secondary px-4 py-3">
+          <View className="rounded-md bg-surface-secondary px-4 py-3">
             <Text variant="bodySm" tone="muted">
-              This product is inactive. It stays in the catalog and in past records, but is not
-              offered for sale.
+              Inactive: no new sales or purchases.
             </Text>
           </View>
         )}
@@ -211,7 +220,7 @@ export default function ProductDetailScreen() {
         ) : (
           <View
             style={{ height: IMAGE_SIZE }}
-            className="items-center justify-center rounded-xl bg-surface-secondary"
+            className="items-center justify-center rounded-md bg-surface-secondary"
           >
             <Ionicons name="image-outline" size={PLACEHOLDER_ICON_SIZE} color={colors.subtle} />
             <Text variant="caption" tone="subtle" className="mt-2">
@@ -255,9 +264,6 @@ export default function ProductDetailScreen() {
               divided
             />
           </Card>
-          <Text variant="caption" tone="subtle">
-            Variants without their own price use these.
-          </Text>
         </View>
 
         <View className="gap-3">
@@ -274,7 +280,6 @@ export default function ProductDetailScreen() {
             <EmptyState
               icon="layers-outline"
               title="No variants"
-              description="Add a variant for each size or colour you stock."
               {...(canEdit ? { actionLabel: 'Add variant', onAction: () => openVariant(null) } : {})}
             />
           ) : (
@@ -299,6 +304,23 @@ export default function ProductDetailScreen() {
                   onPress={() => openVariant(null)}
                 />
               ) : null}
+              {/*
+                Stock that was on the shelves before the app was. Not a stock
+                figure: the count is entered on its own screen, which shows
+                what each position already holds.
+              */}
+              {canAdjustStock && item.isActive && activeVariants > 0 ? (
+                <Button
+                  label="Opening stock"
+                  variant="secondary"
+                  fullWidth
+                  leftIcon="file-tray-full-outline"
+                  onPress={() =>
+                    router.push({ pathname: '/inventory/opening-stock', params: { productId: item.id } })
+                  }
+                  accessibilityHint="Enter the stock already at Shop and Godown, without a supplier"
+                />
+              ) : null}
             </>
           )}
         </View>
@@ -313,16 +335,21 @@ export default function ProductDetailScreen() {
                 fullWidth
                 leftIcon={item.isActive ? 'archive-outline' : 'refresh-outline'}
                 loading={setStatus.isPending}
-                onPress={() => setStatus.mutate({ id: item.id, isActive: !item.isActive })}
+                onPress={() => {
+                  // Reactivating goes straight through; only the removal asks.
+                  if (item.isActive) setConfirmingDeactivate(true);
+                  else
+                    setStatus.mutate(
+                      { id: item.id, isActive: true },
+                      { onSuccess: () => { toast.success('Product reactivated'); } },
+                    );
+                }}
                 accessibilityHint={
                   item.isActive
                     ? 'Removes the product from sale. It stays in the catalog and in past records.'
                     : 'Puts the product back on sale.'
                 }
               />
-              <Text variant="caption" tone="subtle">
-                Products are never deleted — past sales and stock records must keep resolving.
-              </Text>
               {setStatus.errorMessage === null ? null : (
                 <Text variant="caption" tone="destructive" accessibilityRole="alert">
                   {setStatus.errorMessage}
@@ -345,13 +372,42 @@ export default function ProductDetailScreen() {
               onDeactivate: () =>
                 deactivateVariant.mutate(
                   { productId: id, variantId: editingVariant.id },
-                  { onSuccess: () => setEditorOpen(false) },
+                  {
+                    onSuccess: () => {
+                      setEditorOpen(false);
+                      toast.success('Variant deactivated');
+                    },
+                  },
                 ),
             }
           : {})}
         saving={saveVariant.isPending}
         deactivating={deactivateVariant.isPending}
         errorMessage={saveVariant.errorMessage ?? deactivateVariant.errorMessage}
+      />
+
+      {/*
+        Deactivating a product hides every one of its variants from sale at
+        once, which is the part that surprises people — so the description says
+        so rather than describing the product.
+      */}
+      <ConfirmDialog
+        visible={confirmingDeactivate}
+        title="Deactivate this product?"
+        description={`${item.articleName} and all its variants stop appearing in sales and purchases. It stays in the catalog and on every past record, and can be reactivated at any time.`}
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        loading={setStatus.isPending}
+        onCancel={() => { setConfirmingDeactivate(false); }}
+        onConfirm={() => {
+          setStatus.mutate(
+            { id: item.id, isActive: false },
+            {
+              onSuccess: () => { toast.success('Product deactivated'); },
+              onSettled: () => { setConfirmingDeactivate(false); },
+            },
+          );
+        }}
       />
     </Screen>
   );

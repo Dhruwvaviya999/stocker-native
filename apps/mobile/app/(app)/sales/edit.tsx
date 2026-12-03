@@ -1,6 +1,6 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { ErrorState, LoadingState } from '@/components/feedback';
+import { ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import {
   canEdit,
@@ -19,6 +19,7 @@ import {
  */
 export default function EditSaleScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const saleQuery = useSale(params.id);
   const update = useUpdateSale();
@@ -62,7 +63,7 @@ export default function EditSaleScreen() {
         <Header title="Edit sale" onBack={goBack} />
         <ErrorState
           title="This sale can no longer be edited"
-          description="Only drafts are editable. Once a sale is confirmed its lines are fixed."
+          description="Only drafts can be edited."
         />
       </Screen>
     );
@@ -88,7 +89,12 @@ export default function EditSaleScreen() {
               items: output.items,
               ...(output.notes === undefined ? {} : { notes: output.notes }),
             },
-            { onSuccess: goBack },
+            {
+              onSuccess: () => {
+                toast.success('Sale updated');
+                goBack();
+              },
+            },
           );
         }}
       />

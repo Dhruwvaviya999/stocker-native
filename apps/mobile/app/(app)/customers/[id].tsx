@@ -1,12 +1,13 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
+import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/features/catalog/money';
+import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
+import { formatPaise } from '@/lib/format';
 import {
   CustomerForm,
   customerLabel,
@@ -56,10 +57,12 @@ function DetailRow({ icon, label, value }: DetailRowProps) {
  */
 export default function CustomerDetailScreen() {
   const router = useRouter();
+  const toast = useToast();
   const params = useLocalSearchParams<{ id: string }>();
   const customerId = params.id;
 
   const [editing, setEditing] = useState(false);
+  const [confirmingDeactivate, setConfirmingDeactivate] = useState(false);
 
   const customerQuery = useCustomer(customerId);
   const { sales, total, query: salesQuery } = useCustomerSales(customerId);
@@ -115,7 +118,15 @@ export default function CustomerDetailScreen() {
           errorMessage={save.errorMessage}
           onCancel={() => setEditing(false)}
           onSubmit={(input) => {
-            save.mutate({ id: customer.id, ...input }, { onSuccess: () => setEditing(false) });
+            save.mutate(
+              { id: customer.id, ...input },
+              {
+                onSuccess: () => {
+                  setEditing(false);
+                  toast.success('Customer updated');
+                },
+              },
+            );
           }}
         />
       </Screen>
@@ -165,8 +176,7 @@ export default function CustomerDetailScreen() {
           <Card padding="md" className="gap-1">
             <Badge label="Inactive" tone="neutral" />
             <Text variant="bodySm" tone="muted">
-              New sales cannot be recorded against this customer. Their existing sales are
-              unaffected and still resolve.
+              No new sales can be recorded.
             </Text>
           </Card>
         )}
@@ -174,7 +184,7 @@ export default function CustomerDetailScreen() {
         {contactRows.length === 0 ? (
           <Card padding="md">
             <Text variant="bodySm" tone="muted">
-              Only a name is on file. That is enough to record a sale.
+              No contact details on file.
             </Text>
           </Card>
         ) : (
@@ -206,13 +216,12 @@ export default function CustomerDetailScreen() {
             </View>
 
             <Card padding="none">
-              {salesQuery.isPending ? <LoadingState label="Loading sales" size="sm" /> : null}
+              {salesQuery.isPending ? <ListSkeleton label="Loading sales" variant="row" rows={3} /> : null}
 
               {salesQuery.isSuccess && sales.length === 0 ? (
                 <EmptyState
                   icon="cart-outline"
                   title="Nothing bought yet"
-                  description="Every sale recorded against this customer will appear here."
                 />
               ) : null}
 
@@ -288,20 +297,22 @@ export default function CustomerDetailScreen() {
               variant={customer.isActive ? 'destructive' : 'outline'}
               loading={setStatus.isPending}
               disabled={setStatus.isPending}
-              onPress={() =>
-                setStatus.mutate({ id: customer.id, isActive: !customer.isActive })
-              }
+              /*
+               * Reactivating is not destructive and goes straight through.
+               * Deactivating removes the customer from every picker in the app,
+               * so it asks first — the button sits at the bottom of a scrolling
+               * screen, which is where a thumb lands.
+               */
+              onPress={() => {
+                if (customer.isActive) setConfirmingDeactivate(true);
+                else
+                  setStatus.mutate(
+                    { id: customer.id, isActive: true },
+                    { onSuccess: () => { toast.success('Customer reactivated'); } },
+                  );
+              }}
               fullWidth
             />
-            {/*
-              Said plainly because "delete" is what somebody expects to find, and
-              its absence is deliberate: a customer with sales history has to keep
-              resolving, or every sale that names them becomes unreadable.
-            */}
-            <Text variant="caption" tone="subtle" className="text-center">
-              Customers are never deleted. Deactivating stops new sales while leaving their history
-              intact.
-            </Text>
           </View>
         ) : null}
 
@@ -309,6 +320,30 @@ export default function CustomerDetailScreen() {
           {customerLabel(customer)} · added {formatDate(customer.createdAt)}
         </Text>
       </View>
+
+      {/*
+        The description leads with what is PRESERVED, because that is the part
+        people are afraid of. Deactivating a customer with sales history reads
+        as deleting them until somebody says otherwise.
+      */}
+      <ConfirmDialog
+        visible={confirmingDeactivate}
+        title="Deactivate this customer?"
+        description={`${customer.name} stays on every past sale and can be reactivated at any time. They will stop appearing when somebody starts a new sale.`}
+        confirmLabel="Deactivate"
+        cancelLabel="Keep active"
+        loading={setStatus.isPending}
+        onCancel={() => { setConfirmingDeactivate(false); }}
+        onConfirm={() => {
+          setStatus.mutate(
+            { id: customer.id, isActive: false },
+            {
+              onSuccess: () => { toast.success('Customer deactivated'); },
+              onSettled: () => { setConfirmingDeactivate(false); },
+            },
+          );
+        }}
+      />
     </Screen>
   );
 }

@@ -111,6 +111,11 @@ const INVENTORY_SUMMARY = {
   ],
   zeroStockPositions: 0,
   variantsWithStock: 3,
+  // Phase 12 reorder health. The transport is mocked here, so the schema's
+  // defaults never run — the fixture has to carry them itself.
+  lowStockPositions: 1,
+  outOfStockPositions: 0,
+  reorderPolicyPositions: 3,
 };
 
 const PRODUCT_KPI = {
@@ -251,11 +256,13 @@ function movementSummary() {
       { type: 'TRANSFER_OUT' as const, movements: 0, units: 0, netUnits: 0 },
       { type: 'TRANSFER_IN' as const, movements: 0, units: 0, netUnits: 0 },
       { type: 'ADJUSTMENT' as const, movements: 0, units: 0, netUnits: 0 },
-      { type: 'RETURN' as const, movements: 1, units: 4, netUnits: 4 },
+      { type: 'SALES_RETURN' as const, movements: 1, units: 4, netUnits: 4 },
+      { type: 'PURCHASE_RETURN' as const, movements: 1, units: 3, netUnits: -3 },
     ],
     unitsReceived: 256,
     unitsIssued: 10,
     unitsReturned: 4,
+    unitsReturnedToSupplier: 3,
     unitsTransferred: 0,
     netAdjustmentUnits: 0,
   };
@@ -266,7 +273,7 @@ function movementTrend() {
     period: PERIOD,
     bucket: 'DAY' as const,
     points: [
-      { bucketStart: new Date(2026, 7, 1).toISOString(), received: 256, issued: 10, returned: 4, adjusted: 0 },
+      { bucketStart: new Date(2026, 7, 1).toISOString(), received: 256, issued: 10, returned: 4, returnedToSupplier: 3, adjusted: 0 },
     ],
   };
 }
@@ -319,7 +326,8 @@ function signedIn(permissions: readonly string[]): void {
   useCompanyStore.setState({
     companies: [
       {
-        company: { id: 'company-a', name: 'Stocker Dev', slug: 'stocker-dev', isActive: true },
+        company: { id: 'company-a', name: 'Stocker Dev', code: 'STOCKERDEV', isActive: true },
+        username: 'user01',
         membershipId: 'm-1',
         role: 'MANAGER',
         isActive: true,
@@ -460,7 +468,6 @@ describe('DashboardScreen', () => {
     await renderWithProviders(<DashboardScreen />);
 
     expect(await screen.findByText('No sales yet')).toBeTruthy();
-    expect(screen.getByText(/the trend will appear here/)).toBeTruthy();
   });
 
   it('refetches with the new period when a preset is tapped', async () => {
@@ -478,6 +485,16 @@ describe('DashboardScreen', () => {
     // The range is sent as two instants, not a preset name.
     const range = api.fetchDashboard.mock.calls.at(-1)?.[0] as { from: Date; to: Date };
     expect(range.to.getTime() - range.from.getTime()).toBe(86_400_000);
+  });
+
+  it('opens Settings from the gear beside the bell', async () => {
+    // Settings left the tab bar; this gear is now the only way in.
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Settings'));
+
+    expect(mockPush).toHaveBeenCalledWith('/settings');
   });
 
   it('opens the related record from an activity row', async () => {
@@ -517,6 +534,113 @@ describe('DashboardScreen', () => {
     expect(screen.queryByLabelText('Sales report')).toBeNull();
     expect(screen.queryByLabelText('Customer report')).toBeNull();
   });
+
+  it('leads with products and low stock, each opening its own screen', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    await fireEvent.press(await screen.findByLabelText(/^Active products: 1/));
+    expect(mockPush).toHaveBeenCalledWith('/products');
+
+    // One low, none out: a warning to act on, not a failure.
+    await fireEvent.press(screen.getByLabelText(/^Low stock alerts: 1/));
+    expect(mockPush).toHaveBeenCalledWith('/inventory/low-stock');
+    expect(screen.getByText('Need restocking')).toBeTruthy();
+  });
+
+  it('says no min stock is set rather than showing a reassuring zero', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: {
+          ...INVENTORY_SUMMARY,
+          lowStockPositions: 0,
+          outOfStockPositions: 0,
+          reorderPolicyPositions: 0,
+        },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByText('No min stock set yet')).toBeTruthy();
+    expect(screen.getByLabelText(/^Low stock alerts: —/)).toBeTruthy();
+  });
+
+  it('counts out of stock as an alert, and says how many are out', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: { ...INVENTORY_SUMMARY, lowStockPositions: 1, outOfStockPositions: 2 },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByLabelText(/^Low stock alerts: 3/)).toBeTruthy();
+    expect(screen.getByText('2 out of stock')).toBeTruthy();
+    // The detail is spoken too: "3" alone would not say that two are empty.
+    expect(screen.getByLabelText('Low stock alerts: 3, 2 out of stock')).toBeTruthy();
+  });
+
+  it('shows a real zero when min stock is set and nothing is under it', async () => {
+    signedIn(MANAGER);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({
+        inventory: {
+          ...INVENTORY_SUMMARY,
+          lowStockPositions: 0,
+          outOfStockPositions: 0,
+          reorderPolicyPositions: 3,
+        },
+      }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(await screen.findByLabelText(/^Low stock alerts: 0/)).toBeTruthy();
+    expect(screen.getByText('Nothing running low')).toBeTruthy();
+  });
+
+  it('puts products and low stock ahead of the sales figures', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+    await screen.findByLabelText(/^Sales:/);
+
+    // Tree order is the order a screen reader walks, and the order on screen.
+    const buttons = screen.getAllByRole('button');
+    const indexOf = (name: RegExp): number => buttons.indexOf(screen.getByRole('button', { name }));
+
+    const products = indexOf(/^Active products:/);
+    const lowStock = indexOf(/^Low stock alerts:/);
+    const sales = indexOf(/^Sales:/);
+
+    expect(products).toBeGreaterThanOrEqual(0);
+    expect(lowStock).toBeGreaterThanOrEqual(0);
+    expect(products).toBeLessThan(sales);
+    expect(lowStock).toBeLessThan(sales);
+  });
+
+  it('reads a card in full: the figure, its detail, then the comparison', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    expect(
+      await screen.findByLabelText('Sales: ₹6K, 3 fulfilled, No previous-period baseline'),
+    ).toBeTruthy();
+  });
+
+  it('omits the products card when the caller may not see the catalog figures', async () => {
+    signedIn(STAFF);
+    api.fetchDashboard.mockResolvedValue(
+      dashboard({ sales: undefined, purchases: undefined, products: undefined, customers: undefined }),
+    );
+
+    await renderWithProviders(<DashboardScreen />);
+    await screen.findByLabelText(/^Low stock alerts:/);
+
+    expect(screen.queryByLabelText(/^Active products:/)).toBeNull();
+  });
 });
 
 /* ========================================================================= */
@@ -549,7 +673,7 @@ describe('SalesReportScreen', () => {
     await renderWithProviders(<SalesReportScreen />);
 
     expect(await screen.findByText('1 walk-in sale')).toBeTruthy();
-    expect(screen.getByText(/excluded from the ranking/)).toBeTruthy();
+    expect(screen.getByText(/Not in the ranking/)).toBeTruthy();
   });
 
   it('opens a customer from the ranking', async () => {
@@ -570,17 +694,16 @@ describe('SalesReportScreen', () => {
 /* ========================================================================= */
 
 describe('PurchaseReportScreen', () => {
-  it('keeps ordered and received apart and says why they differ', async () => {
+  it('keeps ordered and received apart', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<PurchaseReportScreen />);
 
     // Awaits CONTENT, not a heading. `ReportSection` renders its title straight
     // away and fills in underneath, so waiting on "Received" would resolve
     // before the figures had arrived.
-    expect(await screen.findByText(/never added together/)).toBeTruthy();
+    expect(await screen.findByText('Order value')).toBeTruthy();
     expect(screen.getByText('Received')).toBeTruthy();
     expect(screen.getByText('Ordered')).toBeTruthy();
-    expect(screen.getByText('Order value')).toBeTruthy();
   });
 
   it('states that the gap between sales and purchases is NOT profit', async () => {
@@ -605,13 +728,54 @@ describe('InventoryReportScreen', () => {
     expect(screen.getByText('What moved')).toBeTruthy();
   });
 
+  it('reports customer returns and returns to suppliers separately', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    expect(await screen.findByText('Customer returns')).toBeTruthy();
+    expect(screen.getByText('Returned to supplier')).toBeTruthy();
+    expect(screen.getByText('Sales return')).toBeTruthy();
+    expect(screen.getByText('Purchase return')).toBeTruthy();
+  });
+
   it('shows the location split with figures that add up', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<InventoryReportScreen />);
 
-    expect(await screen.findByText('194')).toBeTruthy();
-    expect(screen.getByText('56')).toBeTruthy();
-    expect(screen.getByText('250')).toBeTruthy();
+    // Per-location positions AND units, from the server's own aggregation. The
+    // bar above shows the shape; somebody planning a stock take needs numbers.
+    expect(await screen.findByText('2 positions · 194 units')).toBeTruthy();
+    expect(screen.getByText('2 positions · 56 units')).toBeTruthy();
+    // 194 + 56. The total is the server's, not a sum computed on screen, and it
+    // legitimately appears twice — in the distribution bar and as a KPI.
+    expect(screen.getAllByText('250').length).toBeGreaterThan(0);
+  });
+
+  it('offers the two attention figures as a way into the low-stock list', async () => {
+    // Every other figure on this screen reports a state; these two are a
+    // to-do list, so they are the only ones that navigate.
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    // Awaited on a figure, not on the section title: the title renders while
+    // the summary is still loading, so anchoring there would assert against a
+    // grid that has not arrived yet.
+    expect(await screen.findByText('Watching 3')).toBeTruthy();
+    expect(screen.getByText('Low stock')).toBeTruthy();
+    expect(screen.getByText('Out of stock')).toBeTruthy();
+  });
+
+  it('says when nothing is being watched, rather than showing a reassuring zero', async () => {
+    signedIn(MANAGER);
+    api.fetchInventorySummary.mockResolvedValue({
+      ...INVENTORY_SUMMARY,
+      lowStockPositions: 0,
+      reorderPolicyPositions: 0,
+    });
+
+    await renderWithProviders(<InventoryReportScreen />);
+
+    expect(await screen.findByText('No reorder points set')).toBeTruthy();
   });
 
   it('counts a transfer once rather than at both ends', async () => {
@@ -619,6 +783,19 @@ describe('InventoryReportScreen', () => {
     await renderWithProviders(<InventoryReportScreen />);
 
     expect(await screen.findByText('Counted once, not at both ends')).toBeTruthy();
+  });
+
+  it('reads a figure that leads nowhere as one element, in full', async () => {
+    // Not a button, so the card is a plain View. Unless that View is one
+    // accessible element, VoiceOver never reads its label and TalkBack reads
+    // the label and then every line of the card again.
+    signedIn(MANAGER);
+    await renderWithProviders(<InventoryReportScreen />);
+
+    const cards = await screen.findAllByLabelText('Transferred: 0, Counted once, not at both ends');
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toHaveProp('accessible', true);
+    expect(cards[0]).not.toHaveProp('accessibilityRole', 'button');
   });
 
   it('carries no valuation', async () => {
@@ -635,10 +812,11 @@ describe('InventoryReportScreen', () => {
     await renderWithProviders(<InventoryReportScreen />);
     await screen.findByText('On the shelves now');
 
-    // Called with nothing at all — the hook wraps the fetcher so React Query's
-    // own context cannot reach it, and there is no period to pass anyway.
+    // ONE argument, and it is the request options that carry the abort signal.
+    // The point of the assertion is the absence of a second one: there is no
+    // period to pass, and the endpoint refuses a range if it is given one.
     expect(api.fetchInventorySummary).toHaveBeenCalledTimes(1);
-    expect(api.fetchInventorySummary.mock.calls[0]).toEqual([]);
+    expect(api.fetchInventorySummary.mock.calls[0]).toHaveLength(1);
   });
 });
 
@@ -668,15 +846,9 @@ describe('ProductReportScreen', () => {
       expect(api.fetchTopProducts).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ groupBy: 'variant' }),
+        expect.anything(),
       );
     });
-  });
-
-  it('does not invent a low-stock threshold', async () => {
-    signedIn(MANAGER);
-    await renderWithProviders(<ProductReportScreen />);
-
-    expect(await screen.findByText(/Low-stock warnings need a reorder level/)).toBeTruthy();
   });
 });
 
@@ -689,8 +861,7 @@ describe('CustomerReportScreen', () => {
     signedIn(MANAGER);
     await renderWithProviders(<CustomerReportScreen />);
 
-    expect(await screen.findByText('Walk-in sales are counted, not ranked')).toBeTruthy();
-    expect(screen.getByText('Walk-in sales')).toBeTruthy();
+    expect(await screen.findByText('Walk-in sales')).toBeTruthy();
   });
 
   it('never renders a walk-in as a named customer row', async () => {
@@ -712,6 +883,7 @@ describe('CustomerReportScreen', () => {
       expect(api.fetchTopCustomers).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ sortBy: 'units' }),
+        expect.anything(),
       );
     });
   });
@@ -763,6 +935,7 @@ describe('ActivityReportScreen', () => {
       expect(api.fetchActivity).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ kind: 'PURCHASE' }),
+        expect.anything(),
       );
     });
   });

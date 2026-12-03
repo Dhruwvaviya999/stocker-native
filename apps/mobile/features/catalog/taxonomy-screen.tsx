@@ -1,13 +1,14 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { Pressable, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { FormField, SearchInput } from '@/components/form';
-import { Header, Screen } from '@/components/layout';
+import { Header } from '@/components/layout';
 import { Modal } from '@/components/overlay';
-import { Badge, Button, Card, Text } from '@/components/ui';
+import { Badge, Button, Card, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -49,7 +50,7 @@ function InlineError({ message }: { message: string }) {
       accessible
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
-      className="flex-row items-start gap-2 rounded-lg bg-destructive-subtle px-4 py-3"
+      className="flex-row items-start gap-2 rounded-md bg-destructive-subtle px-4 py-3"
     >
       <View className="pt-0.5">
         <Ionicons name="alert-circle-outline" size={ERROR_ICON_SIZE} color={colors.destructive} />
@@ -81,8 +82,12 @@ export function TaxonomyScreen({
   onBack,
 }: TaxonomyScreenProps) {
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
   const canCreate = useHasPermission(createPermission);
   const canUpdate = useHasPermission(updatePermission);
+  const toast = useToast();
+  // "category" -> "Category", for the start of a confirmation sentence.
+  const nounTitle = `${noun.charAt(0).toUpperCase()}${noun.slice(1)}`;
 
   const [search, setSearch] = useState('');
   const debouncedSearch = useDebouncedValue(search);
@@ -114,35 +119,45 @@ export function TaxonomyScreen({
     };
 
     if (editing === null) {
-      create.mutate(input, { onSuccess: () => setEditorOpen(false) });
+      create.mutate(input, {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(`${nounTitle} created`, input.name);
+        },
+      });
       return;
     }
-    update.mutate({ id: editing.id, ...input }, { onSuccess: () => setEditorOpen(false) });
+    update.mutate(
+      { id: editing.id, ...input },
+      {
+        onSuccess: () => {
+          setEditorOpen(false);
+          toast.success(`${nounTitle} updated`, input.name);
+        },
+      },
+    );
   });
 
   const items = query.data?.items ?? [];
   const errorMessage = editing === null ? create.errorMessage : update.errorMessage;
   const saving = editing === null ? create.isPending : update.isPending;
 
-  return (
-    <Screen scroll padded edges={['top', 'bottom']}>
-      <Header
-        title={title}
-        onBack={onBack}
-        right={
-          canCreate ? (
-            <Button
-              label="New"
-              size="sm"
-              leftIcon="add"
-              onPress={() => open(null)}
-              accessibilityHint={`Opens the form to add a ${noun}`}
-            />
-          ) : undefined
-        }
-      />
+  // Room for the last row to scroll clear of the create button floating over the list.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
 
-      <View className="gap-4 pb-6">
+  return (
+    <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
+      <View className="px-gutter">
+        <Header title={title} onBack={onBack} />
+      </View>
+
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gap-4 px-gutter"
+        contentContainerStyle={{ paddingBottom: insets.bottom + 16 + fabClearance }}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
         <SearchInput
           value={search}
           onChangeText={setSearch}
@@ -164,14 +179,6 @@ export function TaxonomyScreen({
           <EmptyState
             icon="pricetag-outline"
             title={search === '' ? `No ${nounPlural} yet` : 'No matches'}
-            description={
-              search === ''
-                ? `Add a ${noun} so products can be filed under it.`
-                : 'Try a different search.'
-            }
-            {...(canCreate && search === ''
-              ? { actionLabel: `Add ${noun}`, onAction: () => open(null) }
-              : {})}
           />
         ) : null}
 
@@ -211,7 +218,7 @@ export function TaxonomyScreen({
             ))}
           </Card>
         ) : null}
-      </View>
+      </ScrollView>
 
       <Modal
         visible={editorOpen}
@@ -262,7 +269,15 @@ export function TaxonomyScreen({
               onPress={() =>
                 update.mutate(
                   { id: editing.id, isActive: !editing.isActive },
-                  { onSuccess: () => setEditorOpen(false) },
+                  {
+                    onSuccess: () => {
+                      setEditorOpen(false);
+                      toast.success(
+                        `${nounTitle} ${editing.isActive ? 'deactivated' : 'reactivated'}`,
+                        editing.name,
+                      );
+                    },
+                  },
                 )
               }
               accessibilityHint={
@@ -274,6 +289,15 @@ export function TaxonomyScreen({
           )}
         </View>
       </Modal>
-    </Screen>
+
+      {canCreate ? (
+        <Fab
+          label={`New ${noun}`}
+          icon="add"
+          onPress={() => open(null)}
+          accessibilityHint={`Opens the form to add a ${noun}`}
+        />
+      ) : null}
+    </View>
   );
 }

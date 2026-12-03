@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, FlatList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { EmptyState, ErrorState, LoadingState } from '@/components/feedback';
+import { EmptyState, ErrorState, ListSkeleton } from '@/components/feedback';
 import { SearchInput } from '@/components/form';
 import { Header } from '@/components/layout';
-import { Button, Text } from '@/components/ui';
+import { Chip, Fab, FAB_CLEARANCE, Pressable, Text } from '@/components/ui';
 import {
   EMPTY_SUPPLIER_FILTERS,
   getPurchasingErrorMessage,
@@ -15,7 +15,6 @@ import {
   type Supplier,
   type SupplierFilters,
 } from '@/features/purchasing';
-import { cn } from '@/lib/cn';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { useHasPermission } from '@/store/company-store';
 
@@ -70,6 +69,9 @@ export default function SuppliersScreen() {
 
   const hasFiltersOrSearch = debouncedSearch !== '' || filters.isActive !== null;
 
+  // Room for the last row to scroll clear of the New supplier button floating over the list.
+  const fabClearance = canCreate ? FAB_CLEARANCE : 0;
+
   return (
     <View className="flex-1 bg-background" style={{ paddingTop: insets.top }}>
       <View className="px-gutter">
@@ -77,17 +79,6 @@ export default function SuppliersScreen() {
           title="Suppliers"
           subtitle={query.isSuccess ? `${String(total)} on file` : undefined}
           onBack={() => router.back()}
-          right={
-            canCreate ? (
-              <Button
-                label="New"
-                size="sm"
-                leftIcon="add"
-                onPress={() => router.push('/suppliers/new')}
-                accessibilityHint="Opens the new supplier form"
-              />
-            ) : undefined
-          }
         />
 
         <View className="gap-3 pb-3">
@@ -104,8 +95,10 @@ export default function SuppliersScreen() {
             ] as const).map((option) => {
               const selected = filters.isActive === option.value;
               return (
-                <Pressable
+                <Chip
                   key={option.label}
+                  label={option.label}
+                  selected={selected}
                   onPress={() => {
                     // Tapping the active chip clears it. A filter you cannot turn
                     // off without hunting for a "clear" button is a trap.
@@ -114,23 +107,7 @@ export default function SuppliersScreen() {
                       isActive: selected ? null : option.value,
                     }));
                   }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={option.label}
-                  className={cn(
-                    'h-touch-min justify-center rounded-md border px-3',
-                    selected ? 'border-primary bg-primary-subtle' : 'border-border-strong',
-                    !selected && 'active:bg-surface-secondary',
-                  )}
-                >
-                  <Text
-                    variant="bodySm"
-                    weight="medium"
-                    tone={selected ? 'primary' : 'default'}
-                  >
-                    {option.label}
-                  </Text>
-                </Pressable>
+                />
               );
             })}
 
@@ -153,7 +130,7 @@ export default function SuppliersScreen() {
         </View>
       </View>
 
-      {query.isPending ? <LoadingState label="Loading suppliers" /> : null}
+      {query.isPending ? <ListSkeleton label="Loading suppliers" variant="card" rows={6} /> : null}
 
       {query.isError ? (
         <ErrorState
@@ -174,19 +151,14 @@ export default function SuppliersScreen() {
           onEndReachedThreshold={0.5}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={
-            suppliers.length === 0 ? { flexGrow: 1 } : { paddingBottom: insets.bottom + 16 }
+            suppliers.length === 0
+              ? { flexGrow: 1, paddingBottom: fabClearance }
+              : { paddingBottom: insets.bottom + 16 + fabClearance }
           }
           ListEmptyComponent={
             <EmptyState
               icon={hasFiltersOrSearch ? 'search-outline' : 'people-outline'}
               title={hasFiltersOrSearch ? 'No matching suppliers' : 'No suppliers yet'}
-              description={
-                hasFiltersOrSearch
-                  ? 'Try a different search, or clear the filters.'
-                  : canCreate
-                    ? 'Add the businesses you buy stock from to start raising purchase orders.'
-                    : 'Ask a manager to add suppliers.'
-              }
               {...(hasFiltersOrSearch
                 ? {
                     actionLabel: 'Clear filters',
@@ -195,9 +167,7 @@ export default function SuppliersScreen() {
                       setSearchInput('');
                     },
                   }
-                : canCreate
-                  ? { actionLabel: 'Add supplier', onAction: () => router.push('/suppliers/new') }
-                  : {})}
+                : {})}
             />
           }
           ListFooterComponent={
@@ -207,6 +177,15 @@ export default function SuppliersScreen() {
               </View>
             ) : null
           }
+        />
+      ) : null}
+
+      {canCreate ? (
+        <Fab
+          label="New supplier"
+          icon="add"
+          onPress={() => router.push('/suppliers/new')}
+          accessibilityHint="Opens the new supplier form"
         />
       ) : null}
     </View>

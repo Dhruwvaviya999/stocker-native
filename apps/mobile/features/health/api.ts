@@ -1,4 +1,4 @@
-import { apiGet } from '@/lib/api';
+import { apiGet, type RequestOptions } from '@/lib/api';
 
 import { healthSchema, type HealthStatus } from './types';
 
@@ -8,7 +8,7 @@ import { healthSchema, type HealthStatus } from './types';
  * `apiGet` has already unwrapped the response envelope, so what arrives here is
  * the `data` payload; `parse` is what turns it from `unknown` into a real type.
  */
-export async function fetchHealth(): Promise<HealthStatus> {
-  const payload: unknown = await apiGet('/health');
+export async function fetchHealth(options?: RequestOptions): Promise<HealthStatus> {
+  const payload: unknown = await apiGet('/health', options);
   return healthSchema.parse(payload);
 }

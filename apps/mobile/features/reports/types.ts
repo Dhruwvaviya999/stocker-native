@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { sizeTypeSchema } from '@/features/catalog/variant-label';
+
 import { paginationMetaSchema } from '@/features/catalog/types';
 import { inventoryLocationSchema, movementTypeSchema } from '@/features/inventory/types';
 
@@ -136,6 +138,19 @@ export const inventorySummarySchema = z.object({
   byLocation: z.array(locationStockSchema),
   zeroStockPositions: z.number().int().nonnegative(),
   variantsWithStock: z.number().int().nonnegative(),
+
+  /*
+   * Reorder health (Phase 12). DEFAULTED so a cached summary written before
+   * this phase still parses — the numbers are then honestly zero rather than a
+   * blank dashboard.
+   *
+   * `reorderPolicyPositions` is what stops `lowStockPositions: 0` being read as
+   * reassurance: with no thresholds configured anywhere, zero low-stock
+   * positions means nobody has said what low is.
+   */
+  lowStockPositions: z.number().int().nonnegative().default(0),
+  outOfStockPositions: z.number().int().nonnegative().default(0),
+  reorderPolicyPositions: z.number().int().nonnegative().default(0),
 });
 
 export const movementSummaryRowSchema = z.object({
@@ -151,7 +166,10 @@ export const movementSummarySchema = z.object({
   rows: z.array(movementSummaryRowSchema),
   unitsReceived: z.number().int().nonnegative(),
   unitsIssued: z.number().int().nonnegative(),
+  /** SALES_RETURN units: goods customers brought back. */
   unitsReturned: z.number().int().nonnegative(),
+  /** PURCHASE_RETURN units: goods sent back to suppliers. */
+  unitsReturnedToSupplier: z.number().int().nonnegative(),
   unitsTransferred: z.number().int().nonnegative(),
   /** Signed. Positive found, negative written off. */
   netAdjustmentUnits: z.number().int(),
@@ -165,7 +183,10 @@ export const movementTrendSchema = z.object({
       bucketStart: z.string(),
       received: z.number().int().nonnegative(),
       issued: z.number().int().nonnegative(),
+      /** SALES_RETURN units. */
       returned: z.number().int().nonnegative(),
+      /** PURCHASE_RETURN units. */
+      returnedToSupplier: z.number().int().nonnegative(),
       adjusted: z.number().int(),
     }),
   ),
@@ -179,6 +200,7 @@ export const stockedVariantSchema = z.object({
   sku: z.string(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema.optional(),
   units: z.number().int().nonnegative(),
   byLocation: z.array(
     z.object({ location: inventoryLocationSchema, units: z.number().int().nonnegative() }),
@@ -206,6 +228,7 @@ export const topProductRowSchema = z.object({
   sku: z.string().optional(),
   size: z.string().optional(),
   color: z.string().optional(),
+  sizeType: sizeTypeSchema.optional(),
   unitsSold: z.number().int().nonnegative(),
   salesSubtotalPaise: z.number().int().nonnegative(),
   unitsReturned: z.number().int().nonnegative(),

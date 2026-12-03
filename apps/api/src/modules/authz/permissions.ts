@@ -78,6 +78,18 @@ export const PERMISSIONS = [
   'inventory:adjust',
   'inventory:transfer',
   'inventory:return',
+  /**
+   * Setting the reorder point and target on a stock position (Phase 12).
+   *
+   * A SEPARATE permission from `inventory:adjust`, though both are supervisory,
+   * because they are wrong in different ways. An adjustment falsifies the count;
+   * a reorder policy falsifies the ALARM — set every point to zero and the
+   * system goes quiet while the shelves empty, and nothing in the movement
+   * ledger records that anybody did it. Distinct entries mean an operator can
+   * grant one without the other, and mean the audit question "who silenced the
+   * low-stock alerts" has a different answer from "who corrected the count".
+   */
+  'inventory:reorder_settings',
 
   // --- Suppliers (Phase 6). Served by the purchasing module. ---------------
   'supplier:read',
@@ -103,6 +115,9 @@ export const PERMISSIONS = [
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  // Sends received goods back to the supplier: moves real stock OUT, so it
+  // sits with `purchase:receive` at MANAGER and above, never STAFF.
+  'purchase:return',
   'purchase:history',
 
   // --- Customers (Phase 7). Served by the sales module. --------------------
@@ -160,6 +175,26 @@ export const PERMISSIONS = [
   'report:products',
   'report:customers',
   'report:activity',
+
+  /**
+   * Reading the audit trail (Phase 14) — who did what, in this company.
+   *
+   * ============ WHY IT IS NOT FOLDED INTO ANOTHER PERMISSION ============
+   * The obvious candidates would have been `company:read` or `report:activity`,
+   * and both are wrong in the same way: the audit trail discloses PEOPLE. It
+   * names who changed a price, who corrected a count, who cancelled an order,
+   * and it keeps naming them after the account is gone. That is a different
+   * disclosure from a stock level or a sales total, so it needs its own grant
+   * rather than arriving free with one of them.
+   *
+   * Section 43 places it with MANAGER and ADMIN. STAFF does not hold it: the
+   * shop floor does not need a record of its colleagues' actions to do its job,
+   * and a trail everyone reads is one nobody is accountable to.
+   *
+   * There is deliberately no `audit:export`. Nothing exports, so a permission
+   * for it would be an authority that grants nothing — see section 43.
+   */
+  'audit:read',
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -265,6 +300,10 @@ const MANAGER_PERMISSIONS = permissionSet(
   'inventory:adjust',
   'inventory:transfer',
   'inventory:return',
+  // Who may decide when the shop is told it is running out. Section 39 places
+  // this with MANAGER and above: STAFF reads the alerts and acts on them, but
+  // cannot turn them off.
+  'inventory:reorder_settings',
   // Owns purchasing end to end: keeps the supplier list, raises orders, commits
   // them, cancels them, and receives the goods. Cannot DELETE a supplier —
   // deactivating one is the reversible act, and it stays with ADMIN alongside
@@ -276,11 +315,16 @@ const MANAGER_PERMISSIONS = permissionSet(
   'purchase:submit',
   'purchase:cancel',
   'purchase:receive',
+  'purchase:return',
   // The two reversals. A cancellation voids an order somebody committed to, and
   // a return puts sold goods back on the shelf — both rewrite what the business
   // told a customer, so neither belongs to the person who made the sale.
   'sale:cancel',
   'sale:return',
+  // Who did what. A manager answers for the shift, which means being able to
+  // see who corrected a count or cancelled an order — and section 43 places
+  // this at MANAGER precisely so the question does not have to go to an ADMIN.
+  'audit:read',
   // The commercial half of reporting, on top of the operational half STAFF
   // already holds. With all four, the dashboard composes in full.
   'report:sales',
@@ -354,6 +398,19 @@ export const SUPER_ADMIN_COMPANY_PERMISSIONS: ReadonlySet<Permission> = permissi
   'company:read',
   'company:manage_users',
 );
+
+/*
+ * `audit:read` is NOT in the set above, and that is section 43 taken literally:
+ * there is no global audit bypass.
+ *
+ * The reasoning is the same as for the reporting modules, only sharper. A
+ * company's audit trail is the record of what its people did; a platform
+ * operator who could read it without anyone in that company being able to see
+ * that they can is exactly the unaccountable watching an audit system exists to
+ * prevent. A SUPER_ADMIN who genuinely needs it is given a real membership,
+ * which appears in that company's member list — and their own actions are then
+ * recorded in the same trail under their own name, which is section 6.
+ */
 
 export interface PermissionSources {
   globalRole: GlobalRole;
