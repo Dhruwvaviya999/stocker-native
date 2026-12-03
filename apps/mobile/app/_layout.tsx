@@ -14,6 +14,7 @@ import { markBoot } from '@/lib/boot-timing';
 import { NetworkStatusProvider } from '@/lib/network';
 import { createQueryClient, QueryCachePersistence } from '@/lib/query';
 import { ThemeProvider } from '@/lib/theme';
+import { usePreferencesStore } from '@/store/preferences-store';
 
 // Called at module scope so the native splash is held from the very first frame,
 // before any component mounts. A rejection only means the splash had already
@@ -92,6 +93,13 @@ export default function RootLayout() {
   // Created inside the component (not at module scope) so Fast Refresh cannot
   // leave two apps sharing one cache, and so a client is never built at import time.
   const [queryClient] = useState(() => createQueryClient());
+
+  // Theme and palette choices live in AsyncStorage. The store skips automatic
+  // hydration so that a test rendering the providers never reads storage; the
+  // app reads it exactly once, here, at the root.
+  useEffect(() => {
+    void usePreferencesStore.persist.rehydrate();
+  }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>

@@ -10,7 +10,7 @@ import { useLogout, type AuthUser } from '@/features/auth';
 import { COMPANY_ROLE_LABEL, type CompanyMembership } from '@/features/companies';
 import { cn } from '@/lib/cn';
 import { env } from '@/lib/env';
-import { useTheme, useThemeColors, type ThemeMode } from '@/lib/theme';
+import { useTheme, useThemeColors, type Palette, type ThemeMode } from '@/lib/theme';
 import { useCurrentUser } from '@/store/auth-store';
 import { useActiveCompany, useCompanies, useHasPermission } from '@/store/company-store';
 
@@ -18,6 +18,11 @@ const THEME_OPTIONS: readonly { mode: ThemeMode; label: string; description?: st
   { mode: 'light', label: 'Light' },
   { mode: 'dark', label: 'Dark' },
   { mode: 'system', label: 'System', description: 'Follows the device setting' },
+];
+
+const PALETTE_OPTIONS: readonly { palette: Palette; label: string; description: string }[] = [
+  { palette: 'monochrome', label: 'Monochrome', description: 'Black and white' },
+  { palette: 'system', label: 'Phone theme', description: 'Colours from your wallpaper' },
 ];
 
 /** Server-side permission names. These gate what is OFFERED, never what is allowed. */
@@ -192,7 +197,7 @@ function CompanyCard({ membership }: CompanyCardProps) {
 
 export default function SettingsScreen() {
   const router = useRouter();
-  const { mode, setMode } = useTheme();
+  const { mode, setMode, palette, setPalette, systemPaletteAvailable } = useTheme();
   const user = useCurrentUser();
   const logout = useLogout();
 
@@ -378,6 +383,27 @@ export default function SettingsScreen() {
             </View>
           </Card>
         </Section>
+
+        {/* Only where the phone can supply a palette: iOS and Android 11 and
+            older have nothing to offer, so the choice would be a dead switch. */}
+        {systemPaletteAvailable ? (
+          <Section title="Colours">
+            <Card variant="outlined" padding="none" className="overflow-hidden">
+              <View accessibilityRole="radiogroup">
+                {PALETTE_OPTIONS.map((option, index) => (
+                  <ThemeOptionRow
+                    key={option.palette}
+                    label={option.label}
+                    description={option.description}
+                    selected={palette === option.palette}
+                    divided={index > 0}
+                    onPress={() => setPalette(option.palette)}
+                  />
+                ))}
+              </View>
+            </Card>
+          </Section>
+        ) : null}
 
         {/* The component gallery lost its tab when Sales gained one — seven tabs
             put every target under the minimum touch size. It keeps its route. */}

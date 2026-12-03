@@ -74,6 +74,9 @@ dashboard will call this API, so the domain rules below are binding for both app
 - `primary` (neutral ink) is for actions and selection, never a status or a data colour. Neutral live
   states (pending order, confirmed sale, a location) use `info`, and so do transfers and a
   chart's main series.
+- Two palettes, chosen in Settings: Monochrome (default) and Phone theme (the phone's Material You
+  accent, Android 12+, via `modules/material-you`). Status colours are identical in both. The logo's
+  amber is the logo's own, not a token.
 
 ## Development
 

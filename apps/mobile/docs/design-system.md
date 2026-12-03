@@ -46,6 +46,17 @@ default ink. The status hues are taken: green adds, red removes or warns
 of danger, blue moves, amber needs attention. The brand carries no hue at all, so any colour on
 screen is a state and never an action.
 
+### Two palettes, one rule
+
+Settings offers Monochrome (the default, above) and Phone theme: the phone's
+Material You accent, Android 12 and newer, read by `modules/material-you` and
+run through the same token recipe in `lib/theme/dynamic-palette.ts`. Only the
+accent and the neutrals follow the wallpaper; the status colours are copied from
+the static palette, so a badge means the same thing under every wallpaper. The
+palette and the light/dark choice are independent. The dynamic palette is
+audited by `dynamic-palette.spec.ts` over the whole hue wheel, with the same
+pairs as the static one.
+
 ### Material 3 colour
 
 Every value is a Material 3 tone from an HCT tonal palette
