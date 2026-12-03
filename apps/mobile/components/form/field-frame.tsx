@@ -44,6 +44,8 @@ export interface FieldFrameProps {
   trailing?: ReactNode;
   /** Text before the content while the label floats, e.g. a currency sign. */
   prefix?: string;
+  /** Text after the content while the label floats, e.g. a percent sign. */
+  suffix?: string;
   /** Aligns everything to the top, for a multi-line input. */
   multiline?: boolean;
   children: ReactNode;
@@ -70,6 +72,7 @@ export function FieldFrame({
   leading,
   trailing,
   prefix,
+  suffix,
   multiline = false,
   children,
   className,
@@ -148,6 +151,11 @@ export function FieldFrame({
           </Text>
         ) : null}
         <View className="flex-1">{children}</View>
+        {suffix !== undefined && floated ? (
+          <Text variant="body" tone="muted" className="ml-[4px]">
+            {suffix}
+          </Text>
+        ) : null}
       </View>
 
       {trailing ? (

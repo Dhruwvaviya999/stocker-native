@@ -10,6 +10,7 @@ import { useThemeColors } from '@/lib/theme';
 import { zodResolver } from '@/lib/validation';
 
 import { EntityPicker } from './entity-picker';
+import { PricingFields } from './pricing-fields';
 import { ProductPhotosField } from './product-photos-field';
 import { inputToPaise, paiseToInput } from '@/lib/format';
 import { formatVariantLabel } from './variant-label';
@@ -114,7 +115,8 @@ function toFormValues(product: ProductDetail | undefined): ProductFormValues {
       description: '',
       categoryId: '',
       brandId: '',
-      unit: 'PIECE',
+      // Footwear is sold by the pair; the other units are a tap away.
+      unit: 'PAIR',
       images: [],
       purchasePrice: '',
       sellingPrice: '',
@@ -155,7 +157,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
   const [brandName, setBrandName] = useState<string | null>(product?.brand?.name ?? null);
   const [photosBusy, setPhotosBusy] = useState(false);
 
-  const { control, handleSubmit, formState } = useForm<ProductFormValues>({
+  const { control, handleSubmit, formState, getValues, setValue } = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     mode: 'onTouched',
     defaultValues: toFormValues(product),
@@ -311,32 +313,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
       </Section>
 
       <Section title="Pricing">
-        <View className="flex-row gap-3">
-          <View className="flex-1">
-            <FormField
-              control={control}
-              name="purchasePrice"
-              label="Purchase"
-              required
-              prefix="₹"
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              returnKeyType="next"
-            />
-          </View>
-          <View className="flex-1">
-            <FormField
-              control={control}
-              name="sellingPrice"
-              label="Selling"
-              required
-              prefix="₹"
-              placeholder="0.00"
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-            />
-          </View>
-        </View>
+        <PricingFields control={control} getValues={getValues} setValue={setValue} />
       </Section>
 
       {isEditing ? (

@@ -5,7 +5,7 @@
 
 import { ApiError } from '@/lib/api';
 
-import { PhotoUploadError, photoUploadMessage, sendPhoto } from './photo-upload';
+import { PhotoUploadError, photoUploadMessage, postWithXhr, sendPhoto } from './photo-upload';
 import type { ImageUploadTicket } from './types';
 
 /*
@@ -107,6 +107,98 @@ describe('sendPhoto', () => {
 
     await expect(failure).rejects.toBeInstanceOf(PhotoUploadError);
     await expect(failure).rejects.toHaveProperty('reason', 'network');
+  });
+});
+
+/**
+ * A stand-in for React Native's XMLHttpRequest: records what was sent and lets
+ * the test answer, or fail, the request.
+ */
+class FakeXhr {
+  static last: FakeXhr | null = null;
+  method = '';
+  url = '';
+  body: unknown = null;
+  status = 0;
+  responseText = '';
+  aborted = false;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+
+  constructor() {
+    FakeXhr.last = this;
+  }
+
+  open(method: string, url: string): void {
+    this.method = method;
+    this.url = url;
+  }
+
+  send(body: unknown): void {
+    this.body = body;
+  }
+
+  abort(): void {
+    this.aborted = true;
+  }
+}
+
+describe('postWithXhr', () => {
+  const RealXhr = globalThis.XMLHttpRequest;
+  beforeEach(() => {
+    FakeXhr.last = null;
+    globalThis.XMLHttpRequest = FakeXhr as unknown as typeof XMLHttpRequest;
+  });
+  afterEach(() => {
+    globalThis.XMLHttpRequest = RealXhr;
+  });
+
+  it('is what sendPhoto uses by default, so the file part never meets expo/fetch', async () => {
+    // Expo's global fetch throws on a `{ uri }` file part; XMLHttpRequest streams it.
+    const upload = sendPhoto(TICKET, PHOTO);
+    const xhr = FakeXhr.last;
+    if (xhr === null) throw new Error('no request was opened');
+
+    expect(xhr.method).toBe('POST');
+    expect(xhr.url).toBe(TICKET.uploadUrl);
+    expect(parts(xhr.body)).toContainEqual({ fieldName: 'file', uri: PHOTO.uri });
+
+    xhr.status = 200;
+    xhr.responseText = JSON.stringify({ secure_url: 'https://res.cloudinary.com/step/a.jpg' });
+    xhr.onload?.();
+
+    await expect(upload).resolves.toMatchObject({ url: 'https://res.cloudinary.com/step/a.jpg' });
+  });
+
+  it('reports a dropped connection as a network failure', async () => {
+    const upload = sendPhoto(TICKET, PHOTO);
+    FakeXhr.last?.onerror?.();
+
+    await expect(upload).rejects.toHaveProperty('reason', 'network');
+  });
+
+  it('reports a storage refusal as rejected', async () => {
+    const upload = sendPhoto(TICKET, PHOTO);
+    const xhr = FakeXhr.last;
+    if (xhr === null) throw new Error('no request was opened');
+    xhr.status = 400;
+    xhr.responseText = JSON.stringify({ error: { message: 'Invalid image file' } });
+    xhr.onload?.();
+
+    await expect(upload).rejects.toHaveProperty('reason', 'rejected');
+  });
+
+  it('aborts the request when the signal fires', async () => {
+    const controller = new AbortController();
+    const request = postWithXhr(TICKET.uploadUrl, {
+      method: 'POST',
+      body: new FormData(),
+      signal: controller.signal,
+    });
+    controller.abort();
+
+    await expect(request).rejects.toThrow('Upload aborted.');
+    expect(FakeXhr.last?.aborted).toBe(true);
   });
 });
 

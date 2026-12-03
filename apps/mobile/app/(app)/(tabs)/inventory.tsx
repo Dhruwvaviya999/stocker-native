@@ -23,7 +23,7 @@ import {
   type Inventory,
   type InventoryFilters,
 } from '@/features/inventory';
-import { ScanButton, ScanIconButton } from '@/features/scanner';
+import { ScanIconButton } from '@/features/scanner';
 import { useReliableQuery } from '@/lib/query';
 import { usePerItemHandler } from '@/lib/use-per-item-handler';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
@@ -200,18 +200,7 @@ export default function InventoryScreen() {
             ) : null}
           </View>
 
-          {/*
-            Scanning is the faster way in and searching is the fallback, so scan
-            leads. It is a full-width button rather than only the header icon
-            because this is the screen where somebody is standing at a shelf
-            with a phone in one hand — the header is the hardest place on a
-            large phone for a thumb to reach.
-          */}
-          <ScanButton
-            fullWidth
-            onPress={() => router.push({ pathname: '/scan', params: { context: 'inventory' } })}
-            label="Scan barcode"
-          />
+          {/* Scanning is the header icon; the list keeps the room. */}
           <SearchInput
             value={searchInput}
             onChangeText={setSearchInput}

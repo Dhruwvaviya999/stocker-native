@@ -32,6 +32,8 @@ export interface TextInputProps extends Omit<RNTextInputProps, 'style'> {
   onRightIconPress?: () => void;
   /** Text before the value while the field is focused or filled, e.g. a currency sign. */
   prefix?: string;
+  /** Text after the value while the field is focused or filled, e.g. a percent sign. */
+  suffix?: string;
   secure?: boolean;
   containerClassName?: string;
   className?: string;
@@ -65,6 +67,7 @@ export function TextInput({
   rightIcon,
   onRightIconPress,
   prefix,
+  suffix,
   secure = false,
   containerClassName,
   className,
@@ -158,6 +161,7 @@ export function TextInput({
         leading={leading}
         trailing={trailing}
         prefix={prefix}
+        suffix={suffix}
         multiline={multiline}
       >
         <SheetTextInput

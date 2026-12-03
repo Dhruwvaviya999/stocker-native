@@ -37,11 +37,56 @@ export class PhotoUploadError extends Error {
   }
 }
 
+/** The slice of `fetch` an upload needs: POST a form, read `ok` and the JSON body. */
+export type UploadPost = (
+  url: string,
+  init: { method: 'POST'; body: FormData; signal: AbortSignal },
+) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+
+/**
+ * Posts through React Native's own XMLHttpRequest, not the global `fetch`.
+ *
+ * Since SDK 57, Expo replaces the global `fetch` with `expo/fetch`, whose
+ * FormData encoder cannot read React Native's `{ uri, name, type }` file part.
+ * It threw before a byte was sent, so every photo failed as a "network" error.
+ * XMLHttpRequest is still React Native's, and its native networking streams the
+ * file from `uri` the way `fetch` used to.
+ */
+export const postWithXhr: UploadPost = (url, { method, body, signal }) =>
+  new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const onAbort = (): void => {
+      xhr.abort();
+      reject(new Error('Upload aborted.'));
+    };
+    if (signal.aborted) {
+      reject(new Error('Upload aborted.'));
+      return;
+    }
+    signal.addEventListener('abort', onAbort);
+
+    xhr.onload = () => {
+      signal.removeEventListener('abort', onAbort);
+      const text = xhr.responseText;
+      resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        json: () => Promise.resolve().then(() => JSON.parse(text) as unknown),
+      });
+    };
+    xhr.onerror = () => {
+      signal.removeEventListener('abort', onAbort);
+      reject(new TypeError('Network request failed'));
+    };
+
+    xhr.open(method, url);
+    xhr.send(body);
+  });
+
 /** Posts the photo with the ticket's fields; resolves to the image to save on the product. */
 export async function sendPhoto(
   ticket: ImageUploadTicket,
   photo: PickedPhoto,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: UploadPost = postWithXhr,
 ): Promise<ProductImageInput> {
   const body = new FormData();
   for (const [name, value] of Object.entries(ticket.fields)) {
@@ -57,7 +102,7 @@ export async function sendPhoto(
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), UPLOAD_TIMEOUT_MS);
-  let response: Response;
+  let response: Awaited<ReturnType<UploadPost>>;
   try {
     response = await fetchImpl(ticket.uploadUrl, {
       method: 'POST',

@@ -635,12 +635,58 @@ describe('NewProductScreen', () => {
       brand: 'brand-1',
       basePurchasePricePaise: 300000,
       baseSellingPricePaise: 499900,
+      // Footwear is sold by the pair, so a new product starts there.
+      unit: 'PAIR',
     });
 
     expect(mockReplace).toHaveBeenCalledWith({
       pathname: '/products/[id]',
       params: { id: 'prod-1' },
     });
+  });
+
+  it('works the purchase price out from a margin on the selling price', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+    const purchase = (): unknown => screen.getByLabelText('Purchase').props.value;
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '1000');
+    await fireEvent.changeText(screen.getByLabelText('Margin'), '30');
+    expect(purchase()).toBe('700');
+
+    // The margin leads now: a new selling price moves the purchase price.
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '2000');
+    expect(purchase()).toBe('1400');
+
+    // A quick pick is the same as typing it.
+    await fireEvent.press(screen.getByLabelText('Margin 35%'));
+    expect(purchase()).toBe('1300');
+    expect(screen.getByLabelText('Margin').props.value).toBe('35');
+  });
+
+  it('keeps the purchase price typeable, and shows the margin it implies', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '2000');
+    await fireEvent.changeText(screen.getByLabelText('Purchase'), '1500');
+    expect(screen.getByLabelText('Margin').props.value).toBe('25');
+
+    // The purchase price leads now: a new selling price moves the margin.
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '3000');
+    expect(screen.getByLabelText('Purchase').props.value).toBe('1500');
+    expect(screen.getByLabelText('Margin').props.value).toBe('50');
+  });
+
+  it('refuses a margin of 100% or more', async () => {
+    signedIn(MANAGE);
+    await renderWithProviders(<NewProductScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText('Selling'), '1000');
+    await fireEvent.changeText(screen.getByLabelText('Margin'), '120');
+
+    expect(screen.getByText('Enter a margin below 100%.')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Purchase').props.value).toBe('');
   });
 
   it('submits variants alongside the product', async () => {
@@ -717,16 +763,34 @@ describe('NewProductScreen photos', () => {
     assets: [{ uri: 'file:///cache/p.jpg', mimeType: 'image/jpeg', fileName: 'p.jpg' }],
   };
 
-  let fetchSpy: jest.SpyInstance;
+  /**
+   * Storage, answering at once. The upload goes through XMLHttpRequest, not
+   * fetch: Expo's global fetch cannot send React Native's file part (see
+   * photo-upload.ts), so this is the request the app really makes.
+   */
+  const opened: { method: string; url: string }[] = [];
+  const RealXhr = globalThis.XMLHttpRequest;
+  class StorageXhr {
+    status = 0;
+    responseText = '';
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    open(method: string, url: string): void {
+      opened.push({ method, url });
+    }
+    send(): void {
+      this.status = 200;
+      this.responseText = JSON.stringify({ secure_url: STORED_URL, width: 1200, height: 1200 });
+      void Promise.resolve().then(() => this.onload?.());
+    }
+    abort(): void {}
+  }
   beforeEach(() => {
-    fetchSpy = jest.spyOn(globalThis, 'fetch').mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({ secure_url: STORED_URL, width: 1200, height: 1200 }),
-    } as Response);
+    opened.length = 0;
+    globalThis.XMLHttpRequest = StorageXhr as unknown as typeof XMLHttpRequest;
   });
   afterEach(() => {
-    fetchSpy.mockRestore();
+    globalThis.XMLHttpRequest = RealXhr;
   });
 
   async function fillRequiredFields(): Promise<void> {
@@ -752,7 +816,7 @@ describe('NewProductScreen photos', () => {
 
     expect(await screen.findByLabelText('Product photo, thumbnail')).toBeOnTheScreen();
     // Straight to storage, not through the API client.
-    expect(fetchSpy).toHaveBeenCalledWith(TICKET.uploadUrl, expect.objectContaining({ method: 'POST' }));
+    expect(opened).toContainEqual({ method: 'POST', url: TICKET.uploadUrl });
 
     await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
 
@@ -791,7 +855,7 @@ describe('NewProductScreen photos', () => {
     await fireEvent.press(screen.getByRole('button', { name: 'Gallery' }));
 
     expect(api.requestImageUpload).not.toHaveBeenCalled();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(opened).toHaveLength(0);
   });
 
   it('says so when the server has no photo storage', async () => {
@@ -810,7 +874,7 @@ describe('NewProductScreen photos', () => {
     expect(
       await screen.findByText("Photo upload isn't set up yet. Ask your administrator."),
     ).toBeOnTheScreen();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(opened).toHaveLength(0);
   });
 
   it('explains a refused camera permission', async () => {

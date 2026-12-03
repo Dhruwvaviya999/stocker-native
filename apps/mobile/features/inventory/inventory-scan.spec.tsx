@@ -356,17 +356,16 @@ async function scanIntoInventory(): Promise<void> {
 /* -------------------------------------------------------------------------- */
 
 describe('scan entry points', () => {
-  it('offers scanning twice on the inventory tab — in the header and in the body', async () => {
-    // Both, deliberately: the header icon is where every other screen puts its
-    // actions, and the full-width button is reachable by a thumb on a phone
-    // held at a shelf. A test that pinned only one would let the other rot.
+  it('offers scanning from the header icon only, leaving the body to the list', async () => {
+    // The full-width button was removed to give the list its room back; the
+    // header icon is the one way in from this tab.
     signedIn(STAFF);
 
     await renderWithProviders(<InventoryTabScreen />, { queryClient });
     await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
 
     expect(screen.getByLabelText('Scan a barcode')).toBeTruthy();
-    expect(screen.getByLabelText('Scan barcode')).toBeTruthy();
+    expect(screen.queryByLabelText('Scan barcode')).toBeNull();
   });
 
   it('opens the scanner in the inventory context from the header icon', async () => {
@@ -376,20 +375,6 @@ describe('scan entry points', () => {
     await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
 
     await fireEvent.press(screen.getByLabelText('Scan a barcode'));
-
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/scan',
-      params: { context: 'inventory' },
-    });
-  });
-
-  it('opens the scanner in the inventory context from the prominent button', async () => {
-    signedIn(STAFF);
-
-    await renderWithProviders(<InventoryTabScreen />, { queryClient });
-    await screen.findByLabelText('Nike Air Max, size 9, Black, BIG, 23 at Shop');
-
-    await fireEvent.press(screen.getByLabelText('Scan barcode'));
 
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/scan',
