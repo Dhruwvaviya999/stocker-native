@@ -131,6 +131,13 @@ export class BottomSheetModal extends LibraryBottomSheetModal {
   }
 }
 
+/*
+ * CommonJS, so the library mock's whole export list carries over. `module` is
+ * declared here rather than taken from Node's types: those arrive through the
+ * generated, gitignored `expo-env.d.ts`, which a fresh checkout (CI) lacks.
+ */
+declare const module: { exports: unknown };
+
 module.exports = {
   ...mock,
   __esModule: true,
