@@ -63,6 +63,7 @@ const ROUTES = {
   stockIn: '/api/v1/inventory/stock-in',
   stockOut: '/api/v1/inventory/stock-out',
   adjustments: '/api/v1/inventory/adjustments',
+  openingStock: '/api/v1/inventory/opening-stock',
   transfers: '/api/v1/inventory/transfers',
   returns: '/api/v1/inventory/returns',
 } as const;
@@ -1039,6 +1040,205 @@ describe('Inventory operations workflow (e2e)', () => {
   /* ======================================================================== */
   /* Adjustments                                                              */
   /* ======================================================================== */
+
+  /* ======================================================================== */
+  /* Opening stock                                                            */
+  /* ======================================================================== */
+
+  describe('opening stock', () => {
+    interface OpeningLine {
+      variant: string;
+      location: InventoryLocation;
+      quantity: number;
+    }
+
+    /** Another size on the tenant's product, with no stock anywhere yet. */
+    async function addSize(tenant: Tenant, size: string): Promise<string> {
+      const list = await authed(
+        'get',
+        `${ROUTES.products}?limit=1`,
+        tenant.admin,
+        tenant.companyId,
+      );
+      const productId = str(items(successData(list.body))[0] ?? {}, 'id');
+      const added = await authed(
+        'post',
+        `${ROUTES.products}/${productId}/variants`,
+        tenant.admin,
+        tenant.companyId,
+      ).send({ size, color: 'Black' });
+      expect(added.status).toBe(201);
+      const variants = asRecord(successData(added.body))['variants'] as Record<string, unknown>[];
+      return str(variants.find((variant) => variant['size'] === size) ?? {}, 'id');
+    }
+
+    function opening(
+      tenant: Tenant,
+      lines: OpeningLine[],
+      extra: Record<string, unknown> = {},
+      actor: Actor = tenant.manager,
+    ) {
+      return authed('post', ROUTES.openingStock, actor, tenant.companyId).send({
+        lines,
+        idempotencyKey: newKey('open'),
+        ...extra,
+      });
+    }
+
+    it('enters several positions at once, as counts rather than purchases', async () => {
+      const tenant = await createTenant('open');
+      const ten = await addSize(tenant, '10');
+
+      const response = await opening(
+        tenant,
+        [
+          { variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 4 },
+          { variant: tenant.variantId, location: InventoryLocation.GODOWN, quantity: 12 },
+          { variant: ten, location: InventoryLocation.GODOWN, quantity: 20 },
+        ],
+        { note: 'Counted 3 Dec' },
+      );
+      expect(response.status).toBe(200);
+
+      const result = asMutation(successData(response.body));
+      expect(result.replayed).toBe(false);
+      // Per line, in the order sent.
+      expect(result.inventory.map((position) => [position.location, position.quantity])).toEqual([
+        [InventoryLocation.SHOP, 4],
+        [InventoryLocation.GODOWN, 12],
+        [InventoryLocation.GODOWN, 20],
+      ]);
+      expect(result.movements.map((movement) => [movement.type, movement.quantity])).toEqual([
+        [MovementType.ADJUSTMENT, 4],
+        [MovementType.ADJUSTMENT, 12],
+        [MovementType.ADJUSTMENT, 20],
+      ]);
+
+      const stored = await movementModel.find({ type: MovementType.ADJUSTMENT }).exec();
+      expect(stored).toHaveLength(3);
+      for (const movement of stored) {
+        expect(movement.inventoryBefore).toBe(0);
+        expect(movement.reason).toBe('Opening stock: Counted 3 Dec');
+      }
+      // A count, not a delivery: nothing here looks like buying.
+      expect(await movementModel.countDocuments({ type: MovementType.PURCHASE })).toBe(0);
+    });
+
+    it('refuses a position that already has history, and enters nothing', async () => {
+      const tenant = await createTenant('openexists');
+      await stockIn(tenant, 5, InventoryLocation.SHOP);
+      const ten = await addSize(tenant, '10');
+
+      const response = await opening(tenant, [
+        { variant: ten, location: InventoryLocation.GODOWN, quantity: 8 },
+        { variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 3 },
+      ]);
+      expect(response.status).toBe(409);
+      expect(errorCode(response.body)).toBe(ErrorCode.INVENTORY_CONFLICT);
+      expect(errorConstraints(response.body, 'lines')).toEqual(
+        expect.arrayContaining(['line 1', `location ${InventoryLocation.SHOP}`, 'current 5']),
+      );
+
+      // All or nothing: the first, valid line did not land either.
+      expect(await inventoryModel.countDocuments({ variant: ten })).toBe(0);
+      expect((await positionAt(tenant, InventoryLocation.SHOP))?.quantity).toBe(5);
+      expect(await movementModel.countDocuments({ type: MovementType.ADJUSTMENT })).toBe(0);
+    });
+
+    it('refuses one item twice at one location, however its id is spelled', async () => {
+      const tenant = await createTenant('opendup');
+
+      const response = await opening(tenant, [
+        { variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 1 },
+        { variant: tenant.variantId.toUpperCase(), location: InventoryLocation.SHOP, quantity: 2 },
+      ]);
+      expect(response.status).toBe(400);
+      expect(errorCode(response.body)).toBe(ErrorCode.VALIDATION_ERROR);
+      expect(await inventoryModel.countDocuments({})).toBe(0);
+    });
+
+    it('replays a retried request, and keeps its key spent for anything else', async () => {
+      const tenant = await createTenant('openreplay');
+      const key = newKey('openkey');
+      const lines: OpeningLine[] = [
+        { variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 6 },
+        { variant: tenant.variantId, location: InventoryLocation.GODOWN, quantity: 9 },
+      ];
+
+      const first = await opening(tenant, lines, { idempotencyKey: key });
+      expect(first.status).toBe(200);
+      const keys = asMutation(successData(first.body)).movements.map(
+        (movement) => movement.idempotencyKey,
+      );
+      // The first line keeps the client's key; the rest are derived from it.
+      expect(keys[0]).toBe(key);
+      expect(keys[1]?.startsWith('opn_')).toBe(true);
+
+      const again = await opening(tenant, lines, { idempotencyKey: key });
+      expect(again.status).toBe(200);
+      const replay = asMutation(successData(again.body));
+      expect(replay.replayed).toBe(true);
+      expect(replay.movements.map((movement) => movement.idempotencyKey)).toEqual(keys);
+      expect(replay.inventory.map((position) => position.quantity)).toEqual([6, 9]);
+      expect(await movementModel.countDocuments({ type: MovementType.ADJUSTMENT })).toBe(2);
+
+      const changed = await opening(tenant, [{ ...lines[0]!, quantity: 7 }], {
+        idempotencyKey: key,
+      });
+      expect(changed.status).toBe(409);
+      expect(errorCode(changed.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+
+      const stockInUnderKey = await authed(
+        'post',
+        ROUTES.stockIn,
+        tenant.admin,
+        tenant.companyId,
+      ).send({
+        variant: tenant.variantId,
+        location: InventoryLocation.SHOP,
+        quantity: 1,
+        idempotencyKey: key,
+      });
+      expect(stockInUnderKey.status).toBe(409);
+      expect(errorCode(stockInUnderKey.body)).toBe(ErrorCode.IDEMPOTENCY_KEY_REUSED);
+    });
+
+    it('refuses a client key in the reserved opn_ namespace', async () => {
+      const tenant = await createTenant('openns');
+
+      const response = await opening(
+        tenant,
+        [{ variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 1 }],
+        { idempotencyKey: 'opn_0000000000000000000000000000000000000000_1' },
+      );
+      expect(response.status).toBe(400);
+    });
+
+    it('refuses an empty request and a zero quantity', async () => {
+      const tenant = await createTenant('openempty');
+
+      expect((await opening(tenant, [])).status).toBe(400);
+      const zero = await opening(tenant, [
+        { variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 0 },
+      ]);
+      expect(zero.status).toBe(400);
+      expect(await inventoryModel.countDocuments({})).toBe(0);
+    });
+
+    it('refuses STAFF, who may not set a count', async () => {
+      const tenant = await createTenant('openstaff');
+
+      const response = await opening(
+        tenant,
+        [{ variant: tenant.variantId, location: InventoryLocation.SHOP, quantity: 2 }],
+        {},
+        tenant.staff,
+      );
+      expect(response.status).toBe(403);
+      expect(errorCode(response.body)).toBe(ErrorCode.PERMISSION_DENIED);
+      expect(await inventoryModel.countDocuments({})).toBe(0);
+    });
+  });
 
   describe('adjustments', () => {
     it('sets the counted quantity and records the signed delta', async () => {

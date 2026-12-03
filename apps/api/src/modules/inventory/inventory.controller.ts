@@ -21,6 +21,7 @@ import {
   InventoryQueryDto,
   LowStockQueryDto,
   MovementQueryDto,
+  OpeningStockDto,
   ReorderSettingsDto,
   StockAdjustmentDto,
   StockInDto,
@@ -256,6 +257,22 @@ export class InventoryController {
     @Body() dto: StockAdjustmentDto,
   ): Promise<StockMutationResult> {
     return this.project(await this.writes.adjustStock(company, user, dto));
+  }
+
+  /**
+   * Counted stock for positions that have never existed, many in one go. The
+   * same permission as an adjustment, because that is what each line records:
+   * a person's count, with nobody's delivery behind it.
+   */
+  @RequirePermissions('inventory:adjust')
+  @Post('opening-stock')
+  @HttpCode(HttpStatus.OK)
+  async openingStock(
+    @CurrentCompany() company: CompanyContext,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: OpeningStockDto,
+  ): Promise<StockMutationResult> {
+    return this.project(await this.writes.recordOpeningStock(company, user, dto));
   }
 
   @RequirePermissions('inventory:transfer')

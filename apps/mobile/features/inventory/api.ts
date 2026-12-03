@@ -339,6 +339,57 @@ export async function stockTransferBatch(
   return stockMutationResultSchema.parse(payload);
 }
 
+/** One counted position of opening stock. */
+export interface OpeningStockLine {
+  variant: string;
+  location: InventoryLocation;
+  /** What is on the shelf. At least 1: an empty field is simply not sent. */
+  quantity: number;
+}
+
+/**
+ * Stock that was on the shelves before the app was, for positions that have
+ * never existed. Recorded as counts (adjustments), not purchases, so it needs
+ * no supplier. All lines land or none do.
+ */
+export interface OpeningStockInput {
+  lines: OpeningStockLine[];
+  /** Kept after "Opening stock: " on every line's movement. */
+  note?: string;
+  idempotencyKey: string;
+}
+
+export async function recordOpeningStock(input: OpeningStockInput): Promise<StockMutationResult> {
+  const payload: unknown = await apiPost(`${INVENTORY_BASE}/opening-stock`, input);
+  return stockMutationResultSchema.parse(payload);
+}
+
+/** The server's own page cap; a product's positions are collected in pages of it. */
+const PRODUCT_POSITIONS_PAGE_SIZE = 100;
+
+/**
+ * Every position of one product, across all pages.
+ *
+ * For the opening-stock screen, which must know which positions already exist:
+ * those take no opening stock. Followed to the last page, because a large
+ * article in two locations can outgrow one.
+ */
+export async function fetchProductPositions(
+  productId: string,
+  options?: RequestOptions,
+): Promise<Inventory[]> {
+  const positions: Inventory[] = [];
+  for (let page = 1; ; page += 1) {
+    const payload: unknown = await apiGet(
+      `${INVENTORY_BASE}${queryString({ product: productId, page, limit: PRODUCT_POSITIONS_PAGE_SIZE })}`,
+      options,
+    );
+    const result = paginated(inventorySchema).parse(payload);
+    positions.push(...result.items);
+    if (!result.meta.hasMore) return positions;
+  }
+}
+
 export async function fetchTransfer(id: string, options?: RequestOptions): Promise<StockTransfer> {
   const payload: unknown = await apiGet(`${INVENTORY_BASE}/transfers/${id}`, options);
   return stockTransferSchema.parse(payload);

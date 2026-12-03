@@ -13,7 +13,9 @@ export {
   fetchLowStock,
   fetchMovements,
   fetchPositionMovements,
+  fetchProductPositions,
   fetchVariantPositions,
+  recordOpeningStock,
   stockAdjust,
   stockIn,
   stockOut,
@@ -25,6 +27,8 @@ export type {
   InventoryPageQuery,
   LowStockQuery,
   MovementPageQuery,
+  OpeningStockInput,
+  OpeningStockLine,
   Page,
   ReorderSettingsInput,
   StockAdjustmentInput,
@@ -111,6 +115,9 @@ export type { InsufficientStockInfo } from './stock-errors';
 export { StockOperationForm } from './stock-operation-form';
 export type { StockOperationFormProps } from './stock-operation-form';
 
+export { OpeningStockForm } from './opening-stock-form';
+export type { OpeningStockFormProps } from './opening-stock-form';
+
 export {
   countActiveInventoryFilters,
   countActiveMovementFilters,
@@ -154,7 +161,9 @@ export {
   useInventoryList,
   useLowStockList,
   useMovementList,
+  useOpeningStock,
   usePositionMovements,
+  useProductPositions,
   useStockAdjust,
   useStockIn,
   useStockOut,

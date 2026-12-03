@@ -55,16 +55,17 @@ const IDEMPOTENCY_KEY_MESSAGE =
  *   sof_   sale fulfilments    (Phase 7)
  *   sor_   sale returns        (Phase 7)
  *   trf_   multi-line transfer legs
+ *   opn_   opening-stock lines after the first
  *
  * Expressed as a NEGATIVE lookahead so the validator passes everything except
  * the reserved shapes, and listed explicitly rather than as a general rule, so
  * adding a namespace is a visible edit here.
  */
-const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_|sof_|sor_|trf_)/i;
+const RESERVED_KEY_PREFIX_PATTERN = /^(?!rcpt_|sof_|sor_|trf_|opn_)/i;
 
 const RESERVED_KEY_MESSAGE =
-  'Idempotency keys beginning with "rcpt_", "sof_", "sor_" or "trf_" are reserved for ' +
-  'purchase receipts, sales and transfers. Use a different key.';
+  'Idempotency keys beginning with "rcpt_", "sof_", "sor_", "trf_" or "opn_" are reserved ' +
+  'for purchase receipts, sales, transfers and opening stock. Use a different key.';
 
 function trimmed({ value }: TransformFnParams): unknown {
   return typeof value === 'string' ? value.trim() : value;
@@ -324,6 +325,61 @@ export class StockTransferBatchDto {
 
   @OptionalReason()
   reason?: string;
+
+  @IdempotencyKeyField()
+  idempotencyKey: string;
+}
+
+/** The reason every opening-stock movement carries, with the note after it. */
+export const OPENING_STOCK_REASON = 'Opening stock';
+
+/** What is left of the movement's reason after `"Opening stock: "`. */
+export const OPENING_STOCK_NOTE_MAX_LENGTH =
+  MOVEMENT_REASON_MAX_LENGTH - `${OPENING_STOCK_REASON}: `.length;
+
+/** Two locations for every size and colour of a large article, with room to spare. */
+export const MAX_OPENING_STOCK_LINES = 200;
+
+export class OpeningStockLineDto {
+  /** Lower-cased, so one variant spelled in two cases is caught as a duplicate. */
+  @Transform(lowerCased)
+  @IsMongoId()
+  variant: string;
+
+  @IsEnum(InventoryLocation)
+  location: InventoryLocation;
+
+  /** What was counted on the shelf. A blank field in the app is simply not sent. */
+  @PositiveQuantity()
+  quantity: number;
+}
+
+/**
+ * Stock that was already on the shelves before the business started using the
+ * app: `POST /inventory/opening-stock`.
+ *
+ * Every line is a position that has never existed; a position with any history
+ * is refused, because "opening" stock on top of real movements would count the
+ * same pairs twice. Recorded as ADJUSTMENT movements (a count, not a purchase),
+ * so purchase reports do not take old stock for new buying. All lines land or
+ * none do, and each (variant, location) may appear once.
+ */
+export class OpeningStockDto {
+  @IsArray()
+  @ArrayMinSize(1, { message: 'Enter a quantity for at least one item.' })
+  @ArrayMaxSize(MAX_OPENING_STOCK_LINES, {
+    message: `Opening stock can hold at most ${String(MAX_OPENING_STOCK_LINES)} lines at a time.`,
+  })
+  @ValidateNested({ each: true })
+  @Type(() => OpeningStockLineDto)
+  lines: OpeningStockLineDto[];
+
+  /** Free text, kept after "Opening stock: " on every line's movement. */
+  @IsOptional()
+  @Transform(optionalText)
+  @IsString()
+  @MaxLength(OPENING_STOCK_NOTE_MAX_LENGTH)
+  note?: string;
 
   @IdempotencyKeyField()
   idempotencyKey: string;

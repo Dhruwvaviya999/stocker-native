@@ -16,14 +16,16 @@ import {
 import { SequenceService } from '@/modules/sequences/sequence.service';
 import type { AuthUser } from '@/modules/users/dto/auth-user.dto';
 
-import type {
-  ReorderSettingsDto,
-  StockAdjustmentDto,
-  StockInDto,
-  StockOutDto,
-  StockReturnDto,
-  StockTransferBatchDto,
-  StockTransferDto,
+import {
+  OPENING_STOCK_REASON,
+  type OpeningStockDto,
+  type ReorderSettingsDto,
+  type StockAdjustmentDto,
+  type StockInDto,
+  type StockOutDto,
+  type StockReturnDto,
+  type StockTransferBatchDto,
+  type StockTransferDto,
 } from './dto/inventory-request.dto';
 import { InventoryLocation, INVENTORY_LOCATION_LABEL } from './enums/inventory-location.enum';
 import {
@@ -72,6 +74,31 @@ const KEY_REUSED_MESSAGE =
 const CAPACITY_MESSAGE = `A single stock position cannot exceed ${String(MAX_INVENTORY_QUANTITY)} units.`;
 const STALE_COUNT_MESSAGE =
   'The stock changed while you were counting. Reload and count again.';
+const DUPLICATE_OPENING_LINE_MESSAGE =
+  'Each item can appear only once per location in opening stock.';
+const OPENING_STOCK_EXISTS_MESSAGE =
+  'This item already has stock at this location. Use an adjustment to correct it.';
+
+/**
+ * Prefix of the keys an opening-stock request derives for its lines after the
+ * first. Reserved in the request DTOs, so no client key can collide with one.
+ */
+const OPENING_STOCK_LINE_KEY_PREFIX = 'opn_';
+
+/**
+ * The ledger key for one line of an opening-stock request.
+ *
+ * Every line is an ADJUSTMENT, and `(company, idempotencyKey, type)` is unique,
+ * so each needs its own key. The FIRST line keeps the client's key itself: that
+ * is what lets `findReplay` see the key as spent if a client later reuses it
+ * for a stock-in or an adjustment. The others are derived from it, so a retry
+ * recomputes exactly the same keys.
+ */
+export function openingStockLineKey(requestKey: string, lineIndex: number): string {
+  if (lineIndex === 0) return requestKey;
+  const digest = createHash('sha256').update(requestKey).digest('hex').slice(0, 40);
+  return `${OPENING_STOCK_LINE_KEY_PREFIX}${digest}_${String(lineIndex)}`;
+}
 
 /**
  * What a completed (or replayed) stock operation produced.
@@ -799,6 +826,166 @@ export class InventoryWriteService {
 
       return { inventory: position === null ? [] : [position], movements: [movement] };
     });
+  }
+
+  /**
+   * Stock that was on the shelves before the app was: `POST /inventory/opening-stock`.
+   *
+   * ONLY FOR POSITIONS THAT HAVE NEVER EXISTED. A position is created by its
+   * first movement, so one that exists has history, and putting "opening" stock
+   * on top of it would count the same pairs twice. Such a line refuses the whole
+   * request, naming the line; a correction to a known position is an adjustment.
+   *
+   * Each line is an ADJUSTMENT from 0 to the count, with the reason "Opening
+   * stock" (and the note after it): a count, not a purchase, so purchase reports
+   * never mistake old stock for new buying, and the ledger still explains every
+   * position from its own movements. All lines land in one transaction or none
+   * do; a half-entered stocktake is worse than a refused one.
+   */
+  async recordOpeningStock(
+    context: CompanyContext,
+    actor: AuthUser,
+    dto: OpeningStockDto,
+  ): Promise<StockOperationOutcome> {
+    const seen = new Set<string>();
+    for (const [index, line] of dto.lines.entries()) {
+      const slot = `${line.variant}@${line.location}`;
+      if (seen.has(slot)) {
+        throw new AppException(
+          ErrorCode.VALIDATION_ERROR,
+          DUPLICATE_OPENING_LINE_MESSAGE,
+          HttpStatus.BAD_REQUEST,
+          [
+            {
+              field: 'lines',
+              constraints: [
+                `line ${String(index)}`,
+                `variant ${line.variant}`,
+                `location ${line.location}`,
+              ],
+            },
+          ],
+        );
+      }
+      seen.add(slot);
+    }
+
+    this.transactions.assertAvailable();
+
+    const digest = fingerprint({
+      operation: 'opening-stock',
+      // The lines in the order sent, as for a batch transfer.
+      variant: dto.lines
+        .map((line) => `${line.variant}@${line.location}:${String(line.quantity)}`)
+        .join(','),
+    });
+
+    const replay = await this.findOpeningStockReplay(context, dto, digest);
+    if (replay !== null) {
+      return replay;
+    }
+    await this.assertKeyNotSpentOnTransfer(context, dto.idempotencyKey);
+
+    // In order, so the first bad line is the one reported.
+    const variants: ProductVariantDocument[] = [];
+    for (const line of dto.lines) {
+      variants.push(await this.resolveVariant(context, line.variant));
+    }
+
+    const company = new Types.ObjectId(context.id);
+    const performedBy = new Types.ObjectId(actor.id);
+    const reason =
+      dto.note === undefined ? OPENING_STOCK_REASON : `${OPENING_STOCK_REASON}: ${dto.note}`;
+    const totalQuantity = dto.lines.reduce((sum, line) => sum + line.quantity, 0);
+
+    try {
+      const result = await this.transactions.run(async (session) => {
+        const inventory: InventoryDocument[] = [];
+        const movements: InventoryMovementDocument[] = [];
+
+        for (const [index, line] of dto.lines.entries()) {
+          const variant = variants[index]!;
+          const filter = { company, variant: variant._id, location: line.location };
+
+          // Inside the transaction, so a stock-in landing a moment ago is seen.
+          const existing = await this.inventoryModel.findOne(filter).session(session).exec();
+          if (existing !== null) {
+            throw new AppException(
+              ErrorCode.INVENTORY_CONFLICT,
+              OPENING_STOCK_EXISTS_MESSAGE,
+              HttpStatus.CONFLICT,
+              [
+                {
+                  field: 'lines',
+                  constraints: [
+                    `line ${String(index)}`,
+                    `variant ${variant._id.toString()}`,
+                    `location ${line.location}`,
+                    `current ${String(existing.quantity)}`,
+                  ],
+                },
+              ],
+            );
+          }
+
+          await this.inventoryModel
+            .updateOne(filter, setQuantityPipeline(line.quantity), {
+              upsert: true,
+              session,
+              updatePipeline: true,
+            })
+            .exec();
+
+          movements.push(
+            await this.insertMovement(session, {
+              company,
+              variant: variant._id,
+              type: MovementType.ADJUSTMENT,
+              quantity: line.quantity,
+              location: line.location,
+              inventoryBefore: 0,
+              inventoryAfter: line.quantity,
+              idempotencyKey: openingStockLineKey(dto.idempotencyKey, index),
+              requestFingerprint: digest,
+              reason,
+              performedBy,
+            }),
+          );
+
+          const position = await this.readPosition(session, company, variant._id, line.location);
+          if (position !== null) {
+            inventory.push(position);
+            this.registerStockAlert(session, context, position);
+          }
+        }
+
+        // ONE record: entering a stocktake was one decision by one person.
+        this.registerOperationAudit(session, context, actor, {
+          action: AuditAction.INVENTORY_ADJUSTMENT,
+          inventoryId: (inventory[0]?._id ?? '').toString(),
+          summary:
+            `Opening stock: ${String(totalQuantity)} units across ` +
+            `${String(dto.lines.length)} positions`,
+          metadata: {
+            openingStock: true,
+            totalQuantity,
+            lineCount: dto.lines.length,
+            reason,
+          },
+        });
+
+        return { inventory, movements };
+      });
+      return { ...result, replayed: false };
+    } catch (error: unknown) {
+      if (!isDuplicateKeyError(error)) {
+        throw error;
+      }
+      // An identical request committed while this one was in flight: replay it.
+      const raced = await this.findOpeningStockReplay(context, dto, digest);
+      if (raced === null) throw error;
+      return raced;
+    }
   }
 
   /**
@@ -1714,6 +1901,69 @@ export class InventoryWriteService {
       .exec();
 
     return { inventory, movements: existing, replayed: true };
+  }
+
+  /**
+   * A previous opening-stock request under this key, or `null`.
+   *
+   * The first line's movement carries the client's key, so that is where the
+   * key is looked up; a mismatching fingerprint there (another opening stock,
+   * or a stock-in that spent the key) is the reuse conflict. The other lines
+   * are found by the keys `openingStockLineKey` derives, and returned in line
+   * order, with the CURRENT positions, as every replay is.
+   */
+  private async findOpeningStockReplay(
+    context: CompanyContext,
+    dto: OpeningStockDto,
+    digest: string,
+  ): Promise<StockOperationOutcome | null> {
+    const company = new Types.ObjectId(context.id);
+    const spent = await this.movementModel
+      .find({ company, idempotencyKey: dto.idempotencyKey })
+      .exec();
+
+    if (spent.length === 0) {
+      return null;
+    }
+    if (spent.some((movement) => movement.requestFingerprint !== digest)) {
+      throw new AppException(
+        ErrorCode.IDEMPOTENCY_KEY_REUSED,
+        KEY_REUSED_MESSAGE,
+        HttpStatus.CONFLICT,
+      );
+    }
+
+    const keys = dto.lines.map((_, index) => openingStockLineKey(dto.idempotencyKey, index));
+    const found = await this.movementModel
+      .find({ company, idempotencyKey: { $in: keys }, type: MovementType.ADJUSTMENT })
+      .exec();
+    const byKey = new Map(found.map((movement) => [movement.idempotencyKey, movement]));
+    const movements = keys.flatMap((key) => {
+      const movement = byKey.get(key);
+      return movement === undefined ? [] : [movement];
+    });
+
+    const positions = await this.inventoryModel
+      .find({
+        company,
+        $or: dto.lines.map((line) => ({
+          variant: new Types.ObjectId(line.variant),
+          location: line.location,
+        })),
+      })
+      .exec();
+    const bySlot = new Map(
+      positions.map((position) => [
+        `${position.variant.toString()}@${position.location}`,
+        position,
+      ]),
+    );
+    const inventory = dto.lines.flatMap((line) => {
+      const position = bySlot.get(`${line.variant}@${line.location}`);
+      return position === undefined ? [] : [position];
+    });
+
+    return { inventory, movements, replayed: true };
   }
 
   /**

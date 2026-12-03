@@ -46,7 +46,9 @@ import {
   fetchLowStock,
   fetchTransfer,
   fetchTransfers,
+  fetchProductPositions,
   fetchVariantPositions,
+  recordOpeningStock,
   stockAdjust,
   stockIn,
   stockTransfer,
@@ -597,5 +599,54 @@ describe('multi-item transfers', () => {
     mockGet.mockResolvedValueOnce(serverTransfer({ lines: [] }));
 
     await expect(fetchTransfer('x')).rejects.toThrow();
+  });
+});
+
+describe('opening stock', () => {
+  it('POST /inventory/opening-stock sends the lines as given and parses one position per line', async () => {
+    mockPost.mockResolvedValueOnce({
+      inventory: [
+        serverPosition('NORMAL'),
+        serverPosition('NORMAL', { id: '68af1a2b3c4d5e6f70819201', location: 'GODOWN' }),
+      ],
+      movements: [serverMovement(), serverMovement()],
+      replayed: false,
+    });
+
+    const input = {
+      lines: [
+        { variant: '68af1a2b3c4d5e6f70819101', location: 'SHOP' as const, quantity: 4 },
+        { variant: '68af1a2b3c4d5e6f70819101', location: 'GODOWN' as const, quantity: 12 },
+      ],
+      note: 'Counted 3 Dec',
+      idempotencyKey: 'wire-contract-opening-0001',
+    };
+    const result = await recordOpeningStock(input);
+
+    expect(mockPost).toHaveBeenCalledWith('/api/v1/inventory/opening-stock', input);
+    expect(result.inventory.map((position) => position.location)).toEqual(['SHOP', 'GODOWN']);
+    expect(result.replayed).toBe(false);
+  });
+
+  it('GET /inventory?product= collects every page of one product', async () => {
+    mockGet
+      .mockResolvedValueOnce({
+        items: [serverPosition('NORMAL')],
+        meta: { page: 1, limit: 100, total: 2, totalPages: 2, hasMore: true },
+      })
+      .mockResolvedValueOnce({
+        items: [serverPosition('NORMAL', { id: '68af1a2b3c4d5e6f70819201', location: 'GODOWN' })],
+        meta: { page: 2, limit: 100, total: 2, totalPages: 2, hasMore: false },
+      });
+
+    const positions = await fetchProductPositions('68af1a2b3c4d5e6f70819100');
+
+    expect(positions.map((position) => position.location)).toEqual(['SHOP', 'GODOWN']);
+    expect(mockGet.mock.calls[0]?.[0]).toBe(
+      '/api/v1/inventory?product=68af1a2b3c4d5e6f70819100&page=1&limit=100',
+    );
+    expect(mockGet.mock.calls[1]?.[0]).toBe(
+      '/api/v1/inventory?product=68af1a2b3c4d5e6f70819100&page=2&limit=100',
+    );
   });
 });

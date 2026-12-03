@@ -320,6 +320,7 @@ GET  /inventory/:id                              inventory:read
 POST /inventory/stock-in       inventory:stock_in
 POST /inventory/stock-out      inventory:stock_out
 POST /inventory/adjustments    inventory:adjust
+POST /inventory/opening-stock  inventory:adjust
 POST /inventory/transfers      inventory:transfer
 POST /inventory/transfers/batch  inventory:transfer
 POST /inventory/returns        inventory:return
@@ -588,6 +589,27 @@ the source of truth for quantities; the record is what a person quotes.
   per transfer (`INVENTORY_TRANSFER`), however many lines.
 - The recent-activity feed still shows transfers (its manual-movement filter accepts
   `referenceType` absent or `TRANSFER`).
+
+### Opening stock
+
+Stock that was on the shelves before the company started using the app, entered
+once per position without a supplier.
+
+- `POST /inventory/opening-stock`:
+  `{ lines: [{ variant, location, quantity }], note?, idempotencyKey }`, 1 to 200 lines,
+  each `(variant, location)` once (`400 VALIDATION_ERROR` otherwise), quantity at least 1.
+- **Only positions that have never existed.** A position with any history is refused
+  with `409 INVENTORY_CONFLICT`, constraints `line <index>`, `variant <id>`,
+  `location <L>`, `current <n>`. Correcting a known position is an adjustment.
+- Each line is an `ADJUSTMENT` from 0 to the count, reason `Opening stock` (or
+  `Opening stock: <note>`). A count, not a purchase: purchase reports read receipts and
+  never see it, and every position still reconciles with its own movements.
+- **All lines land or none do**, in one transaction. The first line's movement carries
+  the client's key; the others carry `opn_<hash>_<line>` (a reserved prefix), so a retry
+  replays and the key stays spent for every other operation.
+- Same permission as an adjustment (`inventory:adjust`: MANAGER and ADMIN). Audited once
+  (`INVENTORY_ADJUSTMENT`, `metadata.openingStock: true`). Answers the usual mutation
+  result, one position and one movement per line, in line order.
 
 ### Refusals
 

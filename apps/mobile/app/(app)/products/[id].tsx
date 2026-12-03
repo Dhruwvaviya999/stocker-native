@@ -28,6 +28,8 @@ const PLACEHOLDER_ICON_SIZE = 32;
 
 const UPDATE_PRODUCT = 'product:update';
 const DELETE_PRODUCT = 'product:delete';
+/** Opening stock records counts, so it takes the adjustment permission. */
+const ADJUST_STOCK = 'inventory:adjust';
 
 interface DetailRowProps {
   label: string;
@@ -117,6 +119,7 @@ export default function ProductDetailScreen() {
 
   const canEdit = useHasPermission(UPDATE_PRODUCT);
   const canDelete = useHasPermission(DELETE_PRODUCT);
+  const canAdjustStock = useHasPermission(ADJUST_STOCK);
 
   const product = useProduct(id);
   const setStatus = useSetProductStatus();
@@ -299,6 +302,23 @@ export default function ProductDetailScreen() {
                   fullWidth
                   leftIcon="add"
                   onPress={() => openVariant(null)}
+                />
+              ) : null}
+              {/*
+                Stock that was on the shelves before the app was. Not a stock
+                figure: the count is entered on its own screen, which shows
+                what each position already holds.
+              */}
+              {canAdjustStock && item.isActive && activeVariants > 0 ? (
+                <Button
+                  label="Opening stock"
+                  variant="secondary"
+                  fullWidth
+                  leftIcon="file-tray-full-outline"
+                  onPress={() =>
+                    router.push({ pathname: '/inventory/opening-stock', params: { productId: item.id } })
+                  }
+                  accessibilityHint="Enter the stock already at Shop and Godown, without a supplier"
                 />
               ) : null}
             </>

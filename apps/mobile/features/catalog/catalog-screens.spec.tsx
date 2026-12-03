@@ -419,6 +419,37 @@ describe('ProductDetailScreen', () => {
     expect(screen.queryByRole('button', { name: 'Deactivate product' })).toBeNull();
   });
 
+  it('offers opening stock to someone who may set a count, and opens it for this product', async () => {
+    signedIn([...FULL, 'inventory:adjust']);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Opening stock' }));
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/inventory/opening-stock',
+      params: { productId: 'prod-1' },
+    });
+  });
+
+  it('hides opening stock from someone who may not set a count', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+    expect(screen.queryByRole('button', { name: 'Opening stock' })).toBeNull();
+  });
+
+  it('hides opening stock for an inactive product, even from someone who may set a count', async () => {
+    signedIn([...FULL, 'inventory:adjust']);
+    api.fetchProduct.mockResolvedValue(detail({ isActive: false }));
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+    expect(screen.queryByRole('button', { name: 'Opening stock' })).toBeNull();
+  });
+
   it('asks before deactivating, naming what else it hides', async () => {
     // Deactivating a product hides every one of its variants at once, which is
     // the part that surprises people — so the dialog says so.

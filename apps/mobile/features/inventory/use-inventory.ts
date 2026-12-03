@@ -33,9 +33,11 @@ import {
   fetchLowStock,
   fetchMovements,
   fetchPositionMovements,
+  fetchProductPositions,
   fetchTransfer,
   fetchTransfers,
   fetchVariantPositions,
+  recordOpeningStock,
   stockAdjust,
   stockIn,
   stockOut,
@@ -44,6 +46,7 @@ import {
   stockTransferBatch,
   updateReorderSettings,
   type LowStockQuery,
+  type OpeningStockInput,
   type Page,
   type ReorderSettingsInput,
   type StockAdjustmentInput,
@@ -326,6 +329,27 @@ export function useVariantPositions(
 }
 
 /**
+ * Every position one product has, at any location.
+ *
+ * KEYED UNDER `inventoryKeys.lists`, so every stock operation's invalidation
+ * refreshes it: the opening-stock screen must stop offering a position the
+ * moment one is created, by this screen or by anybody else.
+ */
+export function useProductPositions(
+  productId: string | undefined,
+): UseQueryResult<Inventory[], Error> {
+  const companyId = useActiveCompanyId();
+
+  return useQuery({
+    queryKey: inventoryKeys.list(companyId ?? 'none', { productPositions: productId ?? 'none' }),
+    queryFn: ({ signal }) => fetchProductPositions(productId ?? '', { signal }),
+    enabled: companyId !== null && productId !== undefined && productId !== '',
+    staleTime: 0,
+    refetchOnMount: 'always',
+  });
+}
+
+/**
  * One position's own history, paginated (Phase 13).
  *
  * A SEPARATE HOOK from `useMovementList` rather than a parameter on it, because
@@ -524,6 +548,39 @@ export function useStockAdjust(): InventoryMutationResult<StockAdjustmentInput> 
 
 export function useStockTransfer(): InventoryMutationResult<StockTransferInput> {
   return useStockMutation(stockTransfer);
+}
+
+/**
+ * Opening stock for one product, many positions at once. Invalidates what any
+ * stock operation does; every line's variant is in the result's movements.
+ */
+export function useOpeningStock(): InventoryMutationResult<OpeningStockInput> {
+  const client = useQueryClient();
+  const companyId = useActiveCompanyId() ?? 'none';
+
+  return withErrorMessage(
+    useMutation<StockMutationResult, Error, OpeningStockInput>({
+      mutationFn: recordOpeningStock,
+      onSuccess: (result, variables) => {
+        // Started, not awaited, as for a batch transfer.
+        void invalidateAfterMutation(client, companyId, result, variables.lines[0]?.variant ?? '');
+      },
+      /*
+       * A position refused as already stocked, or a key already spent, means
+       * this device's picture of the product is behind: somebody stocked a
+       * position, or an earlier attempt from this screen landed. Refreshing the
+       * positions turns those lines read-only, with the figure they now hold.
+       */
+      onError: (error) => {
+        const code = normalizeError(error).code;
+        if (code !== 'INVENTORY_CONFLICT' && code !== 'IDEMPOTENCY_KEY_REUSED') return;
+        void client.invalidateQueries({ queryKey: inventoryKeys.lists(companyId) });
+        void client.invalidateQueries({ queryKey: inventoryKeys.movements(companyId) });
+      },
+      // No automatic retry, for the reason given on `useStockMutation`.
+      retry: false,
+    }),
+  );
 }
 
 /**
