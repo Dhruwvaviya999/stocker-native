@@ -1,4 +1,4 @@
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { SheetTextInput } from '@/components/overlay';
@@ -74,7 +74,8 @@ export function SearchInput({
         onChangeText={onChangeText}
         placeholder={placeholder}
         placeholderTextColor={colors.muted}
-        selectionColor={colors.primary}
+        selectionColor={Platform.OS === 'android' ? `${colors.primary}40` : colors.primary}
+        cursorColor={colors.primary}
         returnKeyType="search"
         // We render our own clear button so the affordance is identical on both platforms.
         clearButtonMode="never"

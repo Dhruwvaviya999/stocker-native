@@ -756,7 +756,7 @@ export default function DesignSystemScreen() {
             deliberate rather than per-screen: neutral while a document is only a
             draft, info once it is a live commitment, warning while it needs
             somebody's attention, success when it is complete, destructive when
-            it was undone. Never primary: the brand violet is for actions and
+            it was undone. Never primary: the brand ink is for actions and
             selection, and a status is neither.
 
             A status that means the same thing in two domains has to LOOK the

@@ -9,10 +9,10 @@
  * Concretely, and this was a real defect before it was a comment:
  *
  *   --color-scrim              light: 20 19 21   dark: 0 0 0
- *   --color-primary-foreground light: 255 255 255  dark: 59 9 139
+ *   --color-primary-foreground light: 255 255 255  dark: 27 27 27
  *
  * `tone="inverse"` resolves to `primary-foreground`. Over `bg-scrim` it is
- * white-on-near-black in the light theme and DARK VIOLET ON BLACK (1.6:1) in the dark
+ * white-on-near-black in the light theme and NEAR-BLACK ON BLACK (1.2:1) in the dark
  * one — a scanner whose status line, title and manual-entry button were simply
  * not there for anybody using dark mode.
  *

@@ -38,7 +38,7 @@ interface TabIconProps {
  * The icon, sitting in a tinted pill when its tab is the current one.
  *
  * The pill is an extra, subtle shape cue. The current tab is already marked by
- * its glyph switching from outline to filled and by the violet tint; the pill
+ * its glyph switching from outline to filled and by the darker ink; the pill
  * adds to those rather than replacing them. Its fill is faint against the bar
  * (about 1.29:1 in light mode, 1.76:1 in dark), so it must never become the
  * only cue.

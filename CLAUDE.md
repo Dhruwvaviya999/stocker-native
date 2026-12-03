@@ -62,7 +62,7 @@ dashboard will call this API, so the domain rules below are binding for both app
 
 ## UI
 
-- Mobile-first. Material 3 colour and shape, violet brand accent. Light and dark mode both supported.
+- Mobile-first. Material 3 colour and shape, monochrome brand: `primary` is neutral ink. Light and dark mode both supported.
 - Shape follows the M3 scale in `docs/design-system.md`: buttons are pills, chips 8px, cards 12px.
 - Taps use `Pressable` from `@/components/ui` (M3 ripple; lint-enforced). Filters are `Chip`,
   one-of-N switches are `SegmentedButtons`, a list screen's create action is a `Fab`.
@@ -71,7 +71,7 @@ dashboard will call this API, so the domain rules below are binding for both app
 - Helper copy is minimal: no sentence under a heading, no EmptyState description, and a field
   hint only when it tells the user a unit, a format or a consequence they cannot infer.
 - Colours only via the semantic tokens in `apps/mobile/global.css` (NativeWind classes).
-- `primary` (violet) is for actions and selection, never a status or a data colour. Neutral live
+- `primary` (neutral ink) is for actions and selection, never a status or a data colour. Neutral live
   states (pending order, confirmed sale, a location) use `info`, and so do transfers and a
   chart's main series.
 

@@ -32,9 +32,9 @@ tint on iOS and web, and the label under the Android ripple on the destructive
 button, the solid primary button and the tonal primary fill. It currently
 passes 62/62; run it after any palette change.
 
-### Violet is the brand, never a status
+### Ink is the brand, never a status
 
-`primary` is the brand violet (`#6B47BB` light, `#D0BCFF` dark): the action a
+`primary` is neutral ink (`#1B1B1B` light, `#E2E2E2` dark): the action a
 screen exists for, the active tab, links, selection. It is **never** used to
 colour a state, and never as a data colour. A live, neutral state — an order
 placed, a sale confirmed, a location — uses `info` (azure). So do transfers
@@ -43,8 +43,8 @@ chart's main series is `info`, and a comparison series beside it is neutral
 (`border-strong`). A transfer's number is `info` only on the stock form's
 Recorded screen; the transfer list and the transfer's own header show it in
 default ink. The status hues are taken: green adds, red removes or warns
-of danger, blue moves, amber needs attention. Violet is the one hue left that
-none of them use, so the brand is never mistaken for a state.
+of danger, blue moves, amber needs attention. The brand carries no hue at all, so any colour on
+screen is a state and never an action.
 
 ### Material 3 colour
 
@@ -53,15 +53,15 @@ Every value is a Material 3 tone from an HCT tonal palette
 even across hues. Accents are tone 40 in light and tone 80 in dark, with ink
 at 100 / 20. `-pressed` is the M3 pressed state layer (10% of the ink over
 the fill). `primary-subtle-foreground` is M3's on-primary-container: the
-primary palette at tone 10 in light and 90 in dark. Neutrals carry a faint
-violet tint (hue 300, chroma 3). The `-subtle` fills are softer than M3
-containers (chroma 22, primary 32) so a list full of status badges stays calm.
+primary palette at tone 10 in light and 90 in dark. Neutrals are pure grey
+(chroma 0), and so is `primary`: tone 10 / 90, its tonal fill tone 85 / 30. The `-subtle` fills are softer than M3
+containers (chroma 22) so a list full of status badges stays calm.
 The full recipe is in the comment above `--color-primary` in `global.css`.
 
 ### Dark mode is designed, not inverted
 
 Both palettes are authored. Dark accents are lighter, less saturated tones
-(`primary` `#6B47BB` → `#D0BCFF`, `info` `#00639A` → `#96CCFF`), because a
+(`primary` `#1B1B1B` → `#E2E2E2`, `info` `#00639A` → `#96CCFF`), because a
 saturated colour that reads as confident on white reads as a hole on
 near-black. Solid fills take dark ink in dark mode.
 

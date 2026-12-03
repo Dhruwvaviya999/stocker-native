@@ -1,7 +1,7 @@
 /**
  * How a purchase order's status is coloured.
  *
- * `primary` is the violet action colour, kept for actions and selection, so no
+ * `primary` is the neutral ink action colour, kept for actions and selection, so no
  * status may wear it: a placed order would read as something to tap. A neutral,
  * live state is `info`.
  */

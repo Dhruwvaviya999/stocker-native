@@ -1,6 +1,6 @@
 import type { ComponentRef, Ref } from 'react';
 import { useState } from 'react';
-import { TextInput as RNTextInput, type TextInputProps as RNTextInputProps } from 'react-native';
+import { Platform, TextInput as RNTextInput, type TextInputProps as RNTextInputProps } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 
 import { Field } from '@/components/form/field';
@@ -165,7 +165,11 @@ export function TextInput({
           // While the label rests inside the field it IS the prompt; the
           // placeholder appears only once the field is focused.
           placeholderTextColor={!hasLabel || focused ? colors.subtle : 'transparent'}
-          selectionColor={colors.primary}
+          // Android paints the selection highlight opaque: at full ink it would
+          // hide the text, so it gets a 25% tint. iOS tints its own selection
+          // and uses the colour for the caret, so it takes the ink as is.
+          selectionColor={Platform.OS === 'android' ? `${colors.primary}40` : colors.primary}
+          cursorColor={colors.primary}
           autoCorrect={secure ? false : undefined}
           {...rest}
           multiline={multiline}

@@ -118,8 +118,8 @@ export default function ScanScreen() {
       <View className="min-h-touch-min flex-row items-center justify-between px-gutter py-2">
         {/*
           React Native's own Text in the overlay ink, not `tone="inverse"`: that
-          tone is `primary-foreground`, a dark violet in the dark theme, about
-          1.6:1 on the black scrim. See `overlay-ink.ts`.
+          tone is `primary-foreground`, near-black in the dark theme, about
+          1.2:1 on the black scrim. See `overlay-ink.ts`.
         */}
         <RNText
           numberOfLines={1}

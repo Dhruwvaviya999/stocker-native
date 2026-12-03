@@ -21,7 +21,8 @@
     "android": {
       "package": "com.stocker.app",
       "adaptiveIcon": {
-        "backgroundColor": "#FAF5F8",
+        "backgroundColor": "#1B1B1B",
+        "backgroundImage": "./assets/images/android-icon-background.png",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -43,7 +44,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#FAF5F8",
+          "backgroundColor": "#F6F6F6",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 76
         }

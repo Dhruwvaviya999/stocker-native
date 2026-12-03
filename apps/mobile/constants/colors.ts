@@ -45,29 +45,29 @@ export type ColorToken =
 export type ColorPalette = Record<ColorToken, string>;
 
 export const lightColors: ColorPalette = {
-  background: '#FAF5F8',
+  background: '#F6F6F6',
   surface: '#FFFFFF',
-  surfaceSecondary: '#F1ECF0',
+  surfaceSecondary: '#EEEEEE',
 
-  foreground: '#1C1B1E',
-  muted: '#48464C',
-  subtle: '#656269',
+  foreground: '#1B1B1B',
+  muted: '#474747',
+  subtle: '#636363',
 
-  border: '#E6E0E9',
-  borderStrong: '#79767D',
+  border: '#E2E2E2',
+  borderStrong: '#777777',
 
   // Overlay scrim — dark in both themes, always used with an opacity modifier.
-  scrim: '#141315',
+  scrim: '#131313',
 
   // Inverse surface — the snackbar: dark here, light in the dark theme.
-  inverseSurface: '#322F35',
-  inverseForeground: '#F5EFF7',
+  inverseSurface: '#303030',
+  inverseForeground: '#F1F1F1',
 
-  primary: '#6B47BB',
+  primary: '#1B1B1B',
   primaryForeground: '#FFFFFF',
-  primarySubtle: '#E9DDFF',
-  primarySubtleForeground: '#23005B',
-  primaryPressed: '#7A59C2',
+  primarySubtle: '#D4D4D4',
+  primarySubtleForeground: '#1B1B1B',
+  primaryPressed: '#323232',
 
   info: '#00639A',
   infoForeground: '#FFFFFF',
@@ -88,27 +88,27 @@ export const lightColors: ColorPalette = {
 };
 
 export const darkColors: ColorPalette = {
-  background: '#141315',
-  surface: '#201F22',
-  surfaceSecondary: '#2B292C',
+  background: '#131313',
+  surface: '#1F1F1F',
+  surfaceSecondary: '#2A2A2A',
 
-  foreground: '#E6E1E4',
-  muted: '#CAC5CC',
-  subtle: '#AEA9B1',
+  foreground: '#E2E2E2',
+  muted: '#C6C6C6',
+  subtle: '#ABABAB',
 
-  border: '#48464C',
-  borderStrong: '#938F96',
+  border: '#474747',
+  borderStrong: '#919191',
 
   scrim: '#000000',
 
-  inverseSurface: '#E6E1E4',
-  inverseForeground: '#322F35',
+  inverseSurface: '#E2E2E2',
+  inverseForeground: '#303030',
 
-  primary: '#D0BCFF',
-  primaryForeground: '#3B098B',
-  primarySubtle: '#4D3F6F',
-  primarySubtleForeground: '#E9DDFF',
-  primaryPressed: '#C1AAF3',
+  primary: '#E2E2E2',
+  primaryForeground: '#1B1B1B',
+  primarySubtle: '#474747',
+  primarySubtleForeground: '#E2E2E2',
+  primaryPressed: '#CECECE',
 
   info: '#96CCFF',
   infoForeground: '#003353',
