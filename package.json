@@ -1,6 +1,6 @@
 {
   "name": "stocker",
-  "version": "0.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Stocker — inventory management platform (Expo mobile app + NestJS API).",
   "packageManager": "pnpm@11.21.0",
