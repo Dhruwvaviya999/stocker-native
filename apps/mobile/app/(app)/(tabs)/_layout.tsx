@@ -13,8 +13,8 @@ import { useActiveCompanyId } from '@/store/company-store';
 
 /*
  * Material 3 navigation bar: 80dp tall, 24dp icons, and a 64 x 32 active
- * indicator pill. Six destinations on a 360dp phone leave each one 60dp, so
- * the pill narrows to fit its slot there and is the full 64 wherever it fits.
+ * indicator pill. Five destinations on a 360dp phone leave each one 72dp, so
+ * the pill is the full 64 there and narrows only on a narrower screen.
  */
 const TAB_ICON_SIZE = 24;
 const BAR_HEIGHT = 80;
@@ -22,8 +22,11 @@ const BAR_PADDING_TOP = 12;
 const BAR_PADDING_BOTTOM = 12;
 const PILL_HEIGHT = 32;
 const PILL_MAX_WIDTH = 64;
-/** Destinations on the bar (the component gallery has no tab). */
-const VISIBLE_TABS = 6;
+/**
+ * Destinations on the bar. Settings is not one: it opens from the gear beside
+ * the bell on Overview, so the five things the app is for keep the room.
+ */
+const VISIBLE_TABS = 5;
 /** Air between neighbouring pills on the narrowest phones. */
 const PILL_GAP = 4;
 
@@ -171,20 +174,6 @@ export default function TabsLayout() {
         options={{
           title: 'Sales',
           tabBarIcon: icon('cart', 'cart-outline'),
-        }}
-      />
-      {/*
-        Off the bar, not gone. Seven tabs on a phone gives each one about fifty
-        density-independent pixels, which is under the minimum touch target — and
-        of the seven, the component gallery is the one nobody selling shoes needs
-        in their thumb's reach. It keeps its route and is reachable from Settings.
-      */}
-      <Tabs.Screen name="design-system" options={{ href: null, title: 'Components' }} />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: 'Settings',
-          tabBarIcon: icon('settings', 'settings-outline'),
         }}
       />
     </Tabs>

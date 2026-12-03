@@ -487,6 +487,16 @@ describe('DashboardScreen', () => {
     expect(range.to.getTime() - range.from.getTime()).toBe(86_400_000);
   });
 
+  it('opens Settings from the gear beside the bell', async () => {
+    // Settings left the tab bar; this gear is now the only way in.
+    signedIn(MANAGER);
+    await renderWithProviders(<DashboardScreen />);
+
+    await fireEvent.press(await screen.findByLabelText('Settings'));
+
+    expect(mockPush).toHaveBeenCalledWith('/settings');
+  });
+
   it('opens the related record from an activity row', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<DashboardScreen />);

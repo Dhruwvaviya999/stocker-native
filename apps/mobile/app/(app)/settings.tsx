@@ -270,7 +270,7 @@ export default function SettingsScreen() {
 
   return (
     <Screen scroll padded>
-      <Header large title="Settings" />
+      <Header title="Settings" onBack={() => router.back()} />
 
       <View className="gap-6 pb-6">
         {user?.globalRole === 'SUPER_ADMIN' ? (
@@ -405,8 +405,8 @@ export default function SettingsScreen() {
           </Section>
         ) : null}
 
-        {/* The component gallery lost its tab when Sales gained one — seven tabs
-            put every target under the minimum touch size. It keeps its route. */}
+        {/* The component gallery has no tab: nobody selling shoes needs it in
+            reach of their thumb. It opens from here. */}
         <Section title="Developer">
           <Card variant="outlined" padding="none" className="overflow-hidden">
             <NavRow

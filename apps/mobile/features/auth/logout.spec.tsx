@@ -9,7 +9,7 @@
 
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
-import SettingsScreen from '@/app/(app)/(tabs)/settings';
+import SettingsScreen from '@/app/(app)/settings';
 import { loadTokens, saveTokens } from '@/lib/auth';
 import { useAuthStore } from '@/store/auth-store';
 import { useCompanyStore } from '@/store/company-store';

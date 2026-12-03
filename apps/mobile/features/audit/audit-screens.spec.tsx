@@ -19,7 +19,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import AuditDetailScreen from '@/app/(app)/audit/[id]';
 import AuditScreen from '@/app/(app)/audit';
-import SettingsScreen from '@/app/(app)/(tabs)/settings';
+import SettingsScreen from '@/app/(app)/settings';
 import { useAuthStore } from '@/store/auth-store';
 import { useCompanyStore } from '@/store/company-store';
 import { renderWithProviders } from '@/test-utils';

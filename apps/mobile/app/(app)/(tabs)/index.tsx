@@ -7,7 +7,7 @@ import { RefreshNotice, StaleNotice } from '@/components/feedback';
 import { Header, Screen } from '@/components/layout';
 import { InventoryAttentionCard } from '@/features/inventory';
 import { NotificationBell } from '@/features/notifications';
-import { Card, Divider, type IoniconName, Pressable, Text } from '@/components/ui';
+import { Card, Divider, IconButton, type IoniconName, Pressable, Text } from '@/components/ui';
 import { formatPaise, formatQuantity } from '@/lib/format';
 import {
   ActivityList,
@@ -294,10 +294,19 @@ export default function DashboardScreen() {
           The bell lives on the dashboard rather than on a tab of its own.
           Notifications are a place you go when something has happened, not one
           of the five things this app is for — and a sixth tab would take space
-          from the five that are.
+          from the five that are. Settings sits beside it for the same reason.
+          The gear is the large icon button so its glyph matches the bell's
+          22px; its 52px box is 8px taller than the bell's, which is why the
+          row starts 4px higher than the bell alone did: the bell stays put.
         */}
-        <View className="pt-2">
+        <View className="flex-row items-center pt-1">
           <NotificationBell />
+          <IconButton
+            icon="settings-outline"
+            accessibilityLabel="Settings"
+            size="lg"
+            onPress={() => router.push('/settings')}
+          />
         </View>
       </View>
 

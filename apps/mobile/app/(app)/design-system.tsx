@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useState } from 'react';
+import { useRouter } from 'expo-router';
 import { useForm } from 'react-hook-form';
 import { View } from 'react-native';
 
@@ -175,6 +176,7 @@ const SORT_DEMO = [
 ] as const;
 
 export default function DesignSystemScreen() {
+  const router = useRouter();
   const [lastAction, setLastAction] = useState<string | null>(null);
   const toast = useToast();
   const [search, setSearch] = useState('');
@@ -216,7 +218,7 @@ export default function DesignSystemScreen() {
   return (
     <>
       <Screen scroll padded>
-        <Header large title="Components" />
+        <Header title="Components" onBack={() => router.back()} />
 
         {/* Bottom padding clears the floating action button demonstrated below. */}
         <View className="gap-6" style={{ paddingBottom: FAB_CLEARANCE }}>
