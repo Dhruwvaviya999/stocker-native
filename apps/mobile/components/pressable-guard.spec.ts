@@ -8,8 +8,8 @@
 
 /*
  * Node's fs and path, typed locally: the app's tsconfig deliberately leaves
- * @types/node out (it would change timer types across the app), and this is
- * the only spec that touches the file system.
+ * @types/node out (it would change timer types across the app), so each spec
+ * that touches the file system types only what it uses.
  */
 declare const __dirname: string;
 const { readdirSync, readFileSync, statSync } = jest.requireActual<{

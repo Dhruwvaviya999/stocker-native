@@ -20,7 +20,7 @@ import {
   useThemeMode,
 } from '@/store/preferences-store';
 
-import { buildDynamicPalette } from './dynamic-palette';
+import { buildDynamicPalette, toCssVars } from './dynamic-palette';
 
 /** What the user chose. 'system' follows the OS. */
 export type ThemeMode = 'light' | 'dark' | 'system';
@@ -100,6 +100,12 @@ export function ThemeProvider({ children }: ThemeProviderProps): ReactElement {
     [palette, systemAccent, scheme],
   );
 
+  // Set on every render, monochrome included: see the comment on the View below.
+  const rootStyle = useMemo(
+    () => [styles.root, vars(dynamic?.cssVars ?? toCssVars(palettes[scheme]))],
+    [dynamic, scheme],
+  );
+
   const value = useMemo<ThemeContextValue>(
     () => ({
       mode,
@@ -117,13 +123,20 @@ export function ThemeProvider({ children }: ThemeProviderProps): ReactElement {
     <ThemeContext.Provider value={value}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       {/*
-        The semantic classes (`bg-primary`, `text-muted`, ...) read CSS variables
-        that global.css defines for the monochrome palette. For the phone theme
-        the same variables are set here at runtime, so no component needs to
-        know which palette is on. The View is always there: swapping it in and
-        out would remount the whole app on a settings toggle.
+        The semantic classes (`bg-primary`, `text-muted`, ...) read CSS variables.
+        They are set here at runtime for whichever palette is on, so no component
+        needs to know which one it is.
+
+        They are set from the very first render, even for monochrome, whose
+        values are global.css's own (constants/colors.ts mirrors it, and a test
+        holds them equal). NativeWind wraps a component in a variable provider
+        the first time its style carries variables, and one that gains them
+        later is remounted with everything under it. Here that is the whole
+        app: picking Phone theme rebuilt the navigator mid-render and crashed
+        with "Couldn't find a navigation context". Present from the start, the
+        variables only ever change value, and nothing remounts.
       */}
-      <View style={dynamic === null ? styles.root : [styles.root, vars(dynamic.cssVars)]}>
+      <View style={rootStyle}>
         {children}
       </View>
     </ThemeContext.Provider>
