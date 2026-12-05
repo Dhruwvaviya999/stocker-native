@@ -9,6 +9,7 @@
 import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
 import { productFormSchema, taxonomySchema, variantFormSchema } from './schemas';
 import { countActiveFilters, EMPTY_PRODUCT_FILTERS } from './types';
+import { productColors } from './variant-editor';
 
 describe('formatPaise', () => {
   it.each([
@@ -236,5 +237,30 @@ describe('countActiveFilters', () => {
 
   it('counts a false status filter, which is not the same as unset', () => {
     expect(countActiveFilters({ ...EMPTY_PRODUCT_FILTERS, isActive: false })).toBe(1);
+  });
+});
+
+describe('productColors', () => {
+  it('lists each colour once, in the order the product first used it', () => {
+    expect(
+      productColors([{ color: 'Black' }, { color: 'Brown' }, { color: 'Black' }, { color: 'Tan' }])
+        .options,
+    ).toEqual(['Black', 'Brown', 'Tan']);
+  });
+
+  it("starts a new variant with the newest variant's colour", () => {
+    expect(productColors([{ color: 'Black' }, { color: 'Brown' }, { color: 'Black' }]).latest).toBe(
+      'Black',
+    );
+  });
+
+  it('matches colours the way the server does, and skips a missing one', () => {
+    expect(
+      productColors([{ color: 'off-white' }, { color: 'Off-White ' }, {}, { color: ' ' }]),
+    ).toEqual({ options: ['Off-White'], latest: 'Off-White' });
+  });
+
+  it('is empty for a product without variants', () => {
+    expect(productColors([])).toEqual({ options: [], latest: '' });
   });
 });

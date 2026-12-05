@@ -365,6 +365,8 @@ export default function ProductDetailScreen() {
         variant={editingVariant}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveVariant}
+        // A retired variant's colour is not offered again.
+        productVariants={item.variants.filter((variant) => variant.isActive)}
         // Offered only for a saved, still-active variant, and only to someone
         // who may delete. Reactivating happens through the normal save.
         {...(editingVariant !== null && editingVariant.isActive && canDelete && id !== undefined

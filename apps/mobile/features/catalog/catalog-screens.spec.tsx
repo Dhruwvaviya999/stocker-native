@@ -471,7 +471,7 @@ describe('ProductDetailScreen', () => {
     });
   });
 
-  it('adds a variant, leaving its SKU to the server', async () => {
+  it('adds a variant with one tap: the size, in the colour it starts with', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockResolvedValue(detail());
@@ -480,19 +480,40 @@ describe('ProductDetailScreen', () => {
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
     expect(screen.queryByLabelText('SKU')).toBeNull();
 
-    await fireEvent.changeText(screen.getByLabelText('Size'), '10');
-    await fireEvent.changeText(screen.getByLabelText('Colour'), 'White');
+    // The product's newest colour is already picked.
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 10' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => {
       expect(api.addProductVariant.mock.calls[0]).toEqual([
         'prod-1',
-        { size: '10', color: 'White', sizeType: 'BIG' },
+        { size: '10', color: 'Black', sizeType: 'BIG' },
       ]);
     });
   });
 
-  it('adds a SMALL variant with normalised size and colour', async () => {
+  it("offers the shop's sizes as chips, in its order, and no size field", async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    const sizes = screen
+      .getAllByRole('radio', { name: /^Size / })
+      .map((chip) => chip.props.accessibilityLabel as string);
+    expect(sizes).toEqual(
+      ['9', '10', '11', '12', '13', '1', '2', '3', '4', '5', '6', '7', '8'].map(
+        (size) => `Size ${size}`,
+      ),
+    );
+    expect(screen.queryByLabelText('Size')).toBeNull();
+    // Colours are chips too, once the product has one.
+    expect(screen.queryByLabelText('Colour')).toBeNull();
+  });
+
+  it('adds a SMALL variant in a new colour, normalised', async () => {
     signedIn(FULL);
     api.fetchProduct.mockResolvedValue(detail());
     api.addProductVariant.mockResolvedValue(detail());
@@ -500,22 +521,25 @@ describe('ProductDetailScreen', () => {
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
 
-    await fireEvent.changeText(screen.getByLabelText('Size'), ' uk 5 ');
-    await fireEvent.changeText(screen.getByLabelText('Colour'), 'dark  blue');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 5' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a colour' }));
+    await fireEvent.changeText(screen.getByLabelText('New colour'), 'dark  blue');
     await fireEvent.press(screen.getByRole('button', { name: 'Size type SMALL' }));
+    // Straight to Add: the typed colour is the variant's without pressing Done.
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => {
       expect(api.addProductVariant.mock.calls[0]).toEqual([
         'prod-1',
-        { size: 'UK 5', color: 'Dark Blue', sizeType: 'SMALL' },
+        { size: '5', color: 'Dark Blue', sizeType: 'SMALL' },
       ]);
     });
   });
 
   it('requires size and colour before sending a variant', async () => {
     signedIn(FULL);
-    api.fetchProduct.mockResolvedValue(detail());
+    // No variants, so no colour to start the new one with.
+    api.fetchProduct.mockResolvedValue(detail({ variants: [] }));
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
@@ -524,6 +548,119 @@ describe('ProductDetailScreen', () => {
     expect(await screen.findByText('Size is required.')).toBeOnTheScreen();
     expect(screen.getByText('Colour is required.')).toBeOnTheScreen();
     expect(api.addProductVariant).not.toHaveBeenCalled();
+  });
+
+  it("picks another of the product's colours from a chip", async () => {
+    signedIn(FULL);
+    const base = detail().variants[0]!;
+    api.fetchProduct.mockResolvedValue(
+      detail({
+        variants: [
+          base,
+          { ...base, id: 'var-2', sku: 'AIR-1024-9', size: '9', color: 'Brown' },
+          { ...base, id: 'var-3', sku: 'AIR-1024-10', size: '10', color: 'Red', isActive: false },
+        ],
+      }),
+    );
+    api.addProductVariant.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    // In the order the product first used them, starting with the newest; a
+    // deactivated variant's colour is not offered.
+    expect(
+      screen
+        .getAllByRole('radio', { name: /^Colour / })
+        .map((chip) => chip.props.accessibilityLabel as string),
+    ).toEqual(['Colour Black', 'Colour Brown']);
+    expect(screen.getByRole('radio', { name: 'Colour Brown' })).toBeChecked();
+
+    await fireEvent.press(screen.getByRole('radio', { name: 'Colour Black' }));
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Colour Brown' })).not.toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 11' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => {
+      expect(api.addProductVariant.mock.calls[0]).toEqual([
+        'prod-1',
+        { size: '11', color: 'Black', sizeType: 'BIG' },
+      ]);
+    });
+  });
+
+  it('turns a typed colour into a chip, and New again goes back', async () => {
+    signedIn(FULL);
+    api.fetchProduct.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a colour' }));
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).not.toBeChecked();
+    await fireEvent.changeText(screen.getByLabelText('New colour'), 'tan');
+    await fireEvent(screen.getByLabelText('New colour'), 'submitEditing');
+
+    // Done: the colour is a chip, picked, and the field is gone.
+    expect(await screen.findByRole('radio', { name: 'Colour Tan' })).toBeChecked();
+    expect(screen.queryByLabelText('New colour')).toBeNull();
+
+    // Picking another keeps it on offer.
+    await fireEvent.press(screen.getByRole('radio', { name: 'Colour Black' }));
+    expect(screen.getByRole('radio', { name: 'Colour Tan' })).not.toBeChecked();
+
+    // New, then New again: back to the colour picked before.
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a colour' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a colour' }));
+    expect(screen.queryByLabelText('New colour')).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).toBeChecked();
+  });
+
+  it('starts the next variant in the colour just added', async () => {
+    signedIn(FULL);
+    const base = detail().variants[0]!;
+    api.fetchProduct.mockResolvedValue(detail());
+    api.addProductVariant.mockResolvedValue(
+      detail({ variants: [base, { ...base, id: 'var-2', sku: 'AIR-1024-9', size: '9', color: 'Tan' }] }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />, { withToast: true });
+    await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 9' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add a colour' }));
+    await fireEvent.changeText(screen.getByLabelText('New colour'), 'tan');
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('Variant added')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Add variant' }));
+
+    expect(screen.getByRole('radio', { name: 'Colour Tan' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).not.toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Size 9' })).not.toBeChecked();
+    expect(screen.queryByLabelText('New colour')).toBeNull();
+  });
+
+  it('keeps a size the chips do not offer when its variant is edited', async () => {
+    signedIn(FULL);
+    const base = detail().variants[0]!;
+    api.fetchProduct.mockResolvedValue(detail({ variants: [{ ...base, size: '7.5' }] }));
+    api.updateProductVariant.mockResolvedValue(detail());
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await fireEvent.press(await screen.findByRole('button', { name: 'Variant AIR-1024-8' }));
+
+    expect(screen.getByRole('radio', { name: 'Size 7.5' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(api.updateProductVariant).toHaveBeenCalled();
+    });
+    expect(api.updateProductVariant.mock.calls[0]?.[2]).toMatchObject({
+      size: '7.5',
+      color: 'Black',
+      sizeType: 'BIG',
+    });
   });
 
   it('explains a duplicate size + colour + size type', async () => {
@@ -535,8 +672,7 @@ describe('ProductDetailScreen', () => {
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
-    await fireEvent.changeText(screen.getByLabelText('Size'), '9');
-    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 9' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(
@@ -569,8 +705,7 @@ describe('ProductDetailScreen', () => {
 
     await renderWithProviders(<ProductDetailScreen />);
     await fireEvent.press(await screen.findByRole('button', { name: 'Add variant' }));
-    await fireEvent.changeText(screen.getByLabelText('Size'), '8');
-    await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 8' }));
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     expect(
@@ -735,13 +870,21 @@ describe('NewProductScreen', () => {
     await fireEvent.press(screen.getByLabelText('Brand'));
     await fireEvent.press(await screen.findByRole('radio', { name: 'Nike' }));
 
+    // The first variant: no colours yet, so the colour is typed.
     await fireEvent.press(screen.getByRole('button', { name: 'Add variant' }));
-    await fireEvent.changeText(screen.getByLabelText('Size'), '9');
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 9' }));
     await fireEvent.changeText(screen.getByLabelText('Colour'), 'Black');
     await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
 
     // The variant is listed before the product is saved, and can be removed.
     expect(await screen.findByText('9 · Black · BIG')).toBeOnTheScreen();
+
+    // The next one starts with that colour, so only its size is tapped.
+    await fireEvent.press(screen.getByRole('button', { name: 'Add variant' }));
+    expect(screen.getByRole('radio', { name: 'Colour Black' })).toBeChecked();
+    await fireEvent.press(screen.getByRole('radio', { name: 'Size 10' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByText('10 · Black · BIG')).toBeOnTheScreen();
 
     await fireEvent.press(screen.getByRole('button', { name: 'Create product' }));
 
@@ -749,7 +892,10 @@ describe('NewProductScreen', () => {
       expect(api.createProduct).toHaveBeenCalled();
     });
     expect(api.createProduct.mock.calls[0]?.[0]).toMatchObject({
-      variants: [{ size: '9', color: 'Black', sizeType: 'BIG' }],
+      variants: [
+        { size: '9', color: 'Black', sizeType: 'BIG' },
+        { size: '10', color: 'Black', sizeType: 'BIG' },
+      ],
     });
   });
 

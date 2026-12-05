@@ -406,6 +406,7 @@ export function ProductForm({ product, submitting, errorMessage, onSubmit }: Pro
         variant={editingVariant}
         onClose={() => setEditorOpen(false)}
         onSave={saveVariant}
+        productVariants={pendingVariants}
       />
     </View>
   );
