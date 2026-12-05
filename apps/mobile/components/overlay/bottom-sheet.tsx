@@ -7,7 +7,7 @@ import {
   type BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { cssInterop } from 'nativewind';
-import type { ComponentPropsWithRef, ReactNode, Ref } from 'react';
+import type { ComponentPropsWithRef, ComponentRef, ReactNode, Ref } from 'react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Platform,
@@ -173,7 +173,9 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
   );
 }
 
-export type SheetTextInputProps = TextInputProps & { ref?: Ref<RNTextInput> };
+export type SheetTextInputProps = TextInputProps & {
+  ref?: Ref<ComponentRef<typeof RNTextInput>>;
+};
 type SheetInputRef = ComponentPropsWithRef<typeof BottomSheetTextInput>['ref'];
 
 /**

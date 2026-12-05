@@ -289,7 +289,7 @@ export default function InventoryScreen() {
               <View className="items-center py-6">
                 <ActivityIndicator />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       ) : null}

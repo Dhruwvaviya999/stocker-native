@@ -159,7 +159,7 @@ export default function NotificationsScreen() {
                 Loading more…
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
       />
     </Screen>

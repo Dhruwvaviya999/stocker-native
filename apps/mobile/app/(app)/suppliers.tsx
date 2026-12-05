@@ -175,7 +175,7 @@ export default function SuppliersScreen() {
               <View className="items-center py-6">
                 <ActivityIndicator />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       ) : null}
