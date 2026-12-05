@@ -148,20 +148,17 @@ describe('OrderLinesTable', () => {
     ]);
   });
 
-  it('edits a quantity and a price in place', async () => {
+  it('edits a quantity in place, and shows the rate rather than asking for it', async () => {
     const { onChange } = await render();
 
     await fireEvent.changeText(
       screen.getByLabelText('Quantity for Nike Pegasus · 8 · White · BIG'),
       '6',
     );
-    await fireEvent.changeText(
-      screen.getByLabelText('Unit price for Nike Pegasus · 8 · White · BIG'),
-      '4000',
-    );
 
     expect(onChange).toHaveBeenCalledWith('peg-8', { quantity: '6' });
-    expect(onChange).toHaveBeenCalledWith('peg-8', { unitPrice: '4000' });
+    expect(screen.getByLabelText('Rate for Nike Pegasus · 8 · White · BIG, ₹4,150.50')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Unit price for /)).toBeNull();
   });
 
   it('removes a line by name', async () => {
@@ -180,7 +177,7 @@ describe('OrderLinesTable', () => {
     expect(screen.getByText('PLAIN-001')).toBeTruthy();
   });
 
-  const bad = [line({ variantId: 'air-9', quantity: '0', unitPrice: 'abc' })];
+  const bad = [line({ variantId: 'air-9', quantity: '0' })];
 
   it('does not flag a cell while the order is still being typed', async () => {
     await render({ lines: bad });
@@ -196,9 +193,5 @@ describe('OrderLinesTable', () => {
     expect(
       screen.getByLabelText('Quantity for Nike Air Max · 9 · Black · BIG').props.accessibilityHint,
     ).toBe('Enter a whole number, 1 or more');
-    expect(
-      screen.getByLabelText('Unit price for Nike Air Max · 9 · Black · BIG').props
-        .accessibilityHint,
-    ).toBe('Enter a price in rupees');
   });
 });

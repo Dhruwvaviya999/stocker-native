@@ -26,7 +26,7 @@ export interface PurchaseCardProps {
  * Rendered from the two quantities the row already carries rather than a third
  * stored figure, so it cannot disagree with the "60 of 100" line beside it.
  */
-function ReceivingProgress({ received, ordered }: { received: number; ordered: number }) {
+export function ReceivingProgress({ received, ordered }: { received: number; ordered: number }) {
   const fraction = receivedFraction(received, ordered);
 
   return (

@@ -5,8 +5,8 @@ import { View } from 'react-native';
 import { EmptyState, ErrorState, ListSkeleton, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise, formatProgress } from '@/lib/format';
+import { Badge, Button, Card, Divider, SegmentedButtons, Text } from '@/components/ui';
+import { formatCount, formatPaise, formatProgress, plural } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
@@ -17,31 +17,42 @@ import {
   formatDate,
   formatDateTime,
   getPurchasingErrorMessage,
+  OrderItemsTable,
   PURCHASE_STATUS_ICON,
   PURCHASE_STATUS_LABEL,
   PURCHASE_STATUS_TONE,
+  ReceivingProgress,
   useCancelPurchaseOrder,
   usePurchaseOrder,
   usePurchaseReturns,
   useReceipts,
   useSubmitPurchaseOrder,
-  variantLabel,
-  variantSubLabel,
+  type PurchaseOrderStatus,
 } from '@/features/purchasing';
 import { useHasPermission } from '@/store/company-store';
+
+type ItemsView = 'all' | 'pending';
+
+/**
+ * Statuses with goods in play. A draft has not been placed and a cancelled
+ * order never will be (one can only be cancelled before anything arrives), so
+ * "received" and "pending" mean nothing there.
+ */
+const RECEIVING_STATUSES: readonly PurchaseOrderStatus[] = ['PENDING', 'PARTIAL', 'RECEIVED'];
 
 interface FactProps {
   label: string;
   value: string;
 }
 
+/** One figure of the summary: a caption over its value, two to a row. */
 function Fact({ label, value }: FactProps) {
   return (
-    <View className="flex-row items-center justify-between gap-3">
-      <Text variant="bodySm" tone="muted">
+    <View className="w-1/2 gap-0.5 pr-3">
+      <Text variant="caption" tone="subtle">
         {label}
       </Text>
-      <Text variant="bodySm" weight="medium" numberOfLines={1} className="flex-1 text-right">
+      <Text variant="bodySm" weight="medium" numberOfLines={1}>
         {value}
       </Text>
     </View>
@@ -66,6 +77,7 @@ export default function PurchaseOrderDetailScreen() {
   const submit = useSubmitPurchaseOrder();
   const cancel = useCancelPurchaseOrder();
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [itemsView, setItemsView] = useState<ItemsView>('all');
 
   // Permissions gate what is OFFERED. The server checks again on every request.
   const canUpdatePermission = useHasPermission('purchase:update');
@@ -121,6 +133,11 @@ export default function PurchaseOrderDetailScreen() {
   const actionError = submit.errorMessage ?? cancel.errorMessage;
   const busy = submit.isPending || cancel.isPending;
 
+  const receiving = RECEIVING_STATUSES.includes(order.status);
+  // Worth a switch only when some sizes are in and some are not.
+  const canFilterPending = order.status === 'PARTIAL';
+  const pendingLines = order.items.filter((item) => item.remainingQuantity > 0).length;
+
   return (
     <Screen scroll>
       <Header
@@ -130,43 +147,54 @@ export default function PurchaseOrderDetailScreen() {
       />
 
       <View className="gap-4 py-4">
-        <View className="flex-row items-center justify-between">
-          <Badge
-            label={PURCHASE_STATUS_LABEL[order.status]}
-            tone={PURCHASE_STATUS_TONE[order.status]}
-            icon={PURCHASE_STATUS_ICON[order.status]}
-            size="md"
-          />
-          <Text variant="title" weight="semibold">
-            {formatPaise(order.subtotalPaise)}
-          </Text>
-        </View>
+        {/* Everything about the order at a glance, in one card. */}
+        <Card padding="md" className="gap-4">
+          <View className="flex-row items-center justify-between gap-3">
+            <Badge
+              label={PURCHASE_STATUS_LABEL[order.status]}
+              tone={PURCHASE_STATUS_TONE[order.status]}
+              icon={PURCHASE_STATUS_ICON[order.status]}
+              size="md"
+            />
+            <Text variant="title" weight="semibold">
+              {formatPaise(order.subtotalPaise)}
+            </Text>
+          </View>
 
-        <Card padding="md" className="gap-3">
-          <Fact label="Order date" value={formatDate(order.orderDate)} />
-          {order.expectedDate === undefined ? null : (
-            <>
-              <Divider />
-              <Fact label="Expected" value={formatDate(order.expectedDate)} />
-            </>
-          )}
-          {order.supplierReference === undefined ? null : (
-            <>
-              <Divider />
-              <Fact label="Supplier reference" value={order.supplierReference} />
-            </>
-          )}
+          {receiving ? (
+            <View className="gap-2">
+              <View className="flex-row items-center justify-between gap-3">
+                <Text variant="bodySm" tone="muted">
+                  Received
+                </Text>
+                <Text variant="bodySm" weight="medium">
+                  {formatProgress(order.totalReceivedQuantity, order.totalOrderedQuantity)}
+                </Text>
+              </View>
+              <ReceivingProgress
+                received={order.totalReceivedQuantity}
+                ordered={order.totalOrderedQuantity}
+              />
+            </View>
+          ) : null}
+
           <Divider />
-          <Fact
-            label="Received"
-            value={formatProgress(order.totalReceivedQuantity, order.totalOrderedQuantity)}
-          />
-          {order.totalReturnedQuantity === 0 ? null : (
-            <>
-              <Divider />
-              <Fact label="Returned to supplier" value={String(order.totalReturnedQuantity)} />
-            </>
-          )}
+
+          <View className="flex-row flex-wrap gap-y-3">
+            <Fact label="Order date" value={formatDate(order.orderDate)} />
+            {order.expectedDate === undefined ? null : (
+              <Fact label="Expected" value={formatDate(order.expectedDate)} />
+            )}
+            {order.supplierReference === undefined ? null : (
+              <Fact label="Supplier reference" value={order.supplierReference} />
+            )}
+            {order.totalReturnedQuantity === 0 ? null : (
+              <Fact
+                label="Returned to supplier"
+                value={`${formatCount(order.totalReturnedQuantity)} ${plural(order.totalReturnedQuantity, 'unit')}`}
+              />
+            )}
+          </View>
         </Card>
 
         {order.notes === undefined ? null : (
@@ -182,95 +210,33 @@ export default function PurchaseOrderDetailScreen() {
         {/* --------------------------------------------------------------- */}
 
         <View className="gap-2">
-          <Text variant="label" weight="semibold" tone="muted">
-            ITEMS ({order.itemCount})
-          </Text>
+          <View className="flex-row items-center justify-between gap-3">
+            <Text variant="label" weight="semibold" tone="muted">
+              ITEMS ({order.itemCount})
+            </Text>
+            {canFilterPending ? (
+              <SegmentedButtons
+                options={[
+                  { value: 'all', label: 'All' },
+                  {
+                    value: 'pending',
+                    label: `Pending ${String(pendingLines)}`,
+                    accessibilityLabel: `Pending, ${String(pendingLines)} ${plural(pendingLines, 'item')}`,
+                  },
+                ]}
+                value={itemsView}
+                onChange={setItemsView}
+                width="hug"
+                size="sm"
+              />
+            ) : null}
+          </View>
 
-          <Card padding="none">
-            {order.items.map((item, index) => (
-              <View key={item.id}>
-                {index === 0 ? null : <Divider />}
-                <View className="gap-2 p-4">
-                  <View className="gap-0.5">
-                    <Text variant="bodySm" weight="medium" numberOfLines={2}>
-                      {variantLabel(item.variant)}
-                    </Text>
-                    {variantSubLabel(item.variant) === '' ? null : (
-                      <Text variant="caption" tone="subtle" numberOfLines={1}>
-                        {variantSubLabel(item.variant)}
-                      </Text>
-                    )}
-                  </View>
-
-                  <View className="flex-row items-end justify-between gap-3">
-                    <View className="flex-row gap-4">
-                      <View>
-                        <Text variant="caption" tone="subtle">
-                          Ordered
-                        </Text>
-                        <Text variant="bodySm" weight="medium">
-                          {item.orderedQuantity}
-                        </Text>
-                      </View>
-                      <View>
-                        <Text variant="caption" tone="subtle">
-                          Received
-                        </Text>
-                        <Text
-                          variant="bodySm"
-                          weight="medium"
-                          tone={item.receivedQuantity > 0 ? 'success' : 'default'}
-                        >
-                          {item.receivedQuantity}
-                        </Text>
-                      </View>
-                      <View>
-                        <Text variant="caption" tone="subtle">
-                          Remaining
-                        </Text>
-                        <Text
-                          variant="bodySm"
-                          weight="medium"
-                          tone={item.remainingQuantity > 0 ? 'warning' : 'muted'}
-                        >
-                          {item.remainingQuantity}
-                        </Text>
-                      </View>
-                      {item.returnedQuantity === 0 ? null : (
-                        <View>
-                          <Text variant="caption" tone="subtle">
-                            Returned
-                          </Text>
-                          <Text variant="bodySm" weight="medium" tone="destructive">
-                            {item.returnedQuantity}
-                          </Text>
-                        </View>
-                      )}
-                    </View>
-
-                    <View className="items-end">
-                      <Text variant="caption" tone="subtle">
-                        {formatPaise(item.unitPurchasePricePaise)} each
-                      </Text>
-                      <Text variant="bodySm" weight="semibold">
-                        {formatPaise(item.lineTotalPaise)}
-                      </Text>
-                    </View>
-                  </View>
-                </View>
-              </View>
-            ))}
-
-            <Divider />
-            <View className="flex-row items-center justify-between p-4">
-              <Text variant="bodySm" weight="semibold">
-                Subtotal
-              </Text>
-              <Text variant="body" weight="semibold">
-                {formatPaise(order.subtotalPaise)}
-              </Text>
-            </View>
-          </Card>
+          <OrderItemsTable
+            items={order.items}
+            mode={receiving ? 'receiving' : 'quantity'}
+            pendingOnly={canFilterPending && itemsView === 'pending'}
+          />
         </View>
 
         {/* --------------------------------------------------------------- */}

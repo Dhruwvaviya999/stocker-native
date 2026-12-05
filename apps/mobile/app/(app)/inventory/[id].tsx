@@ -226,10 +226,10 @@ export default function InventoryDetailScreen() {
                 pathname: '/purchases/new',
                 params: {
                   variantId: product.variantId,
+                  // The order form reads the variant (price, size, colour) from
+                  // the catalog; the name is only for saying if it cannot.
+                  productId: product.productId,
                   label: title,
-                  articleNo: product.articleNo,
-                  sku: product.sku,
-                  variantLabel: attributes,
                   // The server's suggestion, or blank. Never a guess made here:
                   // a number this screen invented would look just as
                   // authoritative as one somebody configured.

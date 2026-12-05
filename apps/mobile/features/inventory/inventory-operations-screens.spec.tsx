@@ -336,6 +336,8 @@ describe('creating a purchase order from a low position', () => {
       pathname: '/purchases/new',
       params: expect.objectContaining({
         variantId: 'var-1',
+        // The order form reads the variant's price, size and colour from here.
+        productId: 'prod-1',
         // The SERVER's suggestion. Never a number this screen invented.
         quantity: '46',
       }),

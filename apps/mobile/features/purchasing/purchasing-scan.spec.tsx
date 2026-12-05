@@ -445,11 +445,17 @@ async function scanOnce(code: string): Promise<void> {
 
 /** A line's fields are named after the line: "Quantity for Nike Air Max · 9 · Black · BIG". */
 const QUANTITY = /^Quantity for /;
-const UNIT_PRICE = /^Unit price for /;
+/** The rate is shown, not typed: "Rate for Nike Air Max · 9 · Black · BIG, ₹3,000". */
+const RATE = /^Rate for /;
 
 /** The value a field is currently showing, by its accessible name. */
 function fieldValue(label: string | RegExp, index = 0): unknown {
   return screen.getAllByLabelText(label)[index]?.props.value;
+}
+
+/** The rate a line shows. */
+function rateShown(index = 0): unknown {
+  return screen.getAllByLabelText(RATE)[index]?.props.children;
 }
 
 function expectNoStockMoved(): void {
@@ -569,8 +575,7 @@ describe('scanning onto a purchase order', () => {
     expect(fieldValue(QUANTITY)).toBe('1');
     // ₹3,000 — `effectivePurchasePricePaise`. The ₹4,500 this variant SELLS for
     // must not appear anywhere on an order to a supplier.
-    expect(fieldValue(UNIT_PRICE)).toBe('3000');
-    expect(fieldValue(UNIT_PRICE)).not.toBe('4500');
+    expect(rateShown()).toBe('₹3,000');
     expect(screen.queryByText('₹4,500')).toBeNull();
   });
 
@@ -623,7 +628,7 @@ describe('scanning onto a purchase order', () => {
     expect(screen.getByText(/2 · ITEMS \(1\)/)).toBeTruthy();
     // The price is a negotiated figure. A second scan is not a request to
     // restore the catalog default, so it is left exactly as it was.
-    expect(fieldValue(UNIT_PRICE)).toBe('3000');
+    expect(rateShown()).toBe('₹3,000');
   });
 
   it('keeps a hand-edited quantity when the same item is scanned again', async () => {
@@ -661,8 +666,8 @@ describe('scanning onto a purchase order', () => {
     expect(fieldValue(QUANTITY, 0)).toBe('1');
     expect(fieldValue(QUANTITY, 1)).toBe('1');
     // Each line takes its OWN purchase price.
-    expect(fieldValue(UNIT_PRICE, 0)).toBe('3000');
-    expect(fieldValue(UNIT_PRICE, 1)).toBe('4150');
+    expect(rateShown(0)).toBe('₹3,000');
+    expect(rateShown(1)).toBe('₹4,150');
   });
 
   it('will not put an inactive variant on the order, and says why', async () => {
@@ -793,15 +798,16 @@ describe('submitting a scanned order', () => {
     expect(item?.variant).toBe('var-1');
   });
 
-  it('sends a hand-edited price rather than the catalog default', async () => {
-    // The prefill is a starting point, not the agreed price.
+  it('sends the catalog purchase price, which is shown rather than typed', async () => {
+    // The rate is set on the product; a field for it on every line was clutter.
     signedIn(MANAGER);
 
     await renderNewOrder();
     await chooseSupplier();
 
     await scanOnce(AIR_MAX_BARCODE);
-    await fireEvent.changeText(screen.getByLabelText(UNIT_PRICE), '2750.50');
+    expect(screen.queryByLabelText(/^Unit price for /)).toBeNull();
+    expect(rateShown()).toBe('₹3,000');
 
     await fireEvent.press(screen.getByLabelText('Save draft'));
     await waitFor(() => {
@@ -809,7 +815,7 @@ describe('submitting a scanned order', () => {
     });
 
     const input = api.createPurchaseOrder.mock.calls[0]?.[0] as PurchaseOrderInput;
-    expect(input.items[0]?.unitPurchasePricePaise).toBe(275050);
+    expect(input.items[0]?.unitPurchasePricePaise).toBe(300000);
   });
 
   it('refuses to save a scanned line with no supplier', async () => {
@@ -846,7 +852,7 @@ describe('the picker path', () => {
       await screen.findByLabelText('Quantity for Nike Air Max · 9 · Black · BIG'),
     ).toBeTruthy();
     expect(fieldValue(QUANTITY)).toBe('1');
-    expect(fieldValue(UNIT_PRICE)).toBe('3000');
+    expect(rateShown()).toBe('₹3,000');
 
     // The catalog was searched on the SERVER — never loaded to be filtered here.
     expect(catalogApi.fetchProducts).toHaveBeenCalledWith(
@@ -940,5 +946,82 @@ describe('the picker in another form', () => {
 
     expect(await screen.findByText('No products yet')).toBeTruthy();
     expect(screen.queryByText(/purchase order/)).toBeNull();
+  });
+});
+
+/* ========================================================================= */
+/* Arriving from a stock screen                                              */
+/* ========================================================================= */
+
+describe('arriving from a stock screen', () => {
+  const FROM_STOCK = {
+    variantId: 'var-1',
+    productId: 'prod-1',
+    label: 'Nike Air Max',
+    quantity: '46',
+  };
+
+  it('starts the order with the item at its purchase price, read from the catalog', async () => {
+    signedIn(MANAGER);
+    mockParams = FROM_STOCK;
+
+    await renderNewOrder();
+
+    expect(screen.getByText('9 · Black · BIG')).toBeTruthy();
+    expect(fieldValue(QUANTITY)).toBe('46');
+    expect(rateShown()).toBe('₹3,000');
+    expect(catalogApi.fetchProduct).toHaveBeenCalledWith('prod-1', expect.anything());
+  });
+
+  it('puts it in its size run when another size is added', async () => {
+    signedIn(MANAGER);
+    mockParams = FROM_STOCK;
+    const product = productDetail();
+    const nine = product.variants[0]!;
+    catalogApi.fetchProduct.mockResolvedValue({
+      ...product,
+      variants: [nine, { ...nine, id: 'var-8', sku: 'AIR-1024-8-BLK', barcode: '8901234567812', size: '8' }],
+    });
+
+    await renderNewOrder();
+    await fireEvent.press(screen.getByLabelText('Add item'));
+    await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
+    await fireEvent.press(await screen.findByLabelText('AIR-1024-8-BLK, 8 · Black · BIG'));
+
+    // 8 above 9, though 9 was on the order first.
+    await waitFor(() => {
+      expect(
+        screen.getAllByLabelText(QUANTITY).map((field) => field.props.accessibilityLabel as string),
+      ).toEqual([
+        'Quantity for Nike Air Max · 8 · Black · BIG',
+        'Quantity for Nike Air Max · 9 · Black · BIG',
+      ]);
+    });
+  });
+
+  it('opens empty, and says so, when the item cannot be loaded', async () => {
+    signedIn(MANAGER);
+    mockParams = FROM_STOCK;
+    catalogApi.fetchProduct.mockRejectedValue(new Error('offline'));
+
+    await renderNewOrder();
+
+    expect(screen.getByText("Couldn't load Nike Air Max. Add it with Add item.")).toBeTruthy();
+    expect(screen.queryByLabelText(QUANTITY)).toBeNull();
+  });
+
+  it('leaves out an item that is no longer on sale', async () => {
+    signedIn(MANAGER);
+    mockParams = FROM_STOCK;
+    const product = productDetail();
+    catalogApi.fetchProduct.mockResolvedValue({
+      ...product,
+      variants: [{ ...product.variants[0]!, isActive: false }],
+    });
+
+    await renderNewOrder();
+
+    expect(screen.getByText('Nike Air Max is no longer on sale, so it was not added.')).toBeTruthy();
+    expect(screen.queryByLabelText(QUANTITY)).toBeNull();
   });
 });

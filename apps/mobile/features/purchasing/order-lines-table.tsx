@@ -10,8 +10,14 @@ import { cn } from '@/lib/cn';
 import { formatCount, formatPaise, inputToPaise, plural } from '@/lib/format';
 import { useThemeColors } from '@/lib/theme';
 
+/** What grouping needs of a line: its article, and the attributes a size run is sorted by. */
+export interface ArticleLine extends VariantAttributes {
+  articleNo: string;
+  articleName: string;
+}
+
 /** One line of a purchase order as it is being edited. Strings, so a half-typed value is valid. */
-export interface OrderLine extends VariantAttributes {
+export interface OrderLine extends ArticleLine {
   variantId: string;
   /** Article and variant together, for accessible names: "Nike Air Max · 9 · Black · BIG". */
   label: string;
@@ -19,17 +25,19 @@ export interface OrderLine extends VariantAttributes {
   variantLabel: string;
   /** Shown in place of `variantLabel` when that is empty. */
   sku: string;
-  articleNo: string;
-  articleName: string;
   quantity: string;
+  /**
+   * Set where the line came from (the catalog's purchase price, or the saved
+   * order's) and shown, not typed.
+   */
   unitPrice: string;
 }
 
-export interface OrderLineGroup {
+export interface OrderLineGroup<T extends ArticleLine = OrderLine> {
   key: string;
   articleName: string;
   articleNo: string;
-  lines: OrderLine[];
+  lines: T[];
 }
 
 /** A whole quantity, or null while the field holds anything else. */
@@ -45,7 +53,7 @@ function compareText(a: string | undefined, b: string | undefined): number {
 }
 
 /** Colour, then size type, then size, so a size run reads 6, 7, 8 and not 10, 6, 7. */
-function compareVariants(a: OrderLine, b: OrderLine): number {
+function compareVariants(a: ArticleLine, b: ArticleLine): number {
   return (
     compareText(a.color, b.color) ||
     (a.sizeType === undefined ? 1 : SIZE_TYPE_ORDER[a.sizeType]) -
@@ -60,10 +68,10 @@ function compareVariants(a: OrderLine, b: OrderLine): number {
  * A footwear order is an article in a run of sizes, and that is how a supplier's
  * list and a carton are laid out, so it is the order that can be checked
  * against them. It is also the order the lines are SENT in, so the saved order
- * reads the same as the form did.
+ * reads the same as the form did, and the order a saved order is SHOWN in.
  */
-export function groupOrderLines(lines: readonly OrderLine[]): OrderLineGroup[] {
-  const groups = new Map<string, OrderLineGroup>();
+export function groupOrderLines<T extends ArticleLine>(lines: readonly T[]): OrderLineGroup<T>[] {
+  const groups = new Map<string, OrderLineGroup<T>>();
   for (const line of lines) {
     const key = line.articleNo !== '' ? `no:${line.articleNo}` : `name:${line.articleName}`;
     let group = groups.get(key);
@@ -96,13 +104,11 @@ const RATE_CELL = 'w-[88px]';
 /** The remove button's 28px box (`IconButton` size `xs`). */
 const REMOVE_CELL = 'w-[28px]';
 
-type Column = 'quantity' | 'unitPrice';
-
 export interface OrderLinesTableProps {
   lines: readonly OrderLine[];
   /** Outlines invalid cells, once a save has been tried. */
   showErrors: boolean;
-  onChange: (variantId: string, patch: Partial<Pick<OrderLine, Column>>) => void;
+  onChange: (variantId: string, patch: Pick<OrderLine, 'quantity'>) => void;
   onRemove: (variantId: string) => void;
 }
 
@@ -111,9 +117,11 @@ export interface OrderLinesTableProps {
  * article, with the article's pieces and amount on its heading and the order's
  * on the last row.
  *
- * Quantity and rate are edited in place. The keyboard's next key moves DOWN a
- * column, to the same field on the next line, because filling an order is
- * typing the quantity for each size in turn.
+ * Only the quantity is typed. The rate is shown: it is the catalog's purchase
+ * price (or the saved order's), and a field for it on every row was clutter
+ * for a figure that is set on the product. The keyboard's next key moves DOWN
+ * the quantity column, because filling an order is typing the quantity for
+ * each size in turn.
  */
 export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: OrderLinesTableProps) {
   const groups = groupOrderLines(lines);
@@ -121,17 +129,16 @@ export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: Order
   const inputs = useRef(new Map<string, ComponentRef<typeof RNTextInput>>());
   const total = totalsOf(lines);
 
-  function register(column: Column, variantId: string) {
+  function register(variantId: string) {
     return (input: ComponentRef<typeof RNTextInput> | null): void => {
-      const key = `${column}:${variantId}`;
-      if (input === null) inputs.current.delete(key);
-      else inputs.current.set(key, input);
+      if (input === null) inputs.current.delete(variantId);
+      else inputs.current.set(variantId, input);
     };
   }
 
-  function focusBelow(column: Column, variantId: string): void {
+  function focusBelow(variantId: string): void {
     const next = ordered[ordered.findIndex((line) => line.variantId === variantId) + 1];
-    if (next !== undefined) inputs.current.get(`${column}:${next.variantId}`)?.focus();
+    if (next !== undefined) inputs.current.get(next.variantId)?.focus();
   }
 
   const lastId = ordered[ordered.length - 1]?.variantId;
@@ -150,7 +157,7 @@ export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: Order
           Qty
         </Text>
         <Text variant="caption" tone="subtle" className={cn('text-right', RATE_CELL)}>
-          Rate (₹)
+          Rate
         </Text>
         <View className={cn('ml-1', REMOVE_CELL)} />
       </View>
@@ -194,6 +201,8 @@ export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: Order
             {group.lines.map((line, index) => {
               const last = line.variantId === lastId;
               const quantity = parseQuantity(line.quantity);
+              const ratePaise = inputToPaise(line.unitPrice);
+              const rate = ratePaise === null ? '—' : formatPaise(ratePaise);
               return (
                 <View
                   key={line.variantId}
@@ -216,23 +225,17 @@ export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: Order
                     invalid={showErrors && (quantity === null || quantity < 1)}
                     errorHint="Enter a whole number, 1 or more"
                     last={last}
-                    onNext={() => focusBelow('quantity', line.variantId)}
-                    inputRef={register('quantity', line.variantId)}
+                    onNext={() => focusBelow(line.variantId)}
+                    inputRef={register(line.variantId)}
                   />
-                  <CellInput
-                    widthClass={RATE_CELL}
-                    align="right"
-                    value={line.unitPrice}
-                    onChangeText={(value) => onChange(line.variantId, { unitPrice: value })}
-                    keyboardType="decimal-pad"
-                    inputMode="decimal"
-                    accessibilityLabel={`Unit price for ${line.label}`}
-                    invalid={showErrors && inputToPaise(line.unitPrice) === null}
-                    errorHint="Enter a price in rupees"
-                    last={last}
-                    onNext={() => focusBelow('unitPrice', line.variantId)}
-                    inputRef={register('unitPrice', line.variantId)}
-                  />
+                  <Text
+                    variant="bodySm"
+                    numberOfLines={1}
+                    className={cn('text-right', RATE_CELL)}
+                    accessibilityLabel={`Rate for ${line.label}, ${rate}`}
+                  >
+                    {rate}
+                  </Text>
                   <IconButton
                     icon="close"
                     size="xs"

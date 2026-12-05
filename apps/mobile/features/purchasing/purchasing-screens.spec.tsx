@@ -532,7 +532,7 @@ describe('PurchasesScreen', () => {
 });
 
 describe('PurchaseDetailScreen', () => {
-  it('shows the lines with ordered, received and remaining', async () => {
+  it('shows each size as a compact row under its article', async () => {
     signedIn(MANAGER);
     mockParams = { id: 'po-1' };
     api.fetchPurchaseOrder.mockResolvedValue(
@@ -557,10 +557,133 @@ describe('PurchaseDetailScreen', () => {
 
     await renderWithProviders(<PurchaseDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
-    expect(screen.getByText('Ordered')).toBeTruthy();
-    expect(screen.getByText('Remaining')).toBeTruthy();
+    // The article's heading: its rate, and how much of it has arrived.
+    expect(await screen.findByText('Nike Air Max')).toBeTruthy();
+    expect(screen.getByText('AIR-1024 · ₹3,200 each')).toBeTruthy();
+    expect(screen.getByText('60/100 received')).toBeTruthy();
+    // One row per size, read as one line.
+    expect(screen.getByText('9 · Black · BIG')).toBeTruthy();
+    expect(
+      screen.getByLabelText('Nike Air Max · 9 · Black · BIG, ordered 100, received 60, 40 pending'),
+    ).toBeTruthy();
+    // The order's progress, with its bar, at the top.
     expect(screen.getByText('60 of 100 units')).toBeTruthy();
+  });
+
+  it('switches a part-received order to what is still pending, and what it is worth', async () => {
+    signedIn(MANAGER);
+    mockParams = { id: 'po-1' };
+    api.fetchPurchaseOrder.mockResolvedValue(
+      detail({
+        status: 'PARTIAL',
+        itemCount: 2,
+        totalOrderedQuantity: 30,
+        totalReceivedQuantity: 15,
+        items: [
+          {
+            id: 'line-1',
+            variant: VARIANT,
+            orderedQuantity: 10,
+            receivedQuantity: 10,
+            remainingQuantity: 0,
+            returnedQuantity: 0,
+            returnableQuantity: 10,
+            unitPurchasePricePaise: 320000,
+            lineTotalPaise: 3_200_000,
+          },
+          {
+            id: 'line-2',
+            variant: { ...VARIANT, variantId: 'var-2', sku: 'AIR-1024-10-BLACK', size: '10' },
+            orderedQuantity: 20,
+            receivedQuantity: 5,
+            remainingQuantity: 15,
+            returnedQuantity: 0,
+            returnableQuantity: 5,
+            unitPurchasePricePaise: 320000,
+            lineTotalPaise: 6_400_000,
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    // A size that has fully arrived says so instead of showing a zero.
+    expect(
+      await screen.findByLabelText(
+        'Nike Air Max · 9 · Black · BIG, ordered 10, received 10, all received',
+      ),
+    ).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Pending, 1 item'));
+
+    expect(screen.queryByLabelText(/^Nike Air Max · 9 · Black · BIG,/)).toBeNull();
+    expect(
+      screen.getByLabelText('Nike Air Max · 10 · Black · BIG, ordered 20, received 5, 15 pending'),
+    ).toBeTruthy();
+    // 15 still due at ₹3,200.
+    expect(screen.getByLabelText('Still due, 1 item, 15 pieces, ₹48,000')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('All'));
+    expect(screen.getByLabelText(/^Nike Air Max · 9 · Black · BIG,/)).toBeTruthy();
+  });
+
+  it('folds an article away to its heading, and back', async () => {
+    signedIn(MANAGER);
+    mockParams = { id: 'po-1' };
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+    const heading = await screen.findByRole('button', { name: /^Nike Air Max, AIR-1024,/ });
+
+    await fireEvent.press(heading);
+    expect(screen.queryByLabelText(/^Nike Air Max · 9 · Black · BIG,/)).toBeNull();
+
+    await fireEvent.press(heading);
+    expect(screen.getByLabelText(/^Nike Air Max · 9 · Black · BIG,/)).toBeTruthy();
+  });
+
+  it('shows a draft as quantities and amounts, with nothing about receiving', async () => {
+    signedIn(MANAGER);
+    mockParams = { id: 'po-1' };
+    api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    expect(
+      await screen.findByLabelText('Nike Air Max · 9 · Black · BIG, 100 pieces, ₹3,20,000'),
+    ).toBeTruthy();
+    // Column headings are hidden from screen readers: each row says it all.
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByText('Amount', hidden)).toBeTruthy();
+    expect(screen.queryByText('Recd', hidden)).toBeNull();
+    expect(screen.queryByText('Received', hidden)).toBeNull();
+  });
+
+  it("gives each size its own rate when an article's sizes cost different amounts", async () => {
+    signedIn(MANAGER);
+    mockParams = { id: 'po-1' };
+    const base = detail().items[0]!;
+    api.fetchPurchaseOrder.mockResolvedValue(
+      detail({
+        itemCount: 2,
+        items: [
+          base,
+          {
+            ...base,
+            id: 'line-2',
+            variant: { ...VARIANT, variantId: 'var-2', sku: 'AIR-1024-10-BLACK', size: '10' },
+            unitPurchasePricePaise: 300000,
+            lineTotalPaise: 30_000_000,
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<PurchaseDetailScreen />);
+
+    expect(await screen.findByText('₹3,200 each')).toBeTruthy();
+    expect(screen.getByText('₹3,000 each')).toBeTruthy();
+    expect(screen.queryByText(/AIR-1024 · ₹/)).toBeNull();
   });
 
   it('offers Receive and Cancel on an PENDING order', async () => {
@@ -568,7 +691,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.getByLabelText('Cancel order')).toBeTruthy();
@@ -583,7 +706,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.getByLabelText('Edit order')).toBeTruthy();
     expect(screen.getByLabelText('Submit to supplier')).toBeTruthy();
@@ -598,7 +721,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PARTIAL' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.getByLabelText('Receive goods')).toBeTruthy();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -610,7 +733,7 @@ describe('PurchaseDetailScreen', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'RECEIVED' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -622,7 +745,7 @@ describe('PurchaseDetailScreen', () => {
     mockParams = { id: 'po-1' };
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.queryByLabelText('Receive goods')).toBeNull();
     expect(screen.queryByLabelText('Cancel order')).toBeNull();
@@ -646,7 +769,7 @@ describe('PurchaseDetailScreen', () => {
     api.submitPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 
@@ -668,7 +791,7 @@ describe('PurchaseDetailScreen', () => {
     );
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     await fireEvent.press(screen.getByLabelText('Submit to supplier'));
 
@@ -1067,7 +1190,7 @@ describe('PurchaseDetailScreen: returns to supplier', () => {
     api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.queryByLabelText('Return to supplier')).toBeNull();
   });
@@ -1077,7 +1200,7 @@ describe('PurchaseDetailScreen: returns to supplier', () => {
     api.fetchPurchaseOrder.mockResolvedValue(detail({ status: 'PENDING' }));
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.queryByLabelText('Return to supplier')).toBeNull();
   });
@@ -1092,7 +1215,7 @@ describe('PurchaseDetailScreen: returns to supplier', () => {
     );
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(screen.queryByLabelText('Return to supplier')).toBeNull();
   });
@@ -1108,6 +1231,14 @@ describe('PurchaseDetailScreen: returns to supplier', () => {
     expect(screen.getByText('−10')).toBeTruthy();
     expect(screen.getByText('Damaged soles')).toBeTruthy();
     expect(screen.getByText('Returned to supplier')).toBeTruthy();
+    // A Ret column only because something went back (headings are hidden from
+    // screen readers: each row says it all).
+    expect(screen.getByText('Ret', { includeHiddenElements: true })).toBeTruthy();
+    expect(
+      screen.getByLabelText(
+        'Nike Air Max · 9 · Black · BIG, ordered 100, received 100, all received, 10 returned',
+      ),
+    ).toBeTruthy();
     expect(api.fetchPurchaseReturns).toHaveBeenCalled();
   });
 
@@ -1116,7 +1247,7 @@ describe('PurchaseDetailScreen: returns to supplier', () => {
     api.fetchPurchaseOrder.mockResolvedValue(returnableDetail());
 
     await renderWithProviders(<PurchaseDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(/^Nike Air Max · 9 · Black · BIG,/);
 
     expect(api.fetchPurchaseReturns).not.toHaveBeenCalled();
   });

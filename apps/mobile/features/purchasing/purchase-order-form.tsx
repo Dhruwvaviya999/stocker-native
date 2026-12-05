@@ -51,18 +51,15 @@ const MAX_LINES = 200;
  *     the model, and guessing one would put a name on a commitment nobody made
  *   - the quantity is the Phase 12 suggestion, and is editable like any other
  *
+ * The variant is the CATALOG's, read when the form opens, so the line has its
+ * purchase price and sorts into its article's size run like a picked one.
+ *
  * Ignored entirely when editing an existing order — an order already has its
  * lines, and seeding one over them would be destroying somebody's work.
  * ==================================================================
  */
 export interface PurchaseOrderSeedLine {
-  variantId: string;
-  /** The article name, or the SKU when it has none. */
-  label: string;
-  articleNo: string;
-  sku: string;
-  /** "9 · Black · BIG", or ''. */
-  variantLabel: string;
+  variant: PickedVariant;
   /** Empty string when nothing sensible can be suggested. */
   quantity: string;
 }
@@ -84,27 +81,31 @@ function lineLabel(articleName: string, variantLabel: string): string {
   return variantLabel === '' ? articleName : `${articleName} · ${variantLabel}`;
 }
 
+/** A new line for a catalog variant, at the catalog's purchase price. */
+function lineFromPicked(picked: PickedVariant, quantity: string): OrderLine {
+  const variantLabel = formatVariantLabel(picked);
+  return {
+    variantId: picked.variantId,
+    label: lineLabel(picked.articleName, variantLabel),
+    variantLabel,
+    sku: picked.sku,
+    articleNo: picked.articleNo,
+    articleName: picked.articleName,
+    size: picked.size,
+    color: picked.color,
+    sizeType: picked.sizeType,
+    quantity,
+    unitPrice: paiseToInput(picked.purchasePricePaise),
+  };
+}
+
 function initialLines(
   order: PurchaseOrderDetail | undefined,
   seed: PurchaseOrderSeedLine | undefined,
 ): OrderLine[] {
   if (order === undefined) {
-    // The seed only ever applies to a new order, and only when it names a
-    // variant — a line with no variant could not be submitted anyway.
-    return seed === undefined || seed.variantId === ''
-      ? []
-      : [
-          {
-            variantId: seed.variantId,
-            label: lineLabel(seed.label, seed.variantLabel),
-            variantLabel: seed.variantLabel,
-            sku: seed.sku,
-            articleNo: seed.articleNo,
-            articleName: seed.label,
-            quantity: seed.quantity,
-            unitPrice: '',
-          },
-        ];
+    // The seed only ever applies to a new order.
+    return seed === undefined ? [] : [lineFromPicked(seed.variant, seed.quantity)];
   }
 
   return order.items.map((item) => {
@@ -147,8 +148,10 @@ function initialLines(
  * sections match the order somebody actually thinks in: who am I buying from,
  * what am I buying, and what should I note about it.
  *
- * PRICES ARE TYPED IN RUPEES and converted to paise on submit. `inputToPaise` is
- * the single conversion point; nothing here multiplies by 100.
+ * ONLY QUANTITIES ARE TYPED. A line's rate is the catalog's purchase price when
+ * it is added, and the saved price when an order is edited; it is held in
+ * rupees and converted to paise on submit. `inputToPaise` is the single
+ * conversion point; nothing here multiplies by 100.
  *
  * The running total is computed from the typed values so it moves as they do —
  * but the SERVER recomputes the subtotal it stores, and that is the one that
@@ -190,8 +193,6 @@ export function PurchaseOrderForm({
    * arrive at receiving, which is a separate operation with its own permission.
    */
   function addOrIncrementLine(picked: PickedVariant): void {
-    const variantLabel = formatVariantLabel(picked);
-
     setLines((current) => {
       // A repeat of something already on the order changes a quantity, not the
       // number of lines, so it is never refused by the ceiling.
@@ -206,34 +207,17 @@ export function PurchaseOrderForm({
         return current.map((line) => {
           if (line.variantId !== picked.variantId) return line;
           const parsed = parseQuantity(line.quantity) ?? 0;
-          // The price is left alone — it may be a negotiated figure, and a
-          // second scan is not a request to restore the catalog default.
+          // The price is left alone: on an order being edited it is the saved
+          // one, and a second scan is not a request to restore the catalog's.
           return { ...line, quantity: String(parsed + 1) };
         });
       }
 
-      return [
-        ...current,
-        {
-          variantId: picked.variantId,
-          label: lineLabel(picked.articleName, variantLabel),
-          variantLabel,
-          sku: picked.sku,
-          articleNo: picked.articleNo,
-          articleName: picked.articleName,
-          size: picked.size,
-          color: picked.color,
-          sizeType: picked.sizeType,
-          quantity: '1',
-          // Prefilled from the catalog, and freely editable — the catalog default
-          // is a starting point, not the agreed price.
-          unitPrice: paiseToInput(picked.purchasePricePaise),
-        },
-      ];
+      return [...current, lineFromPicked(picked, '1')];
     });
   }
 
-  function updateLine(variantId: string, patch: Partial<OrderLine>): void {
+  function updateLine(variantId: string, patch: Pick<OrderLine, 'quantity'>): void {
     setLines((current) =>
       current.map((line) => (line.variantId === variantId ? { ...line, ...patch } : line)),
     );
@@ -252,9 +236,9 @@ export function PurchaseOrderForm({
       pricePaise: inputToPaise(line.unitPrice),
     }));
 
-  const invalidLine = parsedLines.find(
-    ({ quantity, pricePaise }) => quantity === null || quantity < 1 || pricePaise === null,
-  );
+  const badQuantity = parsedLines.some(({ quantity }) => quantity === null || quantity < 1);
+  // Not typed here, so not fixable here either: the price lives on the product.
+  const missingPrice = parsedLines.some(({ pricePaise }) => pricePaise === null);
 
   // The supplier case is deliberately absent: the picker renders its own inline
   // error, and repeating the same sentence at the foot of the form says it twice
@@ -262,9 +246,11 @@ export function PurchaseOrderForm({
   const validationError =
     lines.length === 0
       ? 'Add at least one item.'
-      : invalidLine !== undefined
-        ? 'Every line needs a whole quantity of at least 1 and a valid price.'
-        : null;
+      : badQuantity
+        ? 'Every line needs a whole quantity of at least 1.'
+        : missingPrice
+          ? 'An item has no purchase price. Set it on the product, then add the item again.'
+          : null;
 
   const canSubmitForm = supplierId !== null && validationError === null;
 

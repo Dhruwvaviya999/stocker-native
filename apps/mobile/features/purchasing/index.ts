@@ -44,7 +44,10 @@ export type {
   PurchaseOrderSeedLine,
 } from './purchase-order-form';
 
-export { PurchaseCard } from './purchase-card';
+export { PurchaseCard, ReceivingProgress } from './purchase-card';
+
+export { OrderItemsTable } from './order-items-table';
+export type { OrderItemsMode, OrderItemsTableProps } from './order-items-table';
 export type { PurchaseCardProps } from './purchase-card';
 
 export {
@@ -158,5 +161,5 @@ export type {
   UpdateOrderInput,
 } from './use-purchasing';
 
-export { VariantPicker } from './variant-picker';
+export { pickedFromCatalog, VariantPicker } from './variant-picker';
 export type { PickedVariant, VariantPickerProps } from './variant-picker';

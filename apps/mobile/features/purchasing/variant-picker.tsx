@@ -23,8 +23,29 @@ export interface PickedVariant {
   size?: string;
   color?: string;
   sizeType?: SizeType;
-  /** The catalog's default purchase price, used to PREFILL the line. */
+  /** The catalog's purchase price, which the line takes as its rate. */
   purchasePricePaise: number;
+}
+
+/** A catalog variant as an order line's starting point. */
+export function pickedFromCatalog(
+  product: { articleNo: string; articleName: string },
+  variant: ProductVariant,
+): PickedVariant {
+  const picked: PickedVariant = {
+    variantId: variant.id,
+    sku: variant.sku,
+    articleNo: product.articleNo,
+    articleName: product.articleName,
+    // The server applies the override, so `effectivePurchasePricePaise` is
+    // already the right answer — recomputing `override ?? base` here would be
+    // a second place for it to be wrong.
+    purchasePricePaise: variant.effectivePurchasePricePaise,
+  };
+  if (variant.size !== undefined) picked.size = variant.size;
+  if (variant.color !== undefined) picked.color = variant.color;
+  picked.sizeType = variant.sizeType;
+  return picked;
 }
 
 export interface VariantPickerProps {
@@ -81,22 +102,8 @@ export function VariantPicker({
     onClose();
   }
 
-  function pick(product: { articleNo: string; articleName: string; basePurchasePricePaise: number }, variant: ProductVariant): void {
-    const picked: PickedVariant = {
-      variantId: variant.id,
-      sku: variant.sku,
-      articleNo: product.articleNo,
-      articleName: product.articleName,
-      // The server applies the override, so `effectivePurchasePricePaise` is
-      // already the right answer — recomputing `override ?? base` here would be
-      // a second place for it to be wrong.
-      purchasePricePaise: variant.effectivePurchasePricePaise,
-    };
-    if (variant.size !== undefined) picked.size = variant.size;
-    if (variant.color !== undefined) picked.color = variant.color;
-    picked.sizeType = variant.sizeType;
-
-    onPick(picked);
+  function pick(product: { articleNo: string; articleName: string }, variant: ProductVariant): void {
+    onPick(pickedFromCatalog(product, variant));
     close();
   }
 
