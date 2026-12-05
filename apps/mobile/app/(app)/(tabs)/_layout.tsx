@@ -52,7 +52,8 @@ function TabIcon({ name, focused, color, width }: TabIconProps) {
       style={{ width, height: PILL_HEIGHT }}
       className={cn('items-center justify-center rounded-full', focused && 'bg-primary-subtle')}
     >
-      <Ionicons name={name} size={TAB_ICON_SIZE} color={color} />
+      {/* The tab bar's tint colours are theme strings. */}
+      <Ionicons name={name} size={TAB_ICON_SIZE} color={color as string} />
     </View>
   );
 }

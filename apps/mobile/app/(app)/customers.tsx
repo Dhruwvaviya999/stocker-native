@@ -203,7 +203,7 @@ export default function CustomersScreen() {
               <View className="items-center py-6">
                 <ActivityIndicator />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       ) : null}

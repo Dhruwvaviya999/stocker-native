@@ -289,7 +289,7 @@ export default function AuditScreen() {
                 Loading more…
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
       />
       )}

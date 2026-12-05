@@ -14,4 +14,6 @@ autoInstallPeers: true
 # `unrs-resolver` is a native resolver pulled in by the ESLint toolchain and
 # needs its install script to place the correct platform binary.
 allowBuilds:
+  # Ships prebuilt binaries per platform; its build script is only a fallback.
+  '@parcel/watcher': false
   unrs-resolver: true

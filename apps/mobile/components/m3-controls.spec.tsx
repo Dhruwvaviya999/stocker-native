@@ -84,7 +84,6 @@ describe('Pressable hit slop on web', () => {
     expect(hitSlopInsets(8)).toEqual({ top: 8, left: 8, bottom: 8, right: 8 });
     expect(hitSlopInsets({ top: 6, bottom: 6 })).toEqual({ top: 6, left: 0, bottom: 6, right: 0 });
     expect(hitSlopInsets(0)).toBeNull();
-    expect(hitSlopInsets(null)).toBeNull();
     expect(hitSlopInsets(undefined)).toBeNull();
   });
 

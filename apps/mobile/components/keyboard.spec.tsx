@@ -74,7 +74,9 @@ describe('useKeyboardHeight', () => {
 
 describe('KeyboardRoom', () => {
   function roomOf(label: string): ViewStyle | undefined {
-    return StyleSheet.flatten(screen.getByText(label).parent?.props.style as ViewStyle);
+    return (
+      StyleSheet.flatten(screen.getByText(label).parent?.props.style as ViewStyle) ?? undefined
+    );
   }
 
   it('on Android, shrinks the app to the space above the keyboard', async () => {

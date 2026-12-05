@@ -156,7 +156,7 @@ export default function TransfersScreen() {
               <View className="items-center py-6">
                 <ActivityIndicator />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       ) : null}

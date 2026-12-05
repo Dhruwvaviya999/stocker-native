@@ -7,7 +7,6 @@
     "icon": "./assets/images/icon.png",
     "scheme": "stocker",
     "userInterfaceStyle": "automatic",
-    "newArchEnabled": true,
     "runtimeVersion": {
       "policy": "fingerprint"
     },
@@ -41,6 +40,9 @@
     "plugins": [
       "expo-router",
       "expo-notifications",
+      "expo-font",
+      "expo-secure-store",
+      "expo-status-bar",
       [
         "expo-splash-screen",
         {

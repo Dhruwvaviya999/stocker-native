@@ -172,7 +172,7 @@ export default function LowStockScreen() {
                 Loading more…
               </Text>
             </View>
-          ) : null
+          ) : undefined
         }
       />
     </Screen>
