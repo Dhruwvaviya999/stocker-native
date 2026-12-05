@@ -227,7 +227,9 @@ export default function InventoryDetailScreen() {
                 params: {
                   variantId: product.variantId,
                   label: title,
-                  subLabel: [product.articleNo, product.sku].filter((part) => part !== '').join(' · '),
+                  articleNo: product.articleNo,
+                  sku: product.sku,
+                  variantLabel: attributes,
                   // The server's suggestion, or blank. Never a guess made here:
                   // a number this screen invented would look just as
                   // authoritative as one somebody configured.

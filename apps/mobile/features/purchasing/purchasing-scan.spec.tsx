@@ -443,8 +443,12 @@ async function scanOnce(code: string): Promise<void> {
   await closeScanner();
 }
 
-/** The value a field is currently showing, by its visible label. */
-function fieldValue(label: string, index = 0): unknown {
+/** A line's fields are named after the line: "Quantity for Nike Air Max · 9 · Black · BIG". */
+const QUANTITY = /^Quantity for /;
+const UNIT_PRICE = /^Unit price for /;
+
+/** The value a field is currently showing, by its accessible name. */
+function fieldValue(label: string | RegExp, index = 0): unknown {
   return screen.getAllByLabelText(label)[index]?.props.value;
 }
 
@@ -556,15 +560,17 @@ describe('scanning onto a purchase order', () => {
 
     await scanOnce(AIR_MAX_BARCODE);
 
-    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
-    expect(screen.getByText('AIR-1024 · AIR-1024-9-BLK')).toBeTruthy();
+    // Under its article's heading, as a row naming the variant.
+    expect(await screen.findByText('Nike Air Max')).toBeTruthy();
+    expect(screen.getByText('AIR-1024')).toBeTruthy();
+    expect(screen.getByText('9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText(/2 · ITEMS \(1\)/)).toBeTruthy();
 
-    expect(fieldValue('Quantity')).toBe('1');
+    expect(fieldValue(QUANTITY)).toBe('1');
     // ₹3,000 — `effectivePurchasePricePaise`. The ₹4,500 this variant SELLS for
     // must not appear anywhere on an order to a supplier.
-    expect(fieldValue('Unit price (₹)')).toBe('3000');
-    expect(fieldValue('Unit price (₹)')).not.toBe('4500');
+    expect(fieldValue(UNIT_PRICE)).toBe('3000');
+    expect(fieldValue(UNIT_PRICE)).not.toBe('4500');
     expect(screen.queryByText('₹4,500')).toBeNull();
   });
 
@@ -605,19 +611,19 @@ describe('scanning onto a purchase order', () => {
     await chooseSupplier();
 
     await scanOnce(AIR_MAX_BARCODE);
-    expect(fieldValue('Quantity')).toBe('1');
+    expect(fieldValue(QUANTITY)).toBe('1');
 
     await scanOnce(AIR_MAX_BARCODE);
 
     await waitFor(() => {
-      expect(fieldValue('Quantity')).toBe('2');
+      expect(fieldValue(QUANTITY)).toBe('2');
     });
-    expect(screen.getAllByLabelText('Quantity')).toHaveLength(1);
-    expect(screen.getAllByText('Nike Air Max · 9 · Black · BIG')).toHaveLength(1);
+    expect(screen.getAllByLabelText(QUANTITY)).toHaveLength(1);
+    expect(screen.getAllByText('9 · Black · BIG')).toHaveLength(1);
     expect(screen.getByText(/2 · ITEMS \(1\)/)).toBeTruthy();
     // The price is a negotiated figure. A second scan is not a request to
     // restore the catalog default, so it is left exactly as it was.
-    expect(fieldValue('Unit price (₹)')).toBe('3000');
+    expect(fieldValue(UNIT_PRICE)).toBe('3000');
   });
 
   it('keeps a hand-edited quantity when the same item is scanned again', async () => {
@@ -627,12 +633,12 @@ describe('scanning onto a purchase order', () => {
     await chooseSupplier();
 
     await scanOnce(AIR_MAX_BARCODE);
-    await fireEvent.changeText(screen.getByLabelText('Quantity'), '12');
+    await fireEvent.changeText(screen.getByLabelText(QUANTITY), '12');
 
     await scanOnce(AIR_MAX_BARCODE);
 
     await waitFor(() => {
-      expect(fieldValue('Quantity')).toBe('13');
+      expect(fieldValue(QUANTITY)).toBe('13');
     });
   });
 
@@ -645,16 +651,18 @@ describe('scanning onto a purchase order', () => {
     await scanOnce(AIR_MAX_BARCODE);
     await scanOnce(PEGASUS_BARCODE);
 
-    expect(await screen.findByText('Nike Pegasus · 8 · White · BIG')).toBeTruthy();
-    expect(screen.getByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
+    expect(await screen.findByText('Nike Pegasus')).toBeTruthy();
+    expect(screen.getByText('8 · White · BIG')).toBeTruthy();
+    expect(screen.getByText('Nike Air Max')).toBeTruthy();
+    expect(screen.getByText('9 · Black · BIG')).toBeTruthy();
     expect(screen.getByText(/2 · ITEMS \(2\)/)).toBeTruthy();
 
-    expect(screen.getAllByLabelText('Quantity')).toHaveLength(2);
-    expect(fieldValue('Quantity', 0)).toBe('1');
-    expect(fieldValue('Quantity', 1)).toBe('1');
+    expect(screen.getAllByLabelText(QUANTITY)).toHaveLength(2);
+    expect(fieldValue(QUANTITY, 0)).toBe('1');
+    expect(fieldValue(QUANTITY, 1)).toBe('1');
     // Each line takes its OWN purchase price.
-    expect(fieldValue('Unit price (₹)', 0)).toBe('3000');
-    expect(fieldValue('Unit price (₹)', 1)).toBe('4150');
+    expect(fieldValue(UNIT_PRICE, 0)).toBe('3000');
+    expect(fieldValue(UNIT_PRICE, 1)).toBe('4150');
   });
 
   it('will not put an inactive variant on the order, and says why', async () => {
@@ -677,7 +685,7 @@ describe('scanning onto a purchase order', () => {
 
     expect(screen.getByText(/2 · ITEMS \(0\)/)).toBeTruthy();
     expect(screen.getByText(/No items yet/)).toBeTruthy();
-    expect(screen.queryByLabelText('Quantity')).toBeNull();
+    expect(screen.queryByLabelText(QUANTITY)).toBeNull();
   });
 });
 
@@ -793,7 +801,7 @@ describe('submitting a scanned order', () => {
     await chooseSupplier();
 
     await scanOnce(AIR_MAX_BARCODE);
-    await fireEvent.changeText(screen.getByLabelText('Unit price (₹)'), '2750.50');
+    await fireEvent.changeText(screen.getByLabelText(UNIT_PRICE), '2750.50');
 
     await fireEvent.press(screen.getByLabelText('Save draft'));
     await waitFor(() => {
@@ -834,9 +842,11 @@ describe('the picker path', () => {
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
     await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG'));
 
-    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
-    expect(fieldValue('Quantity')).toBe('1');
-    expect(fieldValue('Unit price (₹)')).toBe('3000');
+    expect(
+      await screen.findByLabelText('Quantity for Nike Air Max · 9 · Black · BIG'),
+    ).toBeTruthy();
+    expect(fieldValue(QUANTITY)).toBe('1');
+    expect(fieldValue(UNIT_PRICE)).toBe('3000');
 
     // The catalog was searched on the SERVER — never loaded to be filtered here.
     expect(catalogApi.fetchProducts).toHaveBeenCalledWith(
@@ -871,7 +881,7 @@ describe('the picker path', () => {
     await fireEvent.press(screen.getByLabelText('Add item'));
     await fireEvent.press(await screen.findByLabelText('Nike Air Max'));
     await fireEvent.press(await screen.findByLabelText('AIR-1024-9-BLK, 9 · Black · BIG'));
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText('Quantity for Nike Air Max · 9 · Black · BIG');
 
     await scanOnce(AIR_MAX_BARCODE);
 

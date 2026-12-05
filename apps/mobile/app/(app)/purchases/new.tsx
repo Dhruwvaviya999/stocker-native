@@ -29,7 +29,9 @@ export default function NewPurchaseOrderScreen() {
   const params = useLocalSearchParams<{
     variantId?: string;
     label?: string;
-    subLabel?: string;
+    articleNo?: string;
+    sku?: string;
+    variantLabel?: string;
     quantity?: string;
   }>();
 
@@ -39,7 +41,9 @@ export default function NewPurchaseOrderScreen() {
       : {
           variantId: params.variantId,
           label: params.label ?? 'Selected item',
-          subLabel: params.subLabel ?? '',
+          articleNo: params.articleNo ?? '',
+          sku: params.sku ?? '',
+          variantLabel: params.variantLabel ?? '',
           quantity: params.quantity ?? '',
         };
 

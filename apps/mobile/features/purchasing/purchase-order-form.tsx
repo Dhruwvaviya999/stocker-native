@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { Button, Card, Divider, Pressable, Text } from '@/components/ui';
-import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
+import { Button, Card, Divider, Text } from '@/components/ui';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,
   isOperable,
@@ -15,12 +15,16 @@ import {
 import { useThemeColors } from '@/lib/theme';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
 
+import {
+  groupOrderLines,
+  OrderLinesTable,
+  parseQuantity,
+  type OrderLine,
+} from './order-lines-table';
 import { SupplierPicker } from './supplier-picker';
 import type { PurchaseOrderDetail } from './types';
 import type { PurchaseOrderInput } from './api';
 import { VariantPicker, type PickedVariant } from './variant-picker';
-
-const ICON_SIZE = 18;
 
 /**
  * The most lines either document may carry.
@@ -33,15 +37,6 @@ const ICON_SIZE = 18;
  * on the scan that would have broken it.
  */
 const MAX_LINES = 200;
-
-/** One line as it is being edited. Strings, so a half-typed value is valid. */
-interface DraftLine {
-  variantId: string;
-  label: string;
-  subLabel: string;
-  quantity: string;
-  unitPrice: string;
-}
 
 /**
  * One line to seed a NEW order with.
@@ -62,8 +57,12 @@ interface DraftLine {
  */
 export interface PurchaseOrderSeedLine {
   variantId: string;
+  /** The article name, or the SKU when it has none. */
   label: string;
-  subLabel: string;
+  articleNo: string;
+  sku: string;
+  /** "9 · Black · BIG", or ''. */
+  variantLabel: string;
   /** Empty string when nothing sensible can be suggested. */
   quantity: string;
 }
@@ -80,30 +79,64 @@ export interface PurchaseOrderFormProps {
   onCancel: () => void;
 }
 
+/** "Nike Air Max · 9 · Black · BIG", or the article alone when the variant has no attributes. */
+function lineLabel(articleName: string, variantLabel: string): string {
+  return variantLabel === '' ? articleName : `${articleName} · ${variantLabel}`;
+}
+
 function initialLines(
   order: PurchaseOrderDetail | undefined,
   seed: PurchaseOrderSeedLine | undefined,
-): DraftLine[] {
+): OrderLine[] {
   if (order === undefined) {
     // The seed only ever applies to a new order, and only when it names a
     // variant — a line with no variant could not be submitted anyway.
     return seed === undefined || seed.variantId === ''
       ? []
-      : [{ ...seed, unitPrice: '' }];
+      : [
+          {
+            variantId: seed.variantId,
+            label: lineLabel(seed.label, seed.variantLabel),
+            variantLabel: seed.variantLabel,
+            sku: seed.sku,
+            articleNo: seed.articleNo,
+            articleName: seed.label,
+            quantity: seed.quantity,
+            unitPrice: '',
+          },
+        ];
   }
 
-  return order.items.map((item) => ({
-    variantId: item.variant?.variantId ?? '',
-    label:
-      item.variant === null
-        ? 'Unknown item'
-        : `${item.variant.articleName}${
-            formatVariantLabel(item.variant) === '' ? '' : ` · ${formatVariantLabel(item.variant)}`
-          }`,
-    subLabel: item.variant?.sku ?? '',
-    quantity: String(item.orderedQuantity),
-    unitPrice: paiseToInput(item.unitPurchasePricePaise),
-  }));
+  return order.items.map((item) => {
+    const quantity = String(item.orderedQuantity);
+    const unitPrice = paiseToInput(item.unitPurchasePricePaise);
+    if (item.variant === null) {
+      return {
+        variantId: '',
+        label: 'Unknown item',
+        variantLabel: '',
+        sku: '',
+        articleNo: '',
+        articleName: 'Unknown item',
+        quantity,
+        unitPrice,
+      };
+    }
+    const variantLabel = formatVariantLabel(item.variant);
+    return {
+      variantId: item.variant.variantId,
+      label: lineLabel(item.variant.articleName, variantLabel),
+      variantLabel,
+      sku: item.variant.sku,
+      articleNo: item.variant.articleNo,
+      articleName: item.variant.articleName,
+      size: item.variant.size,
+      color: item.variant.color,
+      sizeType: item.variant.sizeType,
+      quantity,
+      unitPrice,
+    };
+  });
 }
 
 /**
@@ -134,7 +167,7 @@ export function PurchaseOrderForm({
 
   const [supplierId, setSupplierId] = useState<string | null>(order?.supplier?.id ?? null);
   const [supplierName, setSupplierName] = useState<string | null>(order?.supplier?.name ?? null);
-  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(order, seedLine));
+  const [lines, setLines] = useState<OrderLine[]>(() => initialLines(order, seedLine));
   const [reference, setReference] = useState(order?.supplierReference ?? '');
   const [notes, setNotes] = useState(order?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -157,7 +190,7 @@ export function PurchaseOrderForm({
    * arrive at receiving, which is a separate operation with its own permission.
    */
   function addOrIncrementLine(picked: PickedVariant): void {
-    const attributes = formatVariantLabel(picked);
+    const variantLabel = formatVariantLabel(picked);
 
     setLines((current) => {
       // A repeat of something already on the order changes a quantity, not the
@@ -172,9 +205,7 @@ export function PurchaseOrderForm({
       if (current.some((line) => line.variantId === picked.variantId)) {
         return current.map((line) => {
           if (line.variantId !== picked.variantId) return line;
-          const parsed = /^\d+$/.test(line.quantity.trim())
-            ? Number.parseInt(line.quantity.trim(), 10)
-            : 0;
+          const parsed = parseQuantity(line.quantity) ?? 0;
           // The price is left alone — it may be a negotiated figure, and a
           // second scan is not a request to restore the catalog default.
           return { ...line, quantity: String(parsed + 1) };
@@ -185,9 +216,14 @@ export function PurchaseOrderForm({
         ...current,
         {
           variantId: picked.variantId,
-          label:
-            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
-          subLabel: `${picked.articleNo} · ${picked.sku}`,
+          label: lineLabel(picked.articleName, variantLabel),
+          variantLabel,
+          sku: picked.sku,
+          articleNo: picked.articleNo,
+          articleName: picked.articleName,
+          size: picked.size,
+          color: picked.color,
+          sizeType: picked.sizeType,
           quantity: '1',
           // Prefilled from the catalog, and freely editable — the catalog default
           // is a starting point, not the agreed price.
@@ -197,7 +233,7 @@ export function PurchaseOrderForm({
     });
   }
 
-  function updateLine(variantId: string, patch: Partial<DraftLine>): void {
+  function updateLine(variantId: string, patch: Partial<OrderLine>): void {
     setLines((current) =>
       current.map((line) => (line.variantId === variantId ? { ...line, ...patch } : line)),
     );
@@ -207,22 +243,17 @@ export function PurchaseOrderForm({
     setLines((current) => current.filter((line) => line.variantId !== variantId));
   }
 
-  const parsedLines = lines.map((line) => {
-    const quantity = /^\d+$/.test(line.quantity.trim())
-      ? Number.parseInt(line.quantity.trim(), 10)
-      : null;
-    const pricePaise = inputToPaise(line.unitPrice);
-    return { line, quantity, pricePaise };
-  });
+  // In the table's order, so the saved order lists its lines as the form did.
+  const parsedLines = groupOrderLines(lines)
+    .flatMap((group) => group.lines)
+    .map((line) => ({
+      line,
+      quantity: parseQuantity(line.quantity),
+      pricePaise: inputToPaise(line.unitPrice),
+    }));
 
   const invalidLine = parsedLines.find(
     ({ quantity, pricePaise }) => quantity === null || quantity < 1 || pricePaise === null,
-  );
-
-  const subtotalPaise = parsedLines.reduce(
-    (sum, { quantity, pricePaise }) =>
-      sum + (quantity ?? 0) * (pricePaise ?? 0),
-    0,
   );
 
   // The supplier case is deliberately absent: the picker renders its own inline
@@ -307,78 +338,12 @@ export function PurchaseOrderForm({
             </Text>
           </Card>
         ) : (
-          lines.map(({ variantId, label, subLabel, quantity, unitPrice }) => {
-            const parsed = parsedLines.find((entry) => entry.line.variantId === variantId);
-            const lineTotal = (parsed?.quantity ?? 0) * (parsed?.pricePaise ?? 0);
-
-            return (
-              <Card key={variantId} padding="md" className="gap-3">
-                <View className="flex-row items-start gap-2">
-                  <View className="flex-1 gap-0.5">
-                    <Text variant="bodySm" weight="medium" numberOfLines={2}>
-                      {label}
-                    </Text>
-                    <Text variant="caption" tone="subtle" numberOfLines={1}>
-                      {subLabel}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => removeLine(variantId)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${label}`}
-                    className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                  >
-                    <Ionicons name="close" size={ICON_SIZE} color={colors.destructive} />
-                  </Pressable>
-                </View>
-
-                <View className="flex-row gap-3">
-                  <View className="flex-1">
-                    <TextInput
-                      label="Quantity"
-                      value={quantity}
-                      onChangeText={(value) => updateLine(variantId, { quantity: value })}
-                      keyboardType="number-pad"
-                      inputMode="numeric"
-                      placeholder="0"
-                    />
-                  </View>
-                  <View className="flex-1">
-                    <TextInput
-                      label="Unit price (₹)"
-                      value={unitPrice}
-                      onChangeText={(value) => updateLine(variantId, { unitPrice: value })}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                    />
-                  </View>
-                </View>
-
-                <View className="flex-row items-center justify-between">
-                  <Text variant="caption" tone="subtle">
-                    Line total
-                  </Text>
-                  <Text variant="bodySm" weight="semibold">
-                    {formatPaise(lineTotal)}
-                  </Text>
-                </View>
-              </Card>
-            );
-          })
-        )}
-
-        {lines.length === 0 ? null : (
-          <Card padding="md" className="gap-2">
-            <View className="flex-row items-center justify-between">
-              <Text variant="bodySm" weight="semibold">
-                Subtotal
-              </Text>
-              <Text variant="body" weight="semibold">
-                {formatPaise(subtotalPaise)}
-              </Text>
-            </View>
-          </Card>
+          <OrderLinesTable
+            lines={lines}
+            showErrors={touched}
+            onChange={updateLine}
+            onRemove={removeLine}
+          />
         )}
       </View>
 
