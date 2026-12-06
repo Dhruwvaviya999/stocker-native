@@ -17,6 +17,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react-nativ
 import SalesScreen from '@/app/(app)/(tabs)/sales';
 import CustomerDetailScreen from '@/app/(app)/customers/[id]';
 import CustomersScreen from '@/app/(app)/customers';
+import EditSaleScreen from '@/app/(app)/sales/edit';
 import FulfilScreen from '@/app/(app)/sales/fulfil';
 import NewSaleScreen from '@/app/(app)/sales/new';
 import ReturnScreen from '@/app/(app)/sales/return';
@@ -362,22 +363,117 @@ describe('SalesScreen', () => {
 /* ========================================================================= */
 
 describe('SaleDetailScreen', () => {
+  /** The line's row, as a screen reader names it: label first, then its figures. */
+  const ROW = /^Nike Air Max · 9 · Black · BIG,/;
+
   beforeEach(() => {
     mockParams = { id: 'sale-1' };
   });
 
-  it('shows the lines with quantity, unit price and line total', async () => {
+  it('shows each line as a compact row under its article', async () => {
     signedIn(STAFF);
     await renderWithProviders(<SaleDetailScreen />);
 
-    expect(await screen.findByText('Nike Air Max · 9 · Black · BIG')).toBeTruthy();
-    expect(screen.getByText('2 × ₹4,500')).toBeTruthy();
+    expect(
+      await screen.findByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, ₹9,000'),
+    ).toBeTruthy();
+    // One rate for the whole article, so it is said once, on its heading.
+    expect(screen.getByText('AIR-1024 · ₹4,500 each')).toBeTruthy();
+    expect(screen.getByLabelText('Subtotal, 1 item, 2 pieces, ₹9,000')).toBeTruthy();
+    // At a glance in the summary, and again under the table.
+    expect(screen.getAllByText('1 item · 2 pcs')).toHaveLength(2);
+  });
+
+  it("keeps an article's sizes together in size order, each with its rate when they differ", async () => {
+    signedIn(STAFF);
+    api.fetchSale.mockResolvedValue(
+      detail({
+        itemCount: 3,
+        totalQuantity: 4,
+        subtotalPaise: 1_449_900,
+        items: [
+          {
+            id: 'line-10',
+            variant: { ...VARIANT, variantId: 'var-10', sku: 'AIR-1024-10-BLACK', size: '10' },
+            quantity: 1,
+            unitSellingPricePaise: 420_000,
+            lineTotalPaise: 420_000,
+          },
+          {
+            id: 'line-puma',
+            variant: {
+              ...VARIANT,
+              variantId: 'var-puma',
+              productId: 'prod-2',
+              articleNo: 'CLS-2048',
+              articleName: 'Puma Classic',
+              sku: 'CLS-2048-8-WHITE',
+              size: '8',
+              color: 'White',
+            },
+            quantity: 1,
+            unitSellingPricePaise: 129_900,
+            lineTotalPaise: 129_900,
+          },
+          {
+            id: 'line-9',
+            variant: VARIANT,
+            quantity: 2,
+            unitSellingPricePaise: 450_000,
+            lineTotalPaise: 900_000,
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<SaleDetailScreen />);
+    await screen.findByLabelText(ROW);
+
+    expect(
+      screen
+        .getAllByLabelText(/^(Nike Air Max|Puma Classic) · /)
+        .map((row) => String(row.props.accessibilityLabel)),
+    ).toEqual([
+      'Nike Air Max · 9 · Black · BIG, 2 pieces, ₹4,500 each, ₹9,000',
+      'Nike Air Max · 10 · Black · BIG, 1 piece, ₹4,200 each, ₹4,200',
+      'Puma Classic · 8 · White · BIG, 1 piece, ₹1,299',
+    ]);
+    // Two rates for one article: the heading gives none, each size its own.
+    expect(screen.getByText('AIR-1024')).toBeTruthy();
+    expect(screen.getByText('₹4,200 each')).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max, AIR-1024, 3 pieces, ₹13,200')).toBeTruthy();
+  });
+
+  it('folds an article away to its heading, and back', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<SaleDetailScreen />);
+    const heading = await screen.findByRole('button', { name: /^Nike Air Max, AIR-1024,/ });
+
+    await fireEvent.press(heading);
+    expect(screen.queryByLabelText(ROW)).toBeNull();
+
+    await fireEvent.press(heading);
+    expect(screen.getByLabelText(ROW)).toBeTruthy();
+  });
+
+  it('puts the date, the phone and the confirmation in the summary', async () => {
+    signedIn(STAFF);
+    api.fetchSale.mockResolvedValue(detail({ confirmedAt: '2026-08-24T10:42:00.000Z' }));
+
+    await renderWithProviders(<SaleDetailScreen />);
+    await screen.findByLabelText(ROW);
+
+    expect(screen.getByText('Sale date')).toBeTruthy();
+    expect(screen.getByText('Phone')).toBeTruthy();
+    expect(screen.getByText('+91 98200 12345')).toBeTruthy();
+    // The status badge, and the fact with its time.
+    expect(screen.getAllByText('Confirmed')).toHaveLength(2);
   });
 
   it('offers Fulfil and Cancel on a CONFIRMED sale — and never Edit', async () => {
     signedIn(MANAGER);
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     expect(screen.getByLabelText('Fulfil sale')).toBeTruthy();
     expect(screen.getByLabelText('Cancel sale')).toBeTruthy();
@@ -390,7 +486,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'DRAFT' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     expect(screen.getByLabelText('Edit sale')).toBeTruthy();
     expect(screen.getByLabelText('Confirm sale')).toBeTruthy();
@@ -404,7 +500,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     expect(screen.queryByLabelText('Cancel sale')).toBeNull();
     expect(screen.getByLabelText('Return sale')).toBeTruthy();
@@ -415,7 +511,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'RETURNED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     for (const label of ['Edit sale', 'Confirm sale', 'Cancel sale', 'Fulfil sale', 'Return sale']) {
       expect(screen.queryByLabelText(label)).toBeNull();
@@ -427,7 +523,7 @@ describe('SaleDetailScreen', () => {
     api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     expect(screen.queryByLabelText('Return sale')).toBeNull();
   });
@@ -449,11 +545,54 @@ describe('SaleDetailScreen', () => {
 
     await renderWithProviders(<SaleDetailScreen />);
 
-    expect(await screen.findByText('FULFILMENT')).toBeTruthy();
-    expect(screen.getByText('Taken from')).toBeTruthy();
-    expect(screen.getByText('Shop')).toBeTruthy();
+    expect(await screen.findByText('STOCK MOVEMENTS')).toBeTruthy();
+    expect(screen.getByText('Fulfilled from Shop')).toBeTruthy();
+    // The whole sale left, so the count is the sale's.
+    expect(screen.getByText('−2')).toBeTruthy();
+    expect(screen.getByText(/· by Dhruw$/)).toBeTruthy();
     // Published so somebody can read it back when a movement is queried.
-    expect(screen.getByText('fulfil-abc12345')).toBeTruthy();
+    expect(screen.getByText('Ref fulfil-abc12345')).toBeTruthy();
+  });
+
+  it('shows a return under the fulfilment it undid', async () => {
+    signedIn(MANAGER);
+    api.fetchSale.mockResolvedValue(
+      detail({
+        status: 'RETURNED',
+        fulfillment: {
+          location: 'SHOP',
+          by: { id: 'user-1', name: 'Dhruw' },
+          at: '2026-08-24T10:42:00.000Z',
+          idempotencyKey: 'fulfil-abc12345',
+          movementIds: ['mv-1'],
+        },
+        returnRecord: {
+          location: 'GODOWN',
+          by: null,
+          at: '2026-08-25T09:00:00.000Z',
+          notes: 'Wrong size',
+          idempotencyKey: 'return-def67890',
+          movementIds: ['mv-2'],
+        },
+      }),
+    );
+
+    await renderWithProviders(<SaleDetailScreen />);
+
+    expect(await screen.findByText('Returned to Godown')).toBeTruthy();
+    expect(screen.getByText('+2')).toBeTruthy();
+    expect(screen.getByText(/· by Unknown user$/)).toBeTruthy();
+    expect(screen.getByText('Wrong size')).toBeTruthy();
+    expect(screen.getByText('Ref return-def67890')).toBeTruthy();
+    expect(screen.getByText('Fulfilled from Shop')).toBeTruthy();
+  });
+
+  it('shows no stock movements before the goods have gone', async () => {
+    signedIn(MANAGER);
+    await renderWithProviders(<SaleDetailScreen />);
+    await screen.findByLabelText(ROW);
+
+    expect(screen.queryByText('STOCK MOVEMENTS')).toBeNull();
   });
 
   it('confirms through the confirm route', async () => {
@@ -462,7 +601,7 @@ describe('SaleDetailScreen', () => {
     api.confirmSale.mockResolvedValue(detail({ status: 'CONFIRMED' }));
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -485,7 +624,7 @@ describe('SaleDetailScreen', () => {
     );
 
     await renderWithProviders(<SaleDetailScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(ROW);
 
     await fireEvent.press(screen.getByLabelText('Confirm sale'));
 
@@ -550,6 +689,163 @@ describe('NewSaleScreen', () => {
         expect.anything(),
       );
     });
+  });
+});
+
+/* ========================================================================= */
+/* Editing: the items table and the rate                                     */
+/* ========================================================================= */
+
+describe('EditSaleScreen', () => {
+  const LABEL = 'Nike Air Max · 9 · Black · BIG';
+  const LABEL_10 = 'Nike Air Max · 10 · Black · BIG';
+
+  /** A draft with two sizes of one article, both at the catalog's ₹4,500. */
+  function twoSizes(): SaleDetail {
+    return detail({
+      status: 'DRAFT',
+      itemCount: 2,
+      totalQuantity: 3,
+      subtotalPaise: 1_350_000,
+      items: [
+        {
+          id: 'line-1',
+          variant: VARIANT,
+          quantity: 2,
+          unitSellingPricePaise: 450_000,
+          lineTotalPaise: 900_000,
+        },
+        {
+          id: 'line-2',
+          variant: { ...VARIANT, variantId: 'var-10', sku: 'AIR-1024-10-BLACK', size: '10' },
+          quantity: 1,
+          unitSellingPricePaise: 450_000,
+          lineTotalPaise: 450_000,
+        },
+      ],
+    });
+  }
+
+  function rateButton(label: string, rate: string) {
+    return screen.getByRole('button', { name: `Rate for ${label}, ${rate}` });
+  }
+
+  /** Taps a line's rate and types a new one into the sheet. */
+  async function typeRate(label: string, rate: string, current = '₹4,500'): Promise<void> {
+    await fireEvent.press(rateButton(label, current));
+    await fireEvent.changeText(await screen.findByLabelText('Rate'), rate);
+  }
+
+  /** The items the form sent to the server. */
+  function savedItems(): unknown {
+    const input = api.updateSale.mock.calls[0]?.[1] as { items?: unknown } | undefined;
+    return input?.items;
+  }
+
+  beforeEach(() => {
+    mockParams = { id: 'sale-1' };
+    api.fetchSale.mockResolvedValue(detail({ status: 'DRAFT' }));
+    api.updateSale.mockResolvedValue(detail({ status: 'DRAFT' }));
+  });
+
+  it('lists the lines as a table with only the quantity typed', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<EditSaleScreen />);
+
+    expect((await screen.findByLabelText(`Quantity for ${LABEL}`)).props.value).toBe('2');
+    // The rate is shown, not a field on every row.
+    expect(rateButton(LABEL, '₹4,500')).toBeTruthy();
+    expect(screen.queryByLabelText(/^Unit price for /)).toBeNull();
+    expect(screen.getByLabelText('Subtotal, 1 item, 2 pieces, ₹9,000')).toBeTruthy();
+  });
+
+  it('gives a line a new rate from its rate, and saves it', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<EditSaleScreen />);
+    await screen.findByLabelText(`Quantity for ${LABEL}`);
+
+    await typeRate(LABEL, '4200');
+    // One size of the article: nothing to apply it to beyond this line.
+    expect(screen.queryByRole('switch')).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByRole('button', { name: `Rate for ${LABEL}, ₹4,200` })).toBeTruthy();
+    expect(screen.getByLabelText('Subtotal, 1 item, 2 pieces, ₹8,400')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Save changes'));
+
+    await waitFor(() => {
+      expect(api.updateSale).toHaveBeenCalledTimes(1);
+    });
+    expect(savedItems()).toEqual([{ variant: 'var-1', quantity: 2, unitSellingPricePaise: 420_000 }]);
+  });
+
+  it('changes only the size that was tapped, by default', async () => {
+    signedIn(STAFF);
+    api.fetchSale.mockResolvedValue(twoSizes());
+    await renderWithProviders(<EditSaleScreen />);
+    await screen.findByLabelText(`Quantity for ${LABEL_10}`);
+
+    await typeRate(LABEL_10, '4100');
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByRole('button', { name: `Rate for ${LABEL_10}, ₹4,100` })).toBeTruthy();
+    expect(rateButton(LABEL, '₹4,500')).toBeTruthy();
+  });
+
+  it('gives every size of the article the same rate at once', async () => {
+    signedIn(STAFF);
+    api.fetchSale.mockResolvedValue(twoSizes());
+    await renderWithProviders(<EditSaleScreen />);
+    await screen.findByLabelText(`Quantity for ${LABEL}`);
+
+    await typeRate(LABEL, '4000');
+    await fireEvent.press(screen.getByRole('switch', { name: 'Same rate for all 2 sizes' }));
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+
+    expect(await screen.findByRole('button', { name: `Rate for ${LABEL}, ₹4,000` })).toBeTruthy();
+    expect(rateButton(LABEL_10, '₹4,000')).toBeTruthy();
+    expect(screen.getByLabelText('Subtotal, 2 items, 3 pieces, ₹12,000')).toBeTruthy();
+
+    await fireEvent.press(screen.getByLabelText('Save changes'));
+
+    await waitFor(() => {
+      expect(api.updateSale).toHaveBeenCalledTimes(1);
+    });
+    expect(savedItems()).toEqual([
+      { variant: 'var-1', quantity: 2, unitSellingPricePaise: 400_000 },
+      { variant: 'var-10', quantity: 1, unitSellingPricePaise: 400_000 },
+    ]);
+  });
+
+  it('will not apply a rate that is not a price', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<EditSaleScreen />);
+    await screen.findByLabelText(`Quantity for ${LABEL}`);
+
+    await typeRate(LABEL, '');
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Rate is required.')).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByLabelText('Rate'), '42.505');
+    expect(
+      await screen.findByText('Enter the rate as a number, up to two decimal places.'),
+    ).toBeTruthy();
+
+    // Still open, and the line keeps its rate.
+    await fireEvent.press(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: `Rate for ${LABEL}, ₹4,500` })).toBeTruthy();
+  });
+
+  it('says what to fix when a quantity is missing', async () => {
+    signedIn(STAFF);
+    await renderWithProviders(<EditSaleScreen />);
+
+    await fireEvent.changeText(await screen.findByLabelText(`Quantity for ${LABEL}`), '');
+    await fireEvent.press(screen.getByLabelText('Save changes'));
+
+    expect(await screen.findByText('Every line needs a whole quantity of at least 1.')).toBeTruthy();
+    expect(api.updateSale).not.toHaveBeenCalled();
   });
 });
 

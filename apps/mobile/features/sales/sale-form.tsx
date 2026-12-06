@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { TextInput } from '@/components/form';
-import { Button, Card, Divider, Pressable, Text } from '@/components/ui';
-import { formatPaise, inputToPaise, paiseToInput } from '@/lib/format';
+import { Button, Card, Divider, Text } from '@/components/ui';
+import { inputToPaise, paiseToInput } from '@/lib/format';
 import {
   describeScan,
   isOperable,
@@ -14,13 +14,18 @@ import {
 } from '@/features/scanner';
 import { useThemeColors } from '@/lib/theme';
 import { formatVariantLabel } from '@/features/catalog/variant-label';
+import {
+  groupOrderLines,
+  OrderLinesTable,
+  parseQuantity,
+  type OrderLine,
+} from '@/features/purchasing/order-lines-table';
 
 import type { SaleItemInput } from './api';
 import { CustomerPicker } from './customer-picker';
+import { SaleRateSheet, type RateScope } from './sale-rate-sheet';
 import { SaleVariantPicker, type PickedSaleVariant } from './sale-variant-picker';
 import type { SaleDetail } from './types';
-
-const ICON_SIZE = 18;
 
 /**
  * The most lines either document may carry.
@@ -33,15 +38,6 @@ const ICON_SIZE = 18;
  * on the scan that would have broken it.
  */
 const MAX_LINES = 200;
-
-/** One line as it is being edited. Strings, so a half-typed value is valid. */
-interface DraftLine {
-  variantId: string;
-  label: string;
-  subLabel: string;
-  quantity: string;
-  unitPrice: string;
-}
 
 /**
  * What the form produces.
@@ -69,21 +65,62 @@ export interface SaleFormProps {
   onCancel: () => void;
 }
 
-function initialLines(sale: SaleDetail | undefined): DraftLine[] {
+/** "Nike Air Max · 9 · Black · BIG", or the article alone when the variant has no attributes. */
+function lineLabel(articleName: string, variantLabel: string): string {
+  return variantLabel === '' ? articleName : `${articleName} · ${variantLabel}`;
+}
+
+/** A new line for a catalog variant, at the catalog's selling price. */
+function lineFromPicked(picked: PickedSaleVariant, quantity: string): OrderLine {
+  const variantLabel = formatVariantLabel(picked);
+  return {
+    variantId: picked.variantId,
+    label: lineLabel(picked.articleName, variantLabel),
+    variantLabel,
+    sku: picked.sku,
+    articleNo: picked.articleNo,
+    articleName: picked.articleName,
+    size: picked.size,
+    color: picked.color,
+    sizeType: picked.sizeType,
+    quantity,
+    // Prefilled from the catalog, and changeable: the catalog price is a
+    // starting point, not the price this customer was given.
+    unitPrice: paiseToInput(picked.sellingPricePaise),
+  };
+}
+
+function initialLines(sale: SaleDetail | undefined): OrderLine[] {
   if (sale === undefined) return [];
 
   return sale.items.map((item) => {
-    const attributes = item.variant === null ? '' : formatVariantLabel(item.variant);
-
+    const quantity = String(item.quantity);
+    const unitPrice = paiseToInput(item.unitSellingPricePaise);
+    if (item.variant === null) {
+      return {
+        variantId: '',
+        label: 'Unknown item',
+        variantLabel: '',
+        sku: '',
+        articleNo: '',
+        articleName: 'Unknown item',
+        quantity,
+        unitPrice,
+      };
+    }
+    const variantLabel = formatVariantLabel(item.variant);
     return {
-      variantId: item.variant?.variantId ?? '',
-      label:
-        item.variant === null
-          ? 'Unknown item'
-          : `${item.variant.articleName}${attributes === '' ? '' : ` · ${attributes}`}`,
-      subLabel: item.variant?.sku ?? '',
-      quantity: String(item.quantity),
-      unitPrice: paiseToInput(item.unitSellingPricePaise),
+      variantId: item.variant.variantId,
+      label: lineLabel(item.variant.articleName, variantLabel),
+      variantLabel,
+      sku: item.variant.sku,
+      articleNo: item.variant.articleNo,
+      articleName: item.variant.articleName,
+      size: item.variant.size,
+      color: item.variant.color,
+      sizeType: item.variant.sizeType,
+      quantity,
+      unitPrice,
     };
   });
 }
@@ -95,12 +132,16 @@ function initialLines(sale: SaleDetail | undefined): DraftLine[] {
  * sections match the order somebody at a counter actually thinks in: who is this
  * for, what are they buying, and is there anything to note.
  *
- * PRICES ARE TYPED IN RUPEES and converted to paise on submit. `inputToPaise` is
- * the single conversion point; nothing here multiplies by 100.
+ * THE ITEMS ARE A TABLE, grouped by article, the way a basket of sizes is
+ * checked. Only quantities are typed.
  *
- * THE PRICE IS EDITABLE, and prefilled from the catalog. A shop gives discounts,
- * and a form that refused to record one would be a form people worked around by
- * recording the wrong sale.
+ * THE PRICE CAN BE CHANGED, and is prefilled from the catalog. A shop gives
+ * discounts, and a form that refused to record one would be a form people
+ * worked around by recording the wrong sale. The table shows each rate; a tap
+ * on it opens `SaleRateSheet`, which can re-price one size or the whole
+ * article. Rates are held in rupees and converted to paise on submit;
+ * `inputToPaise` is the single conversion point, and nothing here multiplies
+ * by 100.
  *
  * The running total is computed from the typed values so it moves as they do —
  * but the SERVER recomputes the subtotal it stores, and that is the one that
@@ -121,11 +162,15 @@ export function SaleForm({
 
   const [customerId, setCustomerId] = useState<string | null>(sale?.customer?.id ?? null);
   const [customerName, setCustomerName] = useState<string | null>(sale?.customer?.name ?? null);
-  const [lines, setLines] = useState<DraftLine[]>(() => initialLines(sale));
+  const [lines, setLines] = useState<OrderLine[]>(() => initialLines(sale));
   const [notes, setNotes] = useState(sale?.notes ?? '');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [touched, setTouched] = useState(false);
+  // The line whose rate is being changed. Kept after the sheet is closed, so
+  // the sheet does not go blank while it slides away.
+  const [rateLineId, setRateLineId] = useState<string | null>(null);
+  const [rateOpen, setRateOpen] = useState(false);
 
   /**
    * Puts a variant on the sale, or adds one to the line already there.
@@ -145,8 +190,6 @@ export function SaleForm({
    * field currently reads "2." would lose a real event to a formatting detail.
    */
   function addOrIncrementLine(picked: PickedSaleVariant): void {
-    const attributes = formatVariantLabel(picked);
-
     setLines((current) => {
       const existing = current.find((line) => line.variantId === picked.variantId);
 
@@ -157,9 +200,7 @@ export function SaleForm({
       if (existing !== undefined) {
         return current.map((line) => {
           if (line.variantId !== picked.variantId) return line;
-          const parsed = /^\d+$/.test(line.quantity.trim())
-            ? Number.parseInt(line.quantity.trim(), 10)
-            : 0;
+          const parsed = parseQuantity(line.quantity) ?? 0;
           // The PRICE IS LEFT ALONE. It may have been discounted by hand a
           // moment ago, and a second scan of the same item is not a request to
           // put the catalog price back.
@@ -167,23 +208,11 @@ export function SaleForm({
         });
       }
 
-      return [
-        ...current,
-        {
-          variantId: picked.variantId,
-          label:
-            attributes === '' ? picked.articleName : `${picked.articleName} · ${attributes}`,
-          subLabel: `${picked.articleNo} · ${picked.sku}`,
-          quantity: '1',
-          // Prefilled from the catalog, and freely editable — the catalog price is
-          // a starting point, not the price this customer was given.
-          unitPrice: paiseToInput(picked.sellingPricePaise),
-        },
-      ];
+      return [...current, lineFromPicked(picked, '1')];
     });
   }
 
-  function updateLine(variantId: string, patch: Partial<DraftLine>): void {
+  function updateLine(variantId: string, patch: Pick<OrderLine, 'quantity'>): void {
     setLines((current) =>
       current.map((line) => (line.variantId === variantId ? { ...line, ...patch } : line)),
     );
@@ -193,33 +222,50 @@ export function SaleForm({
     setLines((current) => current.filter((line) => line.variantId !== variantId));
   }
 
-  const parsedLines = lines.map((line) => {
-    const quantity = /^\d+$/.test(line.quantity.trim())
-      ? Number.parseInt(line.quantity.trim(), 10)
-      : null;
-    const pricePaise = inputToPaise(line.unitPrice);
-    return { line, quantity, pricePaise };
-  });
+  const groups = groupOrderLines(lines);
+  const rateLine = lines.find((line) => line.variantId === rateLineId);
+  // Grouped exactly as the table groups them, so "all sizes" means the sizes
+  // shown under the same heading.
+  const rateArticleLines =
+    groups.find((group) => group.lines.some((line) => line.variantId === rateLineId))?.lines ?? [];
 
-  const invalidLine = parsedLines.find(
-    ({ quantity, pricePaise }) => quantity === null || quantity < 1 || pricePaise === null,
-  );
+  function openRate(variantId: string): void {
+    setRateLineId(variantId);
+    setRateOpen(true);
+  }
 
-  const subtotalPaise = parsedLines.reduce(
-    (sum, { quantity, pricePaise }) => sum + (quantity ?? 0) * (pricePaise ?? 0),
-    0,
-  );
+  function applyRate(unitPrice: string, scope: RateScope): void {
+    const ids = new Set<string | null>(
+      scope === 'article' ? rateArticleLines.map((line) => line.variantId) : [rateLineId],
+    );
+    setLines((current) =>
+      current.map((line) => (ids.has(line.variantId) ? { ...line, unitPrice } : line)),
+    );
+    setRateOpen(false);
+  }
 
-  const totalQuantity = parsedLines.reduce((sum, { quantity }) => sum + (quantity ?? 0), 0);
+  // In the table's order, so the saved sale lists its lines as the form did.
+  const parsedLines = groups
+    .flatMap((group) => group.lines)
+    .map((line) => ({
+      line,
+      quantity: parseQuantity(line.quantity),
+      pricePaise: inputToPaise(line.unitPrice),
+    }));
+
+  const badQuantity = parsedLines.some(({ quantity }) => quantity === null || quantity < 1);
+  const badPrice = parsedLines.some(({ pricePaise }) => pricePaise === null);
 
   const validationError =
     lines.length === 0
       ? 'Add at least one item.'
       : lines.length > MAX_LINES
         ? `A sale can hold at most ${String(MAX_LINES)} different items.`
-        : invalidLine !== undefined
-          ? 'Every line needs a whole quantity of at least 1 and a valid price.'
-          : null;
+        : badQuantity
+          ? 'Every line needs a whole quantity of at least 1.'
+          : badPrice
+            ? 'Every line needs a valid rate. Tap a rate to set it.'
+            : null;
 
   const canSubmit = validationError === null && !submitting;
 
@@ -294,92 +340,13 @@ export function SaleForm({
             </Text>
           </Card>
         ) : (
-          lines.map(({ variantId, label, subLabel, quantity, unitPrice }) => {
-            const parsed = parsedLines.find((entry) => entry.line.variantId === variantId);
-            const lineTotal = (parsed?.quantity ?? 0) * (parsed?.pricePaise ?? 0);
-
-            return (
-              <Card key={variantId} padding="md" className="gap-3">
-                <View className="flex-row items-start gap-2">
-                  <View className="flex-1 gap-0.5">
-                    <Text variant="bodySm" weight="medium" numberOfLines={2}>
-                      {label}
-                    </Text>
-                    <Text variant="caption" tone="subtle" numberOfLines={1}>
-                      {subLabel}
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => removeLine(variantId)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Remove ${label}`}
-                    className="h-touch-min w-touch-min items-center justify-center rounded-full active:bg-surface-secondary"
-                  >
-                    <Ionicons name="close" size={ICON_SIZE} color={colors.destructive} />
-                  </Pressable>
-                </View>
-
-                <View className="flex-row gap-3">
-                  <View className="flex-1">
-                    <TextInput
-                      label="Quantity"
-                      // Named per line. `TextInput` falls back to `label`, so
-                      // without this every line's field announces itself as
-                      // "Quantity" — indistinguishable to a screen reader once
-                      // there are two, and unaddressable from a test.
-                      accessibilityLabel={`Quantity for ${label}`}
-                      value={quantity}
-                      onChangeText={(value) => updateLine(variantId, { quantity: value })}
-                      keyboardType="number-pad"
-                      inputMode="numeric"
-                      placeholder="0"
-                    />
-                  </View>
-                  <View className="flex-1">
-                    <TextInput
-                      label="Unit price (₹)"
-                      accessibilityLabel={`Unit price for ${label}`}
-                      value={unitPrice}
-                      onChangeText={(value) => updateLine(variantId, { unitPrice: value })}
-                      keyboardType="decimal-pad"
-                      inputMode="decimal"
-                      placeholder="0.00"
-                    />
-                  </View>
-                </View>
-
-                <View className="flex-row items-center justify-between">
-                  <Text variant="caption" tone="subtle">
-                    Line total
-                  </Text>
-                  <Text variant="bodySm" weight="semibold">
-                    {formatPaise(lineTotal)}
-                  </Text>
-                </View>
-              </Card>
-            );
-          })
-        )}
-
-        {lines.length === 0 ? null : (
-          <Card padding="md" className="gap-2">
-            <View className="flex-row items-center justify-between">
-              <Text variant="bodySm" weight="semibold">
-                Subtotal
-              </Text>
-              <Text variant="body" weight="semibold">
-                {formatPaise(subtotalPaise)}
-              </Text>
-            </View>
-            <View className="flex-row items-center justify-between">
-              <Text variant="caption" tone="subtle">
-                Units
-              </Text>
-              <Text variant="caption" tone="muted">
-                {totalQuantity}
-              </Text>
-            </View>
-          </Card>
+          <OrderLinesTable
+            lines={lines}
+            showErrors={touched}
+            onChange={updateLine}
+            onRemove={removeLine}
+            onRatePress={openRate}
+          />
         )}
       </View>
 
@@ -442,6 +409,14 @@ export function SaleForm({
         onClose={() => setPickerOpen(false)}
         onPick={addOrIncrementLine}
         excludeVariantIds={lines.map((line) => line.variantId)}
+      />
+
+      <SaleRateSheet
+        visible={rateOpen}
+        line={rateLine}
+        articleLineCount={rateArticleLines.length}
+        onApply={applyRate}
+        onClose={() => setRateOpen(false)}
       />
 
       {/*

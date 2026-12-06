@@ -6,7 +6,7 @@ import { ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
 import { Badge, Button, Card, Divider, Text } from '@/components/ui';
-import { formatPaise } from '@/lib/format';
+import { formatCount, formatPaise, plural } from '@/lib/format';
 import { LOCATION_LABEL } from '@/features/inventory';
 import {
   canCancel,
@@ -21,11 +21,10 @@ import {
   SALE_STATUS_ICON,
   SALE_STATUS_LABEL,
   SALE_STATUS_TONE,
+  SaleItemsTable,
   useCancelSale,
   useConfirmSale,
   useSale,
-  variantLabel,
-  variantSubLabel,
   type SaleStockEvent,
 } from '@/features/sales';
 import { useHasPermission } from '@/store/company-store';
@@ -35,66 +34,60 @@ interface FactProps {
   value: string;
 }
 
+/** One figure of the summary: a caption over its value, two to a row. */
 function Fact({ label, value }: FactProps) {
   return (
-    <View className="flex-row items-center justify-between gap-3">
-      <Text variant="bodySm" tone="muted">
+    <View className="w-1/2 gap-0.5 pr-3">
+      <Text variant="caption" tone="subtle">
         {label}
       </Text>
-      <Text variant="bodySm" weight="medium" numberOfLines={1} className="flex-1 text-right">
+      <Text variant="bodySm" weight="medium" numberOfLines={1}>
         {value}
       </Text>
     </View>
   );
 }
 
-interface StockEventCardProps {
-  title: string;
+interface StockEventRowProps {
   event: SaleStockEvent;
   direction: 'out' | 'in';
+  /** The whole sale moves, so this is the sale's own count. */
+  quantity: number;
 }
 
 /**
- * The fulfilment or the return, as recorded.
+ * The fulfilment or the return, as recorded: one compact row each.
  *
  * The IDEMPOTENCY KEY is shown, quietly. It is the one thing somebody can read
  * back over a phone when a movement is being queried, and the server publishes
  * it precisely so a client can recognise its own operation.
  */
-function StockEventCard({ title, event, direction }: StockEventCardProps) {
+function StockEventRow({ event, direction, quantity }: StockEventRowProps) {
+  const out = direction === 'out';
+
   return (
-    <View className="gap-2">
-      <Text variant="label" weight="semibold" tone="muted">
-        {title}
+    <View className="gap-1 p-4">
+      <View className="flex-row items-center justify-between gap-3">
+        <Text variant="bodySm" weight="medium" className="flex-1" numberOfLines={1}>
+          {out ? 'Fulfilled from' : 'Returned to'} {LOCATION_LABEL[event.location]}
+        </Text>
+        <Text variant="bodySm" weight="semibold" tone={out ? 'destructive' : 'success'}>
+          {out ? '−' : '+'}
+          {formatCount(quantity)}
+        </Text>
+      </View>
+      {/* Server timestamps, never the device's clock. */}
+      <Text variant="caption" tone="subtle">
+        {formatDateTime(event.at)} · by {event.by?.name ?? 'Unknown user'}
       </Text>
-      <Card padding="md" className="gap-3">
-        {/* Server timestamps, never the device's clock. */}
-        <Fact label="When" value={formatDateTime(event.at)} />
-        <Divider />
-        <Fact
-          label={direction === 'out' ? 'Taken from' : 'Returned to'}
-          value={LOCATION_LABEL[event.location]}
-        />
-        <Divider />
-        <Fact label="By" value={event.by?.name ?? 'Unknown user'} />
-        {event.notes === undefined ? null : (
-          <>
-            <Divider />
-            <Text variant="bodySm" tone="muted" className="italic">
-              {event.notes}
-            </Text>
-          </>
-        )}
-        <Divider />
-        <View className="gap-0.5">
-          <Text variant="caption" tone="subtle">
-            Reference
-          </Text>
-          <Text variant="caption" tone="muted" selectable>
-            {event.idempotencyKey}
-          </Text>
-        </View>
-      </Card>
+      {event.notes === undefined ? null : (
+        <Text variant="caption" tone="muted" className="italic">
+          {event.notes}
+        </Text>
+      )}
+      <Text variant="caption" tone="subtle" selectable>
+        Ref {event.idempotencyKey}
+      </Text>
     </View>
   );
 }
@@ -165,6 +158,7 @@ export default function SaleDetailScreen() {
 
   const actionError = confirm.errorMessage ?? cancel.errorMessage;
   const busy = confirm.isPending || cancel.isPending;
+  const phone = sale.customer?.phone;
 
   return (
     <Screen scroll>
@@ -175,46 +169,38 @@ export default function SaleDetailScreen() {
       />
 
       <View className="gap-4 py-4">
-        <View className="flex-row items-center justify-between">
-          <Badge
-            label={SALE_STATUS_LABEL[sale.status]}
-            tone={SALE_STATUS_TONE[sale.status]}
-            icon={SALE_STATUS_ICON[sale.status]}
-            size="md"
-          />
-          <Text variant="title" weight="semibold">
-            {formatPaise(sale.subtotalPaise)}
-          </Text>
-        </View>
+        {/* Everything about the sale at a glance, in one card. */}
+        <Card padding="md" className="gap-4">
+          <View className="flex-row items-start justify-between gap-3">
+            <Badge
+              label={SALE_STATUS_LABEL[sale.status]}
+              tone={SALE_STATUS_TONE[sale.status]}
+              icon={SALE_STATUS_ICON[sale.status]}
+              size="md"
+            />
+            <View className="items-end">
+              <Text variant="title" weight="semibold">
+                {formatPaise(sale.subtotalPaise)}
+              </Text>
+              <Text variant="caption" tone="subtle">
+                {sale.itemCount} {plural(sale.itemCount, 'item')} ·{' '}
+                {formatCount(sale.totalQuantity)} pcs
+              </Text>
+            </View>
+          </View>
 
-        <Card padding="md" className="gap-3">
-          <Fact label="Sale date" value={formatDate(sale.orderDate)} />
-          {sale.customer === null ? null : (
-            <>
-              <Divider />
-              <Fact label="Customer" value={sale.customer.name} />
-              {sale.customer.phone === undefined ? null : (
-                <>
-                  <Divider />
-                  <Fact label="Phone" value={sale.customer.phone} />
-                </>
-              )}
-            </>
-          )}
-          {sale.confirmedAt === undefined ? null : (
-            <>
-              <Divider />
-              <Fact label="Confirmed" value={formatDateTime(sale.confirmedAt)} />
-            </>
-          )}
-          {sale.cancelledAt === undefined ? null : (
-            <>
-              <Divider />
-              <Fact label="Cancelled" value={formatDateTime(sale.cancelledAt)} />
-            </>
-          )}
           <Divider />
-          <Fact label="Units" value={String(sale.totalQuantity)} />
+
+          <View className="flex-row flex-wrap gap-y-3">
+            <Fact label="Sale date" value={formatDate(sale.orderDate)} />
+            {phone === undefined ? null : <Fact label="Phone" value={phone} />}
+            {sale.confirmedAt === undefined ? null : (
+              <Fact label="Confirmed" value={formatDateTime(sale.confirmedAt)} />
+            )}
+            {sale.cancelledAt === undefined ? null : (
+              <Fact label="Cancelled" value={formatDateTime(sale.cancelledAt)} />
+            )}
+          </View>
         </Card>
 
         {sale.notes === undefined ? null : (
@@ -234,56 +220,39 @@ export default function SaleDetailScreen() {
             ITEMS ({sale.itemCount})
           </Text>
 
-          <Card padding="none">
-            {sale.items.map((item, index) => (
-              <View key={item.id}>
-                {index === 0 ? null : <Divider />}
-                <View className="gap-2 p-4">
-                  <View className="gap-0.5">
-                    <Text variant="bodySm" weight="medium" numberOfLines={2}>
-                      {variantLabel(item.variant)}
-                    </Text>
-                    {variantSubLabel(item.variant) === '' ? null : (
-                      <Text variant="caption" tone="subtle" numberOfLines={1}>
-                        {variantSubLabel(item.variant)}
-                      </Text>
-                    )}
-                  </View>
-
-                  <View className="flex-row items-end justify-between gap-3">
-                    <Text variant="bodySm" weight="medium">
-                      {item.quantity} × {formatPaise(item.unitSellingPricePaise)}
-                    </Text>
-                    <Text variant="bodySm" weight="semibold">
-                      {formatPaise(item.lineTotalPaise)}
-                    </Text>
-                  </View>
-                </View>
-              </View>
-            ))}
-
-            <Divider />
-            <View className="flex-row items-center justify-between p-4">
-              <Text variant="bodySm" weight="semibold">
-                Subtotal
-              </Text>
-              <Text variant="body" weight="semibold">
-                {formatPaise(sale.subtotalPaise)}
-              </Text>
-            </View>
-          </Card>
+          <SaleItemsTable items={sale.items} />
         </View>
 
         {/* --------------------------------------------------------------- */}
-        {/* Stock events                                                     */}
+        {/* Stock movements                                                  */}
         {/* --------------------------------------------------------------- */}
 
-        {sale.fulfillment === undefined ? null : (
-          <StockEventCard title="FULFILMENT" event={sale.fulfillment} direction="out" />
-        )}
+        {sale.fulfillment === undefined && sale.returnRecord === undefined ? null : (
+          <View className="gap-2">
+            <Text variant="label" weight="semibold" tone="muted">
+              STOCK MOVEMENTS
+            </Text>
 
-        {sale.returnRecord === undefined ? null : (
-          <StockEventCard title="RETURN" event={sale.returnRecord} direction="in" />
+            <Card padding="none">
+              {sale.fulfillment === undefined ? null : (
+                <StockEventRow
+                  event={sale.fulfillment}
+                  direction="out"
+                  quantity={sale.totalQuantity}
+                />
+              )}
+              {sale.fulfillment === undefined || sale.returnRecord === undefined ? null : (
+                <Divider />
+              )}
+              {sale.returnRecord === undefined ? null : (
+                <StockEventRow
+                  event={sale.returnRecord}
+                  direction="in"
+                  quantity={sale.totalQuantity}
+                />
+              )}
+            </Card>
+          </View>
         )}
 
         {/* --------------------------------------------------------------- */}

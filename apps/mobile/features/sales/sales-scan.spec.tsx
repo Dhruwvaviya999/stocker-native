@@ -481,7 +481,7 @@ describe('scanning items onto a new sale', () => {
     expect(lineCount()).toBe(1);
     expect(screen.getByText('2 · ITEMS (1)')).toBeOnTheScreen();
     // Prefilled from the catalog's effective price, not recomputed here.
-    expect(screen.getByLabelText(`Unit price for ${LABEL_A}`).props.value).toBe('4500');
+    expect(screen.getByLabelText(`Rate for ${LABEL_A}, ${formatPaise(PRICE_A)}`)).toBeOnTheScreen();
   });
 
   it('increments the SAME line when the same item is scanned again', async () => {
@@ -523,7 +523,25 @@ describe('scanning items onto a new sale', () => {
     await scanOnto(BARCODE_B, LABEL_B);
 
     expect(screen.getByText(formatPaise(3 * PRICE_A + PRICE_B))).toBeOnTheScreen();
-    expect(screen.getByText('4')).toBeOnTheScreen();
+    expect(
+      screen.getByLabelText(`Subtotal, 2 items, 4 pieces, ${formatPaise(3 * PRICE_A + PRICE_B)}`),
+    ).toBeOnTheScreen();
+  });
+
+  it('keeps a rate changed by hand when the same item is scanned again', async () => {
+    await openSaleScreen();
+    await scanOnto(BARCODE_A, LABEL_A);
+
+    await fireEvent.press(screen.getByLabelText(`Rate for ${LABEL_A}, ${formatPaise(PRICE_A)}`));
+    await fireEvent.changeText(await screen.findByLabelText('Rate'), '4200');
+    await fireEvent.press(screen.getByRole('button', { name: 'Apply' }));
+    await screen.findByLabelText(`Rate for ${LABEL_A}, ₹4,200`);
+
+    await scanOnto(BARCODE_A, LABEL_A);
+
+    // A second scan says "two of these", not "put the catalog price back".
+    expect(quantityOf(LABEL_A)).toBe('2');
+    expect(screen.getByLabelText(`Rate for ${LABEL_A}, ₹4,200`)).toBeOnTheScreen();
   });
 
   it('submits the scanned basket as one create, with the exact lines', async () => {

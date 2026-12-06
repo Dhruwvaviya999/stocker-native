@@ -1,9 +1,10 @@
+import Ionicons from '@expo/vector-icons/Ionicons';
 import type { ComponentRef } from 'react';
 import { useRef, useState } from 'react';
 import { Platform, TextInput as RNTextInput, View } from 'react-native';
 
 import { SheetTextInput } from '@/components/overlay';
-import { Card, IconButton, Text } from '@/components/ui';
+import { Card, IconButton, Pressable, Text } from '@/components/ui';
 import { typography } from '@/constants/theme';
 import type { VariantAttributes } from '@/features/catalog/variant-label';
 import { cn } from '@/lib/cn';
@@ -16,7 +17,10 @@ export interface ArticleLine extends VariantAttributes {
   articleName: string;
 }
 
-/** One line of a purchase order as it is being edited. Strings, so a half-typed value is valid. */
+/**
+ * One line of an order (a purchase order or a sale) as it is being edited.
+ * Strings, so a half-typed value is valid.
+ */
 export interface OrderLine extends ArticleLine {
   variantId: string;
   /** Article and variant together, for accessible names: "Nike Air Max · 9 · Black · BIG". */
@@ -27,8 +31,8 @@ export interface OrderLine extends ArticleLine {
   sku: string;
   quantity: string;
   /**
-   * Set where the line came from (the catalog's purchase price, or the saved
-   * order's) and shown, not typed.
+   * Rupees. Set where the line came from (the catalog's price, or the saved
+   * document's) and shown, not typed.
    */
   unitPrice: string;
 }
@@ -110,6 +114,11 @@ export interface OrderLinesTableProps {
   showErrors: boolean;
   onChange: (variantId: string, patch: Pick<OrderLine, 'quantity'>) => void;
   onRemove: (variantId: string) => void;
+  /**
+   * Makes each rate a button that calls this, for a document whose rate can be
+   * agreed line by line (a sale's discount). Without it the rate is plain text.
+   */
+  onRatePress?: (variantId: string) => void;
 }
 
 /**
@@ -117,13 +126,20 @@ export interface OrderLinesTableProps {
  * article, with the article's pieces and amount on its heading and the order's
  * on the last row.
  *
- * Only the quantity is typed. The rate is shown: it is the catalog's purchase
- * price (or the saved order's), and a field for it on every row was clutter
- * for a figure that is set on the product. The keyboard's next key moves DOWN
- * the quantity column, because filling an order is typing the quantity for
- * each size in turn.
+ * Only the quantity is typed. The rate is shown: it is the catalog's price (or
+ * the saved document's), and a field for it on every row was clutter for a
+ * figure that is set on the product. Where it can still be changed, it is
+ * tapped (`onRatePress`). The keyboard's next key moves DOWN the quantity
+ * column, because filling an order is typing the quantity for each size in turn.
  */
-export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: OrderLinesTableProps) {
+export function OrderLinesTable({
+  lines,
+  showErrors,
+  onChange,
+  onRemove,
+  onRatePress,
+}: OrderLinesTableProps) {
+  const colors = useThemeColors();
   const groups = groupOrderLines(lines);
   const ordered = groups.flatMap((group) => group.lines);
   const inputs = useRef(new Map<string, ComponentRef<typeof RNTextInput>>());
@@ -228,14 +244,32 @@ export function OrderLinesTable({ lines, showErrors, onChange, onRemove }: Order
                     onNext={() => focusBelow(line.variantId)}
                     inputRef={register(line.variantId)}
                   />
-                  <Text
-                    variant="bodySm"
-                    numberOfLines={1}
-                    className={cn('text-right', RATE_CELL)}
-                    accessibilityLabel={`Rate for ${line.label}, ${rate}`}
-                  >
-                    {rate}
-                  </Text>
+                  {onRatePress === undefined ? (
+                    <Text
+                      variant="bodySm"
+                      numberOfLines={1}
+                      className={cn('text-right', RATE_CELL)}
+                      accessibilityLabel={`Rate for ${line.label}, ${rate}`}
+                    >
+                      {rate}
+                    </Text>
+                  ) : (
+                    <Pressable
+                      onPress={() => onRatePress(line.variantId)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Rate for ${line.label}, ${rate}`}
+                      accessibilityHint="Changes the rate"
+                      className={cn(
+                        'h-touch-min flex-row items-center justify-end gap-1 rounded-xs',
+                        RATE_CELL,
+                      )}
+                    >
+                      <Text variant="bodySm" numberOfLines={1} className="shrink">
+                        {rate}
+                      </Text>
+                      <Ionicons name="create-outline" size={14} color={colors.muted} />
+                    </Pressable>
+                  )}
                   <IconButton
                     icon="close"
                     size="xs"

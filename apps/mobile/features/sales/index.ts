@@ -50,6 +50,12 @@ export type { SaleCardProps } from './sale-card';
 export { SaleForm } from './sale-form';
 export type { SaleFormOutput, SaleFormProps } from './sale-form';
 
+export { SaleItemsTable } from './sale-items-table';
+export type { SaleItemsTableProps } from './sale-items-table';
+
+export { SaleRateSheet } from './sale-rate-sheet';
+export type { RateScope, SaleRateSheetProps } from './sale-rate-sheet';
+
 export { SaleStockForm } from './sale-stock-form';
 export type { SaleStockFormProps, SaleStockMode } from './sale-stock-form';
 
