@@ -13,6 +13,7 @@ import CategoriesScreen from '@/app/(app)/categories';
 import ProductDetailScreen from '@/app/(app)/products/[id]';
 import NewProductScreen from '@/app/(app)/products/new';
 import ProductsScreen from '@/app/(app)/(tabs)/products';
+import type { Inventory } from '@/features/inventory/types';
 import { ApiError } from '@/lib/api';
 import { useAuthStore } from '@/store/auth-store';
 import { useCompanyStore } from '@/store/company-store';
@@ -55,6 +56,10 @@ jest.mock('@/features/catalog/api', () => ({
   requestImageUpload: jest.fn(),
 }));
 
+jest.mock('@/features/inventory/api', () => ({
+  fetchProductPositions: jest.fn(),
+}));
+
 jest.mock('expo-image-picker', () => ({
   launchImageLibraryAsync: jest.fn(),
   launchCameraAsync: jest.fn(),
@@ -93,7 +98,11 @@ const picker = jest.requireMock('expo-image-picker') as Record<
 >;
 
 const api = jest.requireMock('@/features/catalog/api') as CatalogApiMocks;
-const allMocks: jest.Mock[] = Object.values(api);
+const inventoryApi = jest.requireMock('@/features/inventory/api') as Record<
+  'fetchProductPositions',
+  jest.Mock
+>;
+const allMocks: jest.Mock[] = [...Object.values(api), ...Object.values(inventoryApi)];
 
 const CATEGORY: Category = {
   id: 'cat-1',
@@ -161,6 +170,33 @@ function page<T>(items: T[], total = items.length) {
   return {
     items,
     meta: { page: 1, limit: 20, total, totalPages: 1, hasMore: false },
+  };
+}
+
+function position(
+  variantId: string,
+  location: Inventory['location'],
+  quantity: number,
+  stockState: Inventory['stockState'] = 'NORMAL',
+): Inventory {
+  return {
+    id: `inv-${variantId}-${location}`,
+    location,
+    quantity,
+    product: {
+      productId: 'prod-1',
+      articleNo: 'AIR-1024',
+      articleName: 'Nike Air Max',
+      variantId,
+      sku: `AIR-1024-${variantId}`,
+      sizeType: 'BIG',
+    },
+    updatedAt: '2026-12-01T09:00:00.000Z',
+    stockState,
+    reorderPoint: stockState === 'NORMAL' ? null : 2,
+    reorderTarget: null,
+    isReorderEnabled: true,
+    suggestedReplenishment: null,
   };
 }
 
@@ -397,6 +433,8 @@ describe('ProductDetailScreen', () => {
 
     expect(screen.getByLabelText('Black, 4 sizes')).toBeOnTheScreen();
     expect(screen.getByLabelText('Tan, 1 size')).toBeOnTheScreen();
+    // A SMALL size brings the Type column.
+    expect(screen.getByText('SMALL')).toBeOnTheScreen();
     // SMALL before BIG, sizes in number order, a deactivated size in its place.
     expect(
       screen.getAllByLabelText(/^\d+ · /).map((row) => row.props.accessibilityLabel as string),
@@ -434,16 +472,98 @@ describe('ProductDetailScreen', () => {
     expect(await screen.findByText('₹5,499')).toBeOnTheScreen();
   });
 
-  it('shows no stock anywhere', async () => {
+  it('shows no stock to someone who may not read it', async () => {
     signedIn(READ_ONLY);
     api.fetchProduct.mockResolvedValue(detail());
 
     await renderWithProviders(<ProductDetailScreen />);
     await screen.findByText('Classic cushioned runner.');
 
+    expect(inventoryApi.fetchProductPositions).not.toHaveBeenCalled();
     for (const word of [/in stock/i, /\bstock\b/i, /quantity/i, /on hand/i]) {
       expect(screen.queryByText(word)).toBeNull();
     }
+    for (const heading of ['Shop', 'Godown']) {
+      expect(screen.queryByText(heading, { includeHiddenElements: true })).toBeNull();
+    }
+    expect(screen.getByLabelText('8 · Black · BIG, ₹4,999')).toBeOnTheScreen();
+  });
+
+  it('shows what Shop and Godown hold of each size, and the totals', async () => {
+    signedIn([...READ_ONLY, 'inventory:read']);
+    const base = detail().variants[0]!;
+    api.fetchProduct.mockResolvedValue(
+      detail({
+        variants: [
+          { ...base, id: 'var-1', size: '8' },
+          { ...base, id: 'var-2', size: '9' },
+          { ...base, id: 'var-3', size: '9', color: 'Tan' },
+        ],
+      }),
+    );
+    inventoryApi.fetchProductPositions.mockResolvedValue([
+      position('var-1', 'SHOP', 3),
+      position('var-1', 'GODOWN', 10),
+      position('var-2', 'SHOP', 0, 'OUT_OF_STOCK'),
+      position('var-2', 'GODOWN', 2, 'LOW'),
+    ]);
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(
+      await screen.findByLabelText('8 · Black · BIG, 3 at Shop, 10 at Godown, ₹4,999'),
+    ).toBeOnTheScreen();
+    expect(inventoryApi.fetchProductPositions).toHaveBeenCalledWith('prod-1', expect.anything());
+    for (const heading of ['Shop', 'Godown']) {
+      expect(screen.getByText(heading, { includeHiddenElements: true })).toBeOnTheScreen();
+    }
+    // The state is the one the server stored with the quantity.
+    expect(
+      screen.getByLabelText(
+        '9 · Black · BIG, 0 at Shop, out of stock, 2 at Godown, low stock, ₹4,999',
+      ),
+    ).toBeOnTheScreen();
+    // Never stocked anywhere: none at either.
+    expect(
+      screen.getByLabelText('9 · Tan · BIG, 0 at Shop, 0 at Godown, ₹4,999'),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText('Black, 2 sizes, 3 at Shop, 12 at Godown')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Tan, 1 size, 0 at Shop, 0 at Godown')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Total, 3 at Shop, 12 at Godown')).toBeOnTheScreen();
+    // Every size is BIG, so there is no Type column to say so.
+    expect(screen.queryByText('BIG')).toBeNull();
+  });
+
+  it('keeps one colour to its own totals, without a total row', async () => {
+    signedIn([...READ_ONLY, 'inventory:read']);
+    api.fetchProduct.mockResolvedValue(detail());
+    inventoryApi.fetchProductPositions.mockResolvedValue([position('var-1', 'GODOWN', 6)]);
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(await screen.findByLabelText('Black, 1 size, 0 at Shop, 6 at Godown')).toBeOnTheScreen();
+    expect(screen.queryByLabelText(/^Total, /)).toBeNull();
+  });
+
+  it('says when the stock could not be loaded, and tries again', async () => {
+    signedIn([...READ_ONLY, 'inventory:read']);
+    api.fetchProduct.mockResolvedValue(detail());
+    inventoryApi.fetchProductPositions
+      .mockRejectedValueOnce(new ApiError('nope', { code: 'INTERNAL_SERVER_ERROR', status: 500 }))
+      .mockResolvedValueOnce([position('var-1', 'SHOP', 4)]);
+
+    await renderWithProviders(<ProductDetailScreen />);
+
+    expect(await screen.findByText("Couldn't load stock")).toBeOnTheScreen();
+    // No figure is guessed while the positions are missing.
+    expect(screen.getByLabelText('8 · Black · BIG, ₹4,999')).toBeOnTheScreen();
+
+    await fireEvent.press(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(
+      await screen.findByLabelText('8 · Black · BIG, 4 at Shop, 0 at Godown, ₹4,999'),
+    ).toBeOnTheScreen();
+    expect(screen.queryByText("Couldn't load stock")).toBeNull();
   });
 
   it('hides editing from someone who may only read', async () => {

@@ -19,6 +19,7 @@ import {
   type ProductVariant,
   type VariantDraft,
 } from '@/features/catalog';
+import { useProductPositions } from '@/features/inventory';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
@@ -30,6 +31,8 @@ const UPDATE_PRODUCT = 'product:update';
 const DELETE_PRODUCT = 'product:delete';
 /** Opening stock records counts, so it takes the adjustment permission. */
 const ADJUST_STOCK = 'inventory:adjust';
+/** The Shop and Godown columns. */
+const READ_STOCK = 'inventory:read';
 
 interface DetailRowProps {
   label: string;
@@ -58,8 +61,9 @@ function DetailRow({ label, value, divided }: DetailRowProps) {
 /**
  * One product, in full.
  *
- * Shows NO stock figure of any kind — Phase 5 owns inventory, and a catalog
- * screen that displayed a quantity would be inventing one.
+ * The catalog holds no quantity. The stock beside each size is the inventory
+ * positions, read fresh each time the screen opens and after every stock
+ * change, and shown only to someone who may read stock.
  */
 export default function ProductDetailScreen() {
   const router = useRouter();
@@ -70,8 +74,10 @@ export default function ProductDetailScreen() {
   const canEdit = useHasPermission(UPDATE_PRODUCT);
   const canDelete = useHasPermission(DELETE_PRODUCT);
   const canAdjustStock = useHasPermission(ADJUST_STOCK);
+  const canReadStock = useHasPermission(READ_STOCK);
 
   const product = useProduct(id);
+  const stock = useProductPositions(canReadStock ? id : undefined);
   const setStatus = useSetProductStatus();
   const saveVariant = useSaveVariant();
   const deactivateVariant = useDeactivateVariant();
@@ -237,7 +243,26 @@ export default function ProductDetailScreen() {
               <VariantsTable
                 variants={item.variants}
                 {...(canEdit ? { onEdit: openVariant } : {})}
+                {...(canReadStock
+                  ? { stock: stock.isError ? 'unavailable' : (stock.data ?? 'loading') }
+                  : {})}
               />
+              {canReadStock && stock.isError ? (
+                <View className="flex-row items-center justify-between gap-3">
+                  <Text variant="bodySm" tone="muted">
+                    Couldn&apos;t load stock
+                  </Text>
+                  <Button
+                    label="Try again"
+                    size="sm"
+                    variant="ghost"
+                    loading={stock.isFetching}
+                    onPress={() => {
+                      void stock.refetch();
+                    }}
+                  />
+                </View>
+              ) : null}
               {canEdit ? (
                 <Button
                   label="Add variant"
