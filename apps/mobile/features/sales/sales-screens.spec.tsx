@@ -141,6 +141,9 @@ const VARIANT = {
   color: 'Black',
 };
 
+/** That variant's row in a fulfilment or return table, as a screen reader names it. */
+const LINE = /^Nike Air Max · 9 · Black · BIG,/;
+
 function customer(overrides: Partial<Customer> = {}): Customer {
   return {
     id: 'cus-1',
@@ -873,7 +876,7 @@ describe('FulfilScreen', () => {
     signedIn(STAFF);
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     expect(screen.queryByLabelText(/Quantity for/)).toBeNull();
     expect(screen.getByText('The whole sale leaves one location.')).toBeTruthy();
@@ -884,7 +887,11 @@ describe('FulfilScreen', () => {
 
     await renderWithProviders(<FulfilScreen />);
 
-    expect(await screen.findByText('8 at Shop')).toBeTruthy();
+    expect(
+      await screen.findByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 8 at Shop'),
+    ).toBeTruthy();
+    // The whole sale answered in one line, so nobody reads every row to find out.
+    expect(screen.getByText('In stock at Shop')).toBeTruthy();
   });
 
   it('warns when the shelf is short, without refusing on its own', async () => {
@@ -897,8 +904,101 @@ describe('FulfilScreen', () => {
 
     await renderWithProviders(<FulfilScreen />);
 
-    expect(await screen.findByText('1 at Shop — 1 short')).toBeTruthy();
+    expect(
+      await screen.findByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 1 at Shop, 1 short'),
+    ).toBeTruthy();
+    expect(screen.getByText('1 piece short at Shop')).toBeTruthy();
     expect(screen.getByLabelText('Review fulfilment')).toBeTruthy();
+  });
+
+  it('checks the other location as soon as it is chosen', async () => {
+    signedIn(STAFF);
+
+    await renderWithProviders(<FulfilScreen />);
+    await screen.findByText('In stock at Shop');
+
+    await fireEvent.press(screen.getByLabelText('Godown'));
+
+    // Nothing is held at the godown, so the whole sale is short there.
+    expect(await screen.findByText('2 pieces short at Godown')).toBeTruthy();
+    expect(
+      screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 0 at Godown, 2 short'),
+    ).toBeTruthy();
+  });
+
+  it('lists the lines as a table, grouped by article', async () => {
+    signedIn(STAFF);
+    api.fetchSale.mockResolvedValue(
+      detail({
+        itemCount: 2,
+        totalQuantity: 3,
+        items: [
+          {
+            id: 'line-10',
+            variant: { ...VARIANT, variantId: 'var-10', sku: 'AIR-1024-10-BLACK', size: '10' },
+            quantity: 1,
+            unitSellingPricePaise: 450_000,
+            lineTotalPaise: 450_000,
+          },
+          {
+            id: 'line-1',
+            variant: VARIANT,
+            quantity: 2,
+            unitSellingPricePaise: 450_000,
+            lineTotalPaise: 900_000,
+          },
+        ],
+      }),
+    );
+    inventoryApi.fetchVariantPositions.mockImplementation((variantId: string) =>
+      Promise.resolve([{ id: `inv-${variantId}`, variantId, location: 'SHOP', quantity: 8 }]),
+    );
+
+    await renderWithProviders(<FulfilScreen />);
+
+    expect(await screen.findByLabelText('Nike Air Max, AIR-1024, 3 pieces')).toBeTruthy();
+    await screen.findByText('In stock at Shop');
+    // Size order, whatever order the lines were added in.
+    expect(
+      screen
+        .getAllByLabelText(/^Nike Air Max · /)
+        .map((row) => String(row.props.accessibilityLabel)),
+    ).toEqual([
+      'Nike Air Max · 9 · Black · BIG, 2 pieces, 8 at Shop',
+      'Nike Air Max · 10 · Black · BIG, 1 piece, 8 at Shop',
+    ]);
+  });
+
+  it('reviews what leaves, signed, beside the shelf it leaves from', async () => {
+    signedIn(STAFF);
+
+    await renderWithProviders(<FulfilScreen />);
+    await screen.findByText('In stock at Shop');
+
+    await fireEvent.press(screen.getByLabelText('Review fulfilment'));
+
+    expect(await screen.findByText('−2')).toBeTruthy();
+    expect(
+      screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 8 at Shop'),
+    ).toBeTruthy();
+    expect(screen.getByText('In stock at Shop')).toBeTruthy();
+  });
+
+  it('shows the stock left once the goods have gone', async () => {
+    signedIn(STAFF);
+    api.fulfilSale.mockResolvedValue(stockResult());
+
+    await renderWithProviders(<FulfilScreen />);
+    await screen.findByLabelText(LINE);
+
+    await fireEvent.press(screen.getByLabelText('Review fulfilment'));
+    await fireEvent.press(screen.getByLabelText('Fulfil sale'));
+
+    expect(await screen.findByText('STOCK NOW')).toBeTruthy();
+    // The server's figure for what is left, not this screen's arithmetic.
+    expect(
+      screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 6 now at Shop'),
+    ).toBeTruthy();
   });
 
   it('requires a REVIEW step before anything is submitted', async () => {
@@ -906,7 +1006,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -927,7 +1027,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -950,7 +1050,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -969,7 +1069,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockResolvedValue(stockResult());
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -990,7 +1090,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -1013,7 +1113,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -1031,7 +1131,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -1046,7 +1146,7 @@ describe('FulfilScreen', () => {
     );
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -1065,7 +1165,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'TIMEOUT' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
 
@@ -1091,7 +1191,7 @@ describe('FulfilScreen', () => {
     api.fulfilSale.mockRejectedValue(new ApiError('x', { code: 'NETWORK_ERROR' }));
 
     await renderWithProviders(<FulfilScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review fulfilment'));
     await fireEvent.press(screen.getByLabelText('Fulfil sale'));
@@ -1134,7 +1234,7 @@ describe('ReturnScreen', () => {
     );
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));
@@ -1155,7 +1255,7 @@ describe('ReturnScreen', () => {
     api.returnSale.mockResolvedValue(stockResult({ sale: detail({ status: 'RETURNED' }) }));
 
     await renderWithProviders(<ReturnScreen />);
-    await screen.findByText('Nike Air Max · 9 · Black · BIG');
+    await screen.findByLabelText(LINE);
 
     await fireEvent.press(screen.getByLabelText('Review return'));
     await fireEvent.press(screen.getByLabelText('Return sale'));
@@ -1164,6 +1264,55 @@ describe('ReturnScreen', () => {
       expect(api.returnSale).toHaveBeenCalledTimes(1);
     });
     expect(api.fulfilSale).not.toHaveBeenCalled();
+  });
+
+  it('lists the lines without a shelf check, since goods coming back need no stock', async () => {
+    signedIn(MANAGER);
+    api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
+
+    await renderWithProviders(<ReturnScreen />);
+
+    expect(await screen.findByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces')).toBeTruthy();
+    expect(screen.queryByText(/short at|In stock at/)).toBeNull();
+    expect(inventoryApi.fetchVariantPositions).not.toHaveBeenCalled();
+  });
+
+  it('reviews what comes back, signed, and never calls it short', async () => {
+    signedIn(MANAGER);
+    api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByLabelText(LINE);
+
+    await fireEvent.press(screen.getByLabelText('Review return'));
+
+    expect(await screen.findByText('+2')).toBeTruthy();
+    expect(screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces')).toBeTruthy();
+    expect(screen.getByText('Going to')).toBeTruthy();
+    expect(screen.queryByText(/short/)).toBeNull();
+  });
+
+  it('shows the stock now held where the goods went back', async () => {
+    signedIn(MANAGER);
+    api.fetchSale.mockResolvedValue(detail({ status: 'FULFILLED' }));
+    api.returnSale.mockResolvedValue(
+      stockResult({
+        sale: detail({ status: 'RETURNED' }),
+        inventory: [{ id: 'inv-2', variantId: 'var-1', location: 'GODOWN', quantity: 8 }],
+      }),
+    );
+
+    await renderWithProviders(<ReturnScreen />);
+    await screen.findByLabelText(LINE);
+
+    await fireEvent.press(screen.getByLabelText('Review return'));
+    await fireEvent.press(screen.getByLabelText('Return sale'));
+
+    expect(await screen.findByText('Sale returned')).toBeTruthy();
+    expect(
+      screen.getByLabelText('Nike Air Max · 9 · Black · BIG, 2 pieces, 8 now at Godown'),
+    ).toBeTruthy();
+    expect(screen.getByText('+2')).toBeTruthy();
   });
 });
 

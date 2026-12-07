@@ -13,7 +13,7 @@ import { variantLabel } from './sale-status';
 import type { SaleItem } from './types';
 
 /** One sold line, with what grouping and the row need. */
-interface ItemRow extends ArticleLine {
+export interface SaleItemRow extends ArticleLine {
   item: SaleItem;
   /** "Nike Air Max · 9 · Black · BIG": the row's accessible name. */
   label: string;
@@ -21,7 +21,7 @@ interface ItemRow extends ArticleLine {
   name: string;
 }
 
-function toRow(item: SaleItem): ItemRow {
+export function saleItemRow(item: SaleItem): SaleItemRow {
   const { variant } = item;
   if (variant === null) {
     return { item, articleNo: '', articleName: 'Unknown item', label: 'Unknown item', name: '—' };
@@ -39,12 +39,12 @@ function toRow(item: SaleItem): ItemRow {
   };
 }
 
-function sum(rows: readonly ItemRow[], pick: (item: SaleItem) => number): number {
+function sum(rows: readonly SaleItemRow[], pick: (item: SaleItem) => number): number {
   return rows.reduce((total, row) => total + pick(row.item), 0);
 }
 
 /** The article's one rate, or null when its sizes were sold at different prices. */
-function sharedRate(rows: readonly ItemRow[]): number | null {
+function sharedRate(rows: readonly SaleItemRow[]): number | null {
   const first = rows[0]?.item.unitSellingPricePaise;
   if (first === undefined) return null;
   return rows.every((row) => row.item.unitSellingPricePaise === first) ? first : null;
@@ -71,7 +71,7 @@ export function SaleItemsTable({ items }: SaleItemsTableProps) {
   const colors = useThemeColors();
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
 
-  const rows = items.map(toRow);
+  const rows = items.map(saleItemRow);
   const groups = groupOrderLines(rows);
 
   const toggle = (key: string): void => {
@@ -192,7 +192,7 @@ export function SaleItemsTable({ items }: SaleItemsTableProps) {
 }
 
 interface ItemRowViewProps {
-  row: ItemRow;
+  row: SaleItemRow;
   showRate: boolean;
   divided: boolean;
 }

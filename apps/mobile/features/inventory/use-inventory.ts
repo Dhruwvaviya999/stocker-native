@@ -13,6 +13,7 @@
 import {
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -325,6 +326,28 @@ export function useVariantPositions(
     enabled: companyId !== null && variantId !== undefined && variantId !== '',
     staleTime: 0,
     refetchOnMount: 'always',
+  });
+}
+
+/**
+ * `useVariantPositions` for several variants at once, one result per id in the
+ * order given. The same cache entries and the same freshness, so a screen
+ * listing a sale's lines and one showing a single item never disagree.
+ */
+export function useVariantsPositions(
+  variantIds: readonly string[],
+): UseQueryResult<Inventory[], Error>[] {
+  const companyId = useActiveCompanyId();
+
+  return useQueries({
+    queries: variantIds.map((variantId) => ({
+      queryKey: inventoryKeys.positions(companyId ?? 'none', variantId),
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchVariantPositions(variantId, { signal }),
+      enabled: companyId !== null && variantId !== '',
+      staleTime: 0,
+      refetchOnMount: 'always' as const,
+    })),
   });
 }
 

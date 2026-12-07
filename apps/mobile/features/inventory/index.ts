@@ -174,6 +174,7 @@ export {
   useTransferList,
   useUpdateReorderSettings,
   useVariantPositions,
+  useVariantsPositions,
 } from './use-inventory';
 export type {
   IdempotencyKeyHandle,

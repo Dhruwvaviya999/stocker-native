@@ -4,22 +4,23 @@ import { View } from 'react-native';
 
 import { RefreshNotice, UnknownResultNotice } from '@/components/feedback';
 import { TextInput } from '@/components/form';
-import { Badge, Button, Card, Divider, Text } from '@/components/ui';
+import { Badge, Button, Card, Text } from '@/components/ui';
 import {
   LOCATION_LABEL,
   LocationChips,
   useIdempotencyKey,
-  useVariantPositions,
+  useVariantsPositions,
   type InventoryLocation,
 } from '@/features/inventory';
-import { formatPaise, formatQuantity } from '@/lib/format';
+import { formatCount, formatPaise, formatQuantity, plural } from '@/lib/format';
 import { unknownResultAdvice } from '@/lib/api';
 import { useMutationGate } from '@/lib/network';
 import { useSingleSubmit } from '@/lib/use-single-submit';
 import { useThemeColors } from '@/lib/theme';
 
-import { customerLabel, variantLabel, variantSubLabel } from './sale-status';
+import { customerLabel } from './sale-status';
 import { canRetryWithSameKey, getSalesErrorMessage, isDefinitelyUnapplied } from './sales-errors';
+import { SaleStockTable, shortfall, type Shelf, type StockColumn } from './sale-stock-table';
 import type { SaleDetail, SaleStockResult } from './types';
 import { useFulfilSale, useReturnSale } from './use-sales';
 
@@ -46,7 +47,6 @@ const COPY = {
     replayBody:
       'This fulfilment had already been submitted, so nothing changed. The original is shown below.',
     notesPlaceholder: 'Who collected it, delivery note number',
-    sign: '-',
   },
   return: {
     title: 'Confirm return',
@@ -59,33 +59,48 @@ const COPY = {
     replayBody:
       'This return had already been submitted, so nothing changed. The original is shown below.',
     notesPlaceholder: 'Reason for the return, condition of the goods',
-    sign: '+',
   },
 } as const;
 
-/**
- * What is on the shelf for one line, at the chosen location.
- *
- * Its own component because it needs a hook per variant, and a hook cannot go in
- * a loop. A sale has a handful of lines, so a handful of small queries is the
- * honest cost of showing somebody whether this is going to work before they tap.
- *
- * ADVISORY ONLY. The number is read now and the stock is decremented later,
- * under a filter that re-checks it — so this can be out of date by the time the
- * button is pressed, and the server is what decides.
- */
-function LineAvailability({
-  variantId,
-  location,
-  needed,
-}: {
-  variantId: string;
+interface ShelfSummaryProps {
   location: InventoryLocation;
-  needed: number;
-}) {
-  const positions = useVariantPositions(variantId);
+  /** Pieces the location cannot cover, across every line. */
+  shortPieces: number;
+  checking: boolean;
+  /** Every line's shelf was read. */
+  allRead: boolean;
+}
 
-  if (positions.isPending) {
+/**
+ * The shelf check in one line: whether the chosen location can cover the whole
+ * sale, so nobody has to read every row to find out, and so switching location
+ * answers at once.
+ *
+ * Silent when a shelf could not be read: failing to read a hint is not a reason
+ * to tell somebody their sale is in trouble.
+ */
+function ShelfSummary({ location, shortPieces, checking, allRead }: ShelfSummaryProps) {
+  const colors = useThemeColors();
+  const place = LOCATION_LABEL[location];
+
+  if (shortPieces > 0) {
+    const message = `${formatCount(shortPieces)} ${plural(shortPieces, 'piece')} short at ${place}`;
+    return (
+      <View
+        className="flex-row items-center gap-1"
+        accessible
+        accessibilityLabel={message}
+        accessibilityLiveRegion="polite"
+      >
+        <Ionicons name="alert-circle" size={16} color={colors.destructive} />
+        <Text variant="bodySm" weight="medium" tone="destructive">
+          {message}
+        </Text>
+      </View>
+    );
+  }
+
+  if (checking) {
     return (
       <Text variant="caption" tone="subtle">
         Checking stock…
@@ -93,25 +108,21 @@ function LineAvailability({
     );
   }
 
-  if (positions.isError || positions.data === undefined) {
-    // Silent rather than alarming: failing to read a hint is not a reason to
-    // tell somebody their sale is in trouble.
-    return null;
-  }
+  if (!allRead) return null;
 
-  const available =
-    positions.data.find((position) => position.location === location)?.quantity ?? 0;
-  const short = available < needed;
-
+  const message = `In stock at ${place}`;
   return (
-    <Text
-      variant="caption"
-      tone={short ? 'destructive' : 'muted'}
-      weight={short ? 'medium' : 'regular'}
+    <View
+      className="flex-row items-center gap-1"
+      accessible
+      accessibilityLabel={message}
+      accessibilityLiveRegion="polite"
     >
-      {available} at {LOCATION_LABEL[location]}
-      {short ? ` — ${String(needed - available)} short` : ''}
-    </Text>
+      <Ionicons name="checkmark-circle" size={16} color={colors.success} />
+      <Text variant="bodySm" weight="medium" tone="success">
+        {message}
+      </Text>
+    </View>
   );
 }
 
@@ -170,6 +181,61 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
   const single = useSingleSubmit();
 
   const idempotency = useIdempotencyKey(mode === 'fulfil' ? 'fulfil' : 'return');
+
+  /*
+   * What the chosen location holds of each line. Only a fulfilment reads it:
+   * goods coming back need no room. ADVISORY ONLY: the number is read now and
+   * the stock is decremented later, under a filter that re-checks it, so the
+   * server is what decides.
+   */
+  const checkedIds =
+    mode === 'fulfil'
+      ? sale.items.flatMap((item) => (item.variant === null ? [] : [item.variant.variantId]))
+      : [];
+  const positions = useVariantsPositions(checkedIds);
+
+  const shelfCounts = new Map<string, Shelf>();
+  checkedIds.forEach((variantId, index) => {
+    const query = positions[index];
+    shelfCounts.set(
+      variantId,
+      query === undefined || query.isPending
+        ? 'checking'
+        : query.isError
+          ? 'unknown'
+          : (query.data.find((position) => position.location === location)?.quantity ?? 0),
+    );
+  });
+
+  const shelfColumn: StockColumn | undefined =
+    mode === 'fulfil' && location !== null
+      ? {
+          heading: LOCATION_LABEL[location],
+          spoken: (count) => `${formatCount(count)} at ${LOCATION_LABEL[location]}`,
+          counts: shelfCounts,
+          flagShort: true,
+        }
+      : undefined;
+
+  const shelves = [...shelfCounts.values()];
+  const shelfSummary =
+    shelfColumn === undefined || location === null ? null : (
+      <ShelfSummary
+        location={location}
+        shortPieces={sale.items.reduce(
+          (total, item) =>
+            total +
+            (item.variant === null
+              ? 0
+              : shortfall(item.quantity, shelfCounts.get(item.variant.variantId))),
+          0,
+        )}
+        checking={shelves.some((shelf) => shelf === 'checking')}
+        allRead={shelves.length > 0 && shelves.every((shelf) => typeof shelf === 'number')}
+      />
+    );
+
+  const direction = mode === 'fulfil' ? 'out' : 'in';
 
   const totalQuantity = sale.items.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -234,34 +300,34 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
           </Text>
         </View>
 
-        <Card padding="md" className="gap-3">
+        <View className="gap-2">
           <Text variant="label" weight="semibold" tone="muted">
             STOCK NOW
           </Text>
           {result.inventory.length === 0 ? (
-            <Text variant="bodySm" tone="muted">
-              No positions were returned for this operation.
-            </Text>
+            <Card padding="md">
+              <Text variant="bodySm" tone="muted">
+                No positions were returned for this operation.
+              </Text>
+            </Card>
           ) : (
-            result.inventory.map((position, index) => {
-              const line = sale.items.find((item) => item.variant?.variantId === position.variantId);
-
-              return (
-                <View key={position.id} className="gap-1">
-                  {index === 0 ? null : <Divider />}
-                  <View className="flex-row items-center justify-between gap-3">
-                    <Text variant="bodySm" numberOfLines={1} className="flex-1">
-                      {variantLabel(line?.variant ?? null)}
-                    </Text>
-                    <Text variant="bodySm" weight="semibold">
-                      {position.quantity} at {LOCATION_LABEL[position.location]}
-                    </Text>
-                  </View>
-                </View>
-              );
-            })
+            // What moved, and what each size's location holds now: the
+            // server's figures, not this screen's arithmetic.
+            <SaleStockTable
+              items={sale.items}
+              direction={direction}
+              signed
+              column={{
+                heading: LOCATION_LABEL[location ?? 'SHOP'],
+                spoken: (count) =>
+                  `${formatCount(count)} now at ${LOCATION_LABEL[location ?? 'SHOP']}`,
+                counts: new Map(
+                  result.inventory.map((position) => [position.variantId, position.quantity]),
+                ),
+              }}
+            />
           )}
-        </Card>
+        </View>
 
         <Button label="Done" onPress={onDone} fullWidth />
       </View>
@@ -286,36 +352,11 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
           </Text>
         </View>
 
-        <Card padding="md" className="gap-3">
-          {sale.items.map((item, index) => (
-            <View key={item.id} className="gap-1">
-              {index === 0 ? null : <Divider />}
-              <View className="flex-row items-start justify-between gap-3">
-                <View className="flex-1 gap-0.5">
-                  <Text variant="bodySm" numberOfLines={2}>
-                    {variantLabel(item.variant)}
-                  </Text>
-                  {item.variant === null ? null : (
-                    <LineAvailability
-                      variantId={item.variant.variantId}
-                      location={location}
-                      needed={item.quantity}
-                    />
-                  )}
-                </View>
-                <Text
-                  variant="body"
-                  weight="semibold"
-                  tone={mode === 'fulfil' ? 'destructive' : 'success'}
-                >
-                  {copy.sign}
-                  {item.quantity}
-                </Text>
-              </View>
-            </View>
-          ))}
+        {shelfSummary}
 
-          <Divider />
+        <SaleStockTable items={sale.items} direction={direction} signed column={shelfColumn} />
+
+        <Card padding="md" className="gap-3">
           <View className="flex-row items-center justify-between">
             <Text variant="bodySm" tone="muted">
               {mode === 'fulfil' ? 'Coming from' : 'Going to'}
@@ -411,35 +452,13 @@ export function SaleStockForm({ sale, mode, onDone }: SaleStockFormProps) {
       </View>
 
       <View className="gap-2 px-gutter">
-        <Text variant="label" weight="semibold" tone="muted">
-          ITEMS
-        </Text>
-        {sale.items.map((item) => (
-          <Card key={item.id} padding="md" className="gap-1">
-            <View className="flex-row items-start justify-between gap-3">
-              <View className="flex-1 gap-0.5">
-                <Text variant="bodySm" weight="medium" numberOfLines={2}>
-                  {variantLabel(item.variant)}
-                </Text>
-                {variantSubLabel(item.variant) === '' ? null : (
-                  <Text variant="caption" tone="subtle" numberOfLines={1}>
-                    {variantSubLabel(item.variant)}
-                  </Text>
-                )}
-                {item.variant !== null && location !== null && mode === 'fulfil' ? (
-                  <LineAvailability
-                    variantId={item.variant.variantId}
-                    location={location}
-                    needed={item.quantity}
-                  />
-                ) : null}
-              </View>
-              <Text variant="body" weight="semibold">
-                {item.quantity}
-              </Text>
-            </View>
-          </Card>
-        ))}
+        <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <Text variant="label" weight="semibold" tone="muted">
+            ITEMS
+          </Text>
+          {shelfSummary}
+        </View>
+        <SaleStockTable items={sale.items} direction={direction} column={shelfColumn} />
       </View>
 
       <View className="px-gutter">
