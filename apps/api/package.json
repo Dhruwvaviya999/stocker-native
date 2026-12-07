@@ -27,7 +27,8 @@
     "seed:inventory": "ts-node -r tsconfig-paths/register src/scripts/seed-inventory.ts",
     "seed:purchasing": "ts-node -r tsconfig-paths/register src/scripts/seed-purchasing.ts",
     "seed:sales": "ts-node -r tsconfig-paths/register src/scripts/seed-sales.ts",
-    "seed:analytics": "ts-node -r tsconfig-paths/register src/scripts/seed-analytics.ts"
+    "seed:analytics": "ts-node -r tsconfig-paths/register src/scripts/seed-analytics.ts",
+    "seed:demo": "ts-node -r tsconfig-paths/register src/scripts/seed-demo.ts"
   },
   "dependencies": {
     "@nestjs/common": "^11.2.1",
