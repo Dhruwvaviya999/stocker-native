@@ -366,8 +366,47 @@ describe('ProductDetailScreen', () => {
     // Twice: once as the product base price, once as the variant's effective
     // price, which inherits it.
     expect(screen.getAllByText('₹4,999').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('8 · Black · BIG')).toBeOnTheScreen();
-    expect(screen.getByText('AIR-1024-8')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Black, 1 size')).toBeOnTheScreen();
+    expect(screen.getByLabelText('8 · Black · BIG, ₹4,999')).toBeOnTheScreen();
+  });
+
+  it('lists the variants under their colour, each colour in its size run', async () => {
+    signedIn(READ_ONLY);
+    const base = detail().variants[0]!;
+    api.fetchProduct.mockResolvedValue(
+      detail({
+        variants: [
+          { ...base, id: 'var-1', sku: 'AIR-1024-10-BLACK', size: '10' },
+          { ...base, id: 'var-2', sku: 'AIR-1024-9-TAN', size: '9', color: 'Tan' },
+          { ...base, id: 'var-3', sku: 'AIR-1024-8-BLACK', size: '8' },
+          { ...base, id: 'var-4', sku: 'AIR-1024-13-BLACK-SMALL', size: '13', sizeType: 'SMALL' },
+          {
+            ...base,
+            id: 'var-5',
+            sku: 'AIR-1024-9-BLACK',
+            size: '9',
+            effectiveSellingPricePaise: 529900,
+            isActive: false,
+          },
+        ],
+      }),
+    );
+
+    await renderWithProviders(<ProductDetailScreen />);
+    await screen.findByText('Classic cushioned runner.');
+
+    expect(screen.getByLabelText('Black, 4 sizes')).toBeOnTheScreen();
+    expect(screen.getByLabelText('Tan, 1 size')).toBeOnTheScreen();
+    // SMALL before BIG, sizes in number order, a deactivated size in its place.
+    expect(
+      screen.getAllByLabelText(/^\d+ · /).map((row) => row.props.accessibilityLabel as string),
+    ).toEqual([
+      '13 · Black · SMALL, ₹4,999',
+      '8 · Black · BIG, ₹4,999',
+      '9 · Black · BIG, ₹5,299, inactive',
+      '10 · Black · BIG, ₹4,999',
+      '9 · Tan · BIG, ₹4,999',
+    ]);
   });
 
   it('shows a variant effective price with its override applied', async () => {
@@ -648,7 +687,7 @@ describe('ProductDetailScreen', () => {
     api.updateProductVariant.mockResolvedValue(detail());
 
     await renderWithProviders(<ProductDetailScreen />);
-    await fireEvent.press(await screen.findByRole('button', { name: 'Variant AIR-1024-8' }));
+    await fireEvent.press(await screen.findByRole('button', { name: '7.5 · Black · BIG, ₹4,999' }));
 
     expect(screen.getByRole('radio', { name: 'Size 7.5' })).toBeChecked();
     await fireEvent.press(screen.getByRole('button', { name: 'Save' }));

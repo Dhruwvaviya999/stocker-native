@@ -6,7 +6,7 @@ import { Image, ScrollView, View } from 'react-native';
 import { EmptyState, ErrorState, LoadingState, useToast } from '@/components/feedback';
 import { ConfirmDialog } from '@/components/overlay';
 import { Header, Screen } from '@/components/layout';
-import { Badge, Button, Card, Divider, Pressable, Text } from '@/components/ui';
+import { Button, Card, Divider, Text } from '@/components/ui';
 import {
   formatPaise,
   PRODUCT_UNIT_LABEL,
@@ -15,13 +15,13 @@ import {
   useSaveVariant,
   useSetProductStatus,
   VariantEditor,
+  VariantsTable,
   type ProductVariant,
   type VariantDraft,
 } from '@/features/catalog';
 import { cn } from '@/lib/cn';
 import { useThemeColors } from '@/lib/theme';
 import { useHasPermission } from '@/store/company-store';
-import { formatVariantLabel } from '@/features/catalog/variant-label';
 
 const IMAGE_SIZE = 120;
 const PLACEHOLDER_ICON_SIZE = 32;
@@ -52,56 +52,6 @@ function DetailRow({ label, value, divided }: DetailRowProps) {
         {value}
       </Text>
     </View>
-  );
-}
-
-interface VariantRowProps {
-  variant: ProductVariant;
-  divided: boolean;
-  canEdit: boolean;
-  onPress: () => void;
-}
-
-function VariantRow({ variant, divided, canEdit, onPress }: VariantRowProps) {
-  const colors = useThemeColors();
-
-  const attributes = formatVariantLabel(variant);
-
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={!canEdit}
-      accessibilityRole={canEdit ? 'button' : 'text'}
-      accessibilityLabel={`Variant ${variant.sku}`}
-      accessibilityHint={canEdit ? 'Opens the variant editor' : undefined}
-      className={cn(
-        'min-h-touch-min flex-row items-center gap-3 px-4 py-3',
-        canEdit && 'active:bg-surface-secondary',
-        divided && 'border-t border-border',
-        !variant.isActive && 'opacity-60',
-      )}
-    >
-      <View className="flex-1 gap-0.5">
-        <Text variant="body" weight="medium" numberOfLines={1}>
-          {attributes.length > 0 ? attributes : variant.sku}
-        </Text>
-        <Text variant="caption" tone="subtle" numberOfLines={1} selectable>
-          {variant.sku}
-          {variant.barcode === undefined ? '' : ` · ${variant.barcode}`}
-        </Text>
-      </View>
-
-      <View className="items-end gap-1">
-        <Text variant="bodySm" weight="semibold">
-          {formatPaise(variant.effectiveSellingPricePaise)}
-        </Text>
-        {variant.isActive ? null : <Badge label="Inactive" tone="neutral" />}
-      </View>
-
-      {canEdit ? (
-        <Ionicons name="chevron-forward" size={18} color={colors.subtle} />
-      ) : null}
-    </Pressable>
   );
 }
 
@@ -284,17 +234,10 @@ export default function ProductDetailScreen() {
             />
           ) : (
             <>
-              <Card variant="outlined" padding="none" className="overflow-hidden">
-                {item.variants.map((variant, index) => (
-                  <VariantRow
-                    key={variant.id}
-                    variant={variant}
-                    divided={index > 0}
-                    canEdit={canEdit}
-                    onPress={() => openVariant(variant)}
-                  />
-                ))}
-              </Card>
+              <VariantsTable
+                variants={item.variants}
+                {...(canEdit ? { onEdit: openVariant } : {})}
+              />
               {canEdit ? (
                 <Button
                   label="Add variant"

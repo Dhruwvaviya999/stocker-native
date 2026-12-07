@@ -67,3 +67,19 @@ export function formatVariantLabel(variant: VariantAttributes): string {
     ? attributes.join(' · ')
     : [...attributes, variant.sizeType].join(' · ');
 }
+
+const SIZE_TYPE_ORDER = { SMALL: 0, BIG: 1 } as const;
+
+function compareText(a: string | undefined, b: string | undefined): number {
+  return (a ?? '').localeCompare(b ?? '', 'en', { numeric: true, sensitivity: 'base' });
+}
+
+/** Colour, then size type, then size, so a size run reads 6, 7, 8 and not 10, 6, 7. */
+export function compareVariants(a: VariantAttributes, b: VariantAttributes): number {
+  return (
+    compareText(a.color, b.color) ||
+    (a.sizeType === undefined ? 1 : SIZE_TYPE_ORDER[a.sizeType]) -
+      (b.sizeType === undefined ? 1 : SIZE_TYPE_ORDER[b.sizeType]) ||
+    compareText(a.size, b.size)
+  );
+}

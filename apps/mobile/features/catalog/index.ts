@@ -100,6 +100,7 @@ export {
 export { TaxonomyScreen, type TaxonomyScreenProps } from './taxonomy-screen';
 
 export { VariantEditor, type VariantDraft, type VariantEditorProps } from './variant-editor';
+export { VariantsTable, type VariantsTableProps } from './variants-table';
 
 export {
   DEFAULT_SIZE_TYPE,
